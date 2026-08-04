@@ -1,6 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!--
+      Android 17 (API 37) blocks local network access by default for apps
+      targeting 37+. Without this, mDNS discovery still reports services but
+      every socket to a LAN address fails (UDP EPERM, TCP timeout), so RTSP and
+      RTP would break in ways that look like network faults.
+
+      The system picker (DiscoveryRequest.FLAG_SHOW_PICKER) would avoid this
+      permission, but grants exactly one user-chosen device per interaction.
+      That is incompatible with showing a live list of every receiver, and with
+      reconnecting unattended after an access-point roam.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
     <application
         android:name=".AirToneApplication"
         android:allowBackup="true"

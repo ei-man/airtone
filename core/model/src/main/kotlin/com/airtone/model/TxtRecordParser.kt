@@ -37,6 +37,7 @@ object TxtRecordParser {
             model = map["am"],
             hasPublicKey = !map["pk"].isNullOrBlank(),
             unknownKeys = map.filterKeys { it !in KNOWN_KEYS },
+            advertisedKeys = map.keys,
         )
     }
 

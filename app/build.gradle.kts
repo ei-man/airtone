@@ -50,6 +50,7 @@ android {
 dependencies {
     implementation(project(":native"))
     implementation(project(":core:model"))
+    implementation(project(":core:discovery"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -61,6 +62,8 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.material3)
+    // Not transitive from material3; Icons.* resolve from here.
+    implementation(libs.compose.material.icons.core)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
 

@@ -58,7 +58,16 @@ data class Capabilities(
     val model: String? = null,
     val hasPublicKey: Boolean = false,
     val unknownKeys: Map<String, String> = emptyMap(),
+    /**
+     * TXT keys the receiver actually sent. Most RAOP devices omit `sr`, `ss`
+     * and `ch` and rely on the defaults, so a diagnostic view needs to be able
+     * to say which values were advertised and which we assumed.
+     */
+    val advertisedKeys: Set<String> = emptySet(),
 ) {
+    /** True when [key] was present in the TXT record rather than defaulted. */
+    fun isAdvertised(key: String): Boolean = key.lowercase() in advertisedKeys
+
     /**
      * The codec to stream with: uncompressed PCM when offered, otherwise ALAC.
      * Lossy codecs are never selected, so this is null if the receiver offers

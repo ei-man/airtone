@@ -1,0 +1,219 @@
+package com.airtone.ui.discovery
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import com.airtone.model.AudioCodec
+import com.airtone.model.Receiver
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReceiverDetailsScreen(
+    receiver: Receiver,
+    onBack: () -> Unit,
+) {
+    val caps = receiver.capabilities
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(receiver.displayName) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+            )
+        },
+    ) { insets ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(insets),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (!caps.isSupported) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                "Cannot stream to this receiver",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Spacer(Modifier.size(4.dp))
+                            Text(
+                                caps.unsupportedReason.orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                DetailSection("Audio") {
+                    DetailRow(
+                        "Compression formats",
+                        caps.codecs
+                            .sortedBy { it.txtValue }
+                            .joinToString { it.displayName }
+                            .ifEmpty { "none advertised" },
+                    )
+                    DetailRow(
+                        "Will stream as",
+                        when (caps.preferredCodec) {
+                            AudioCodec.PCM -> "Uncompressed PCM (no encoding)"
+                            AudioCodec.ALAC -> "ALAC (lossless)"
+                            else -> "unavailable"
+                        },
+                    )
+                    // Most receivers omit sr/ss/ch entirely and rely on the
+                    // RAOP defaults, so say which values were actually sent.
+                    DetailRow(
+                        "Sample rate",
+                        "${caps.sampleRate} Hz".orDefaulted(caps.isAdvertised("sr")),
+                    )
+                    DetailRow(
+                        "Sample size",
+                        "${caps.sampleSize}-bit".orDefaulted(caps.isAdvertised("ss")),
+                    )
+                    DetailRow(
+                        "Channels",
+                        (if (caps.channels == 2) "2 (stereo)" else caps.channels.toString())
+                            .orDefaulted(caps.isAdvertised("ch")),
+                    )
+                }
+            }
+
+            item {
+                DetailSection("Security") {
+                    DetailRow(
+                        "Encryption offered",
+                        caps.encryptionTypes
+                            .sortedBy { it.txtValue }
+                            .joinToString { it.displayName },
+                    )
+                    DetailRow(
+                        "Will negotiate",
+                        caps.preferredEncryption?.displayName ?: "unsupported",
+                    )
+                    DetailRow("Password required", if (caps.requiresPassword) "Yes" else "No")
+                }
+            }
+
+            item {
+                DetailSection("Metadata support") {
+                    DetailRow("Track text", yesNo(caps.metadata.text))
+                    DetailRow("Artwork", yesNo(caps.metadata.artwork))
+                    DetailRow("Playback position", yesNo(caps.metadata.progress))
+                }
+            }
+
+            item {
+                DetailSection("Device") {
+                    DetailRow("Address", "${receiver.host}:${receiver.port}")
+                    receiver.hardwareAddress?.let { DetailRow("Hardware address", it) }
+                    caps.model?.let { DetailRow("Model", it) }
+                    caps.serverVersion?.let { DetailRow("Server version", it) }
+                    DetailRow(
+                        "Transport",
+                        caps.transports.joinToString().ifEmpty { "unspecified" },
+                    )
+                    DetailRow(
+                        "AirPlay 2 capable",
+                        if (caps.isAirPlay2Capable) {
+                            "Yes — streaming over AirPlay 1"
+                        } else {
+                            "No"
+                        },
+                    )
+                }
+            }
+
+            item {
+                DetailSection("Raw service record") {
+                    DetailRow("Service name", receiver.id, monospace = true)
+                    if (caps.unknownKeys.isEmpty()) {
+                        DetailRow("Unrecognised keys", "none")
+                    } else {
+                        caps.unknownKeys.toSortedMap().forEach { (key, value) ->
+                            DetailRow(key, value, monospace = true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailSection(title: String, content: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.size(8.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String, monospace: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(150.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = value,
+            style = if (monospace) {
+                MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+            } else {
+                MaterialTheme.typography.bodyMedium
+            },
+            modifier = Modifier.weight(1f),
+        )
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+}
+
+private fun yesNo(value: Boolean) = if (value) "Yes" else "No"
+
+/** Marks values the receiver did not advertise and that we defaulted. */
+private fun String.orDefaulted(advertised: Boolean) =
+    if (advertised) this else "$this (assumed)"

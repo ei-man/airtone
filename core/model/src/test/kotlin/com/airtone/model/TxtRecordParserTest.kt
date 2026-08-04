@@ -127,6 +127,61 @@ class TxtRecordParserTest {
         assertTrue(caps.unsupportedReason!!.contains("UDP"))
     }
 
+    /**
+     * Based on a record from a Sonos One gen 2 on the target network via
+     * `avahi-browse -rtp _raop._tcp`. Note it advertises neither sr, ss nor ch.
+     */
+    @Test
+    fun decodesRealSonosOneRecord() {
+        val caps = TxtRecordParser.parse(
+            mapOf(
+                "cn" to "0,1", "da" to "true", "et" to "0,4",
+                "ft" to "0x445F8A00,0x801C340", "fv" to "p20.96.0-78270",
+                "md" to "0,1,2", "am" to "One", "sf" to "0x4", "tp" to "UDP",
+                "vn" to "65537", "vs" to "366.0",
+                "pk" to "0101010101010101010101010101010101010101010101010101010101010101",
+            ),
+        )
+
+        // PCM is offered, so no encoding is needed for this hardware at all.
+        assertEquals(AudioCodec.PCM, caps.preferredCodec)
+        // et=0,4 is "none or MFi-SAP"; we take none rather than failing on MFi.
+        assertEquals(EncryptionType.NONE, caps.preferredEncryption)
+        assertTrue(caps.isSupported)
+        assertFalse(caps.requiresPassword)
+        assertTrue(caps.metadata.artwork)
+        assertTrue(caps.isAirPlay2Capable)
+        assertEquals("One", caps.model)
+
+        // Defaulted, not advertised.
+        assertFalse(caps.isAdvertised("sr"))
+        assertFalse(caps.isAdvertised("ch"))
+        assertEquals(44100, caps.sampleRate)
+        assertTrue(caps.isAdvertised("cn"))
+    }
+
+    /** Based on a record from the Denon AVC-X3800H on the target network. */
+    @Test
+    fun decodesRealDenonRecord() {
+        val caps = TxtRecordParser.parse(
+            mapOf(
+                "cn" to "0,1", "da" to "true", "et" to "0,4",
+                "ft" to "0x445F8A00,0x1C340", "fv" to "p20.3.88.614",
+                "md" to "0,1,2", "am" to "Denon AVC-X3800H", "sf" to "0x4",
+                "tp" to "UDP", "vn" to "65537", "vs" to "366.0",
+                "pk" to "0202020202020202020202020202020202020202020202020202020202020202",
+            ),
+        )
+
+        assertEquals(AudioCodec.PCM, caps.preferredCodec)
+        assertEquals(EncryptionType.NONE, caps.preferredEncryption)
+        assertTrue(caps.isSupported)
+        assertEquals("Denon AVC-X3800H", caps.model)
+        // Keys we do not interpret must still reach the diagnostics view.
+        assertEquals("0x4", caps.unknownKeys["sf"])
+        assertEquals("true", caps.unknownKeys["da"])
+    }
+
     @Test
     fun stripsMacPrefixFromServiceName() {
         assertEquals("Sonos One", Receiver.displayNameFrom("B8E937A1B2C3@Sonos One"))

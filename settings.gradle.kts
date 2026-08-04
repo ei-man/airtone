@@ -20,3 +20,4 @@ rootProject.name = "AirTone"
 include(":app")
 include(":native")
 include(":core:model")
+include(":core:discovery")
