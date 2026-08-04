@@ -1,0 +1,112 @@
+package com.airtone.model
+
+/** A codec advertised in the `cn` TXT key. */
+enum class AudioCodec(val txtValue: Int, val displayName: String, val isLossless: Boolean) {
+    PCM(0, "Uncompressed PCM", true),
+    ALAC(1, "Apple Lossless (ALAC)", true),
+    AAC(2, "AAC", false),
+    AAC_ELD(3, "AAC-ELD", false),
+    ;
+
+    companion object {
+        fun fromTxtValue(value: Int): AudioCodec? = entries.firstOrNull { it.txtValue == value }
+    }
+}
+
+/** An encryption scheme advertised in the `et` TXT key. */
+enum class EncryptionType(val txtValue: Int, val displayName: String, val isSupported: Boolean) {
+    NONE(0, "None", true),
+    RSA(1, "RSA/AES-128", true),
+    FAIRPLAY(3, "FairPlay", false),
+    MFI(4, "MFi-SAP", false),
+    FAIRPLAY_SAP25(5, "FairPlay SAPv2.5", false),
+    ;
+
+    companion object {
+        fun fromTxtValue(value: Int): EncryptionType? = entries.firstOrNull { it.txtValue == value }
+    }
+}
+
+/** Metadata kinds a receiver accepts, from the `md` TXT key. */
+data class MetadataSupport(
+    val text: Boolean = false,
+    val artwork: Boolean = false,
+    val progress: Boolean = false,
+) {
+    val any: Boolean get() = text || artwork || progress
+
+    companion object {
+        val NONE = MetadataSupport()
+    }
+}
+
+/**
+ * A receiver's advertised capabilities, decoded from its `_raop._tcp` TXT
+ * record. [unknownKeys] preserves anything we did not interpret so the details
+ * view can still show it verbatim -- useful when diagnosing an odd receiver.
+ */
+data class Capabilities(
+    val codecs: Set<AudioCodec> = emptySet(),
+    val encryptionTypes: Set<EncryptionType> = emptySet(),
+    val sampleRate: Int = DEFAULT_SAMPLE_RATE,
+    val sampleSize: Int = DEFAULT_SAMPLE_SIZE,
+    val channels: Int = DEFAULT_CHANNELS,
+    val requiresPassword: Boolean = false,
+    val metadata: MetadataSupport = MetadataSupport.NONE,
+    val transports: Set<String> = emptySet(),
+    val serverVersion: String? = null,
+    val model: String? = null,
+    val hasPublicKey: Boolean = false,
+    val unknownKeys: Map<String, String> = emptyMap(),
+) {
+    /**
+     * The codec to stream with: uncompressed PCM when offered, otherwise ALAC.
+     * Lossy codecs are never selected, so this is null if the receiver offers
+     * nothing lossless.
+     */
+    val preferredCodec: AudioCodec?
+        get() = when {
+            AudioCodec.PCM in codecs -> AudioCodec.PCM
+            AudioCodec.ALAC in codecs -> AudioCodec.ALAC
+            else -> null
+        }
+
+    /**
+     * The encryption to negotiate. Prefers none; falls back to RSA/AES. Null
+     * means the receiver only offers FairPlay/MFi, which we cannot satisfy.
+     */
+    val preferredEncryption: EncryptionType?
+        get() = when {
+            EncryptionType.NONE in encryptionTypes -> EncryptionType.NONE
+            EncryptionType.RSA in encryptionTypes -> EncryptionType.RSA
+            else -> null
+        }
+
+    /** True when a `pk` key is present, meaning the receiver also speaks AirPlay 2. */
+    val isAirPlay2Capable: Boolean get() = hasPublicKey
+
+    /** Why this receiver cannot be streamed to, or null if it can. */
+    val unsupportedReason: String?
+        get() = when {
+            preferredCodec == null ->
+                "Offers no lossless format (advertised: " +
+                    (codecs.joinToString { it.displayName }.ifEmpty { "none" }) + ")"
+
+            preferredEncryption == null ->
+                "Requires unsupported encryption (" +
+                    encryptionTypes.joinToString { it.displayName } + ")"
+
+            transports.isNotEmpty() && transports.none { it.equals("UDP", ignoreCase = true) } ->
+                "Does not support UDP transport"
+
+            else -> null
+        }
+
+    val isSupported: Boolean get() = unsupportedReason == null
+
+    companion object {
+        const val DEFAULT_SAMPLE_RATE = 44100
+        const val DEFAULT_SAMPLE_SIZE = 16
+        const val DEFAULT_CHANNELS = 2
+    }
+}

@@ -1,0 +1,6 @@
+[submodule "native/src/main/cpp/third_party/alac"]
+	path = native/src/main/cpp/third_party/alac
+	url = https://github.com/macosforge/alac
+[submodule "native/src/main/cpp/third_party/libsamplerate"]
+	path = native/src/main/cpp/third_party/libsamplerate
+	url = https://github.com/libsndfile/libsamplerate
