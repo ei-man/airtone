@@ -3,6 +3,7 @@ package com.airtone
 import android.content.Context
 import com.airtone.discovery.NsdRaopDiscovery
 import com.airtone.discovery.RaopDiscovery
+import com.airtone.streaming.StreamingController
 
 /**
  * Manual dependency container.
@@ -15,4 +16,6 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
     val discovery: RaopDiscovery by lazy { NsdRaopDiscovery(appContext) }
+
+    val streaming: StreamingController by lazy { StreamingController(appContext) }
 }

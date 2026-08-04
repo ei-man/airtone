@@ -1,0 +1,410 @@
+package com.airtone.protocol
+
+import java.io.BufferedInputStream
+import java.io.Closeable
+import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.security.MessageDigest
+import java.security.SecureRandom
+import kotlin.random.Random
+
+/** A receiver refused the session because another sender already holds it. */
+class ReceiverBusyException : Exception("Receiver is already streaming from another device")
+
+/** The receiver requires a password, or the one supplied was rejected. */
+class AuthenticationException(message: String) : Exception(message)
+
+/** Any other protocol-level failure. */
+class RaopProtocolException(message: String) : Exception(message)
+
+/** Ports the receiver told us to send to. */
+data class ServerPorts(val audio: Int, val control: Int, val timing: Int)
+
+/** One parsed RTSP reply. */
+data class RtspResponse(
+    val status: Int,
+    val reason: String,
+    val headers: Map<String, String>,
+    val body: ByteArray,
+) {
+    fun header(name: String): String? = headers[name.lowercase()]
+}
+
+/**
+ * Blocking RTSP control connection to a RAOP receiver.
+ *
+ * RTSP is HTTP-shaped but not HTTP, so it is spoken directly over a socket
+ * rather than through an HTTP client. Every call blocks; the session runs it on
+ * its own thread.
+ */
+class RtspClient(
+    private val host: String,
+    private val port: Int,
+    private val password: String? = null,
+    private val log: (String) -> Unit = {},
+) : Closeable {
+
+    private lateinit var socket: Socket
+    private lateinit var input: BufferedInputStream
+    private lateinit var output: OutputStream
+
+    private var cSeq = 0
+    private var session: String? = null
+    private var authorization: String? = null
+
+    /** Our address on the interface that reaches the receiver; used in SDP. */
+    lateinit var localAddress: String
+        private set
+
+    private val clientInstance = randomHex(16)
+    private val activeRemote = Random.nextInt(Int.MAX_VALUE).toString()
+    private val sessionId = Random.nextInt(Int.MAX_VALUE).toString()
+
+    /**
+     * The session resource, addressed by the *receiver's* IP rather than ours.
+     * Sonos accepts ANNOUNCE either way but silently ignores SETUP when the
+     * URL names the sender, which presents as a read timeout with no reply.
+     */
+    private val announceUrl: String get() = "rtsp://$host/$sessionId"
+
+    fun connect(connectTimeoutMillis: Int = 5_000, readTimeoutMillis: Int = 10_000) {
+        // Deliberately not `Socket().apply { ... }`: inside that scope `port`
+        // resolves to Socket.getPort(), which is 0 until the socket connects,
+        // so the receiver's port would be silently replaced by 0.
+        val newSocket = Socket()
+        newSocket.tcpNoDelay = true
+        log("RTSP connecting to $host:$port")
+        newSocket.connect(InetSocketAddress(host, port), connectTimeoutMillis)
+        newSocket.soTimeout = readTimeoutMillis
+        socket = newSocket
+        localAddress = socket.localAddress.hostAddress
+            ?: throw RaopProtocolException("Could not determine local address")
+        input = BufferedInputStream(socket.getInputStream())
+        output = socket.getOutputStream()
+        log("RTSP connected to $host:$port from $localAddress")
+    }
+
+    /**
+     * Opening handshake. The Apple-Challenge response is not verified: it
+     * authenticates the *receiver* to Apple clients, which is not something we
+     * need, and no receiver requires us to check it.
+     */
+    fun options() {
+        val challenge = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        request(
+            method = "OPTIONS",
+            uri = "*",
+            headers = mapOf("Apple-Challenge" to base64(challenge)),
+        )
+    }
+
+    /**
+     * Required before ANNOUNCE by receivers advertising encryption type 4
+     * (MFi-SAP) — which includes Sonos and Denon. Without it they answer
+     * ANNOUNCE with 403 Forbidden.
+     *
+     * The body is a one-byte version marker followed by a 32-byte X25519
+     * public key. We never use the resulting shared secret (the stream itself
+     * is unencrypted, `et=0`), and every 32-byte string is a valid X25519
+     * u-coordinate, so a random key is both sufficient and correct here. That
+     * avoids depending on "XDH" being available in the platform provider.
+     */
+    fun authSetup() {
+        val publicKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val body = ByteArray(33)
+        body[0] = 0x01
+        publicKey.copyInto(body, 1)
+        request(
+            method = "POST",
+            uri = "/auth-setup",
+            headers = mapOf("Content-Type" to "application/octet-stream"),
+            body = body,
+        )
+    }
+
+    fun announce(sdp: String) {
+        request(
+            method = "ANNOUNCE",
+            uri = announceUrl,
+            headers = mapOf("Content-Type" to "application/sdp"),
+            body = sdp.toByteArray(Charsets.UTF_8),
+        )
+    }
+
+    fun setup(controlPort: Int, timingPort: Int): ServerPorts {
+        val response = request(
+            method = "SETUP",
+            uri = announceUrl,
+            headers = mapOf(
+                "Transport" to "RTP/AVP/UDP;unicast;interleaved=0-1;mode=record;" +
+                    "control_port=$controlPort;timing_port=$timingPort",
+            ),
+        )
+
+        session = response.header("Session")?.substringBefore(';')
+            ?: throw RaopProtocolException("SETUP returned no Session header")
+
+        val transport = response.header("Transport")
+            ?: throw RaopProtocolException("SETUP returned no Transport header")
+
+        fun portOf(key: String): Int? = transport.split(';')
+            .firstOrNull { it.startsWith("$key=") }
+            ?.substringAfter('=')
+            ?.trim()
+            ?.toIntOrNull()
+
+        // Receivers may omit control/timing ports; they then reuse the audio
+        // port, which is what the AirPort Express did.
+        val audio = portOf("server_port")
+            ?: throw RaopProtocolException("SETUP returned no server_port")
+
+        return ServerPorts(
+            audio = audio,
+            control = portOf("control_port") ?: audio,
+            timing = portOf("timing_port") ?: audio,
+        )
+    }
+
+    /**
+     * Starts the stream. Returns the receiver's buffer depth in frames, which
+     * is how far ahead of playback our RTP timestamps must run.
+     */
+    fun record(initialSequence: Int, initialTimestamp: Int): Int {
+        val response = request(
+            method = "RECORD",
+            uri = announceUrl,
+            headers = mapOf(
+                "Range" to "npt=0-",
+                // RTP timestamps are unsigned 32-bit. Kotlin's Int is signed,
+                // so anchoring to a wall clock easily produces a negative
+                // value; printing that would put "rtptime=-123..." on the wire.
+                "RTP-Info" to "seq=$initialSequence;rtptime=${initialTimestamp.toUInt()}",
+            ),
+        )
+        return response.header("Audio-Latency")?.trim()?.toIntOrNull()
+            ?: DEFAULT_LATENCY_FRAMES
+    }
+
+    /** Volume in AirPlay's dB scale: -144 is mute, -30..0 is the usable range. */
+    fun setVolume(decibels: Float) {
+        // Six decimals, matching what iTunes and every sender modelled on it
+        // sends; some receivers are fussy about the format.
+        setParameter("volume: %.6f\r\n".format(decibels).toByteArray(), "text/parameters")
+    }
+
+    /**
+     * Playback position, as start/current/end in RTP timestamp units.
+     *
+     * Real senders send this immediately after RECORD, before any metadata or
+     * volume. Receivers use it to decide there is something to play at all, so
+     * omitting it can leave a receiver accepting the stream and staying silent.
+     */
+    fun setProgress(start: Int, current: Int, end: Int) {
+        setParameter(
+            "progress: ${start.toUInt()}/${current.toUInt()}/${end.toUInt()}\r\n".toByteArray(),
+            "text/parameters",
+        )
+    }
+
+    fun setParameter(body: ByteArray, contentType: String, extraHeaders: Map<String, String> = emptyMap()) {
+        request(
+            method = "SET_PARAMETER",
+            uri = announceUrl,
+            headers = mapOf("Content-Type" to contentType) + extraHeaders,
+            body = body,
+        )
+    }
+
+    /** Cheap no-op that keeps the receiver from timing the session out. */
+    fun keepAlive() {
+        request("OPTIONS", "*")
+    }
+
+    fun teardown() {
+        runCatching { request("TEARDOWN", announceUrl) }
+    }
+
+    override fun close() {
+        runCatching { socket.close() }
+    }
+
+    // -- request/response ----------------------------------------------------
+
+    private fun request(
+        method: String,
+        uri: String,
+        headers: Map<String, String> = emptyMap(),
+        body: ByteArray? = null,
+    ): RtspResponse {
+        var response = send(method, uri, headers, body)
+
+        // A 401 carries the challenge we need to build credentials; retry once.
+        if (response.status == 401) {
+            val challenge = response.header("WWW-Authenticate")
+                ?: throw AuthenticationException("Receiver requires a password")
+            val secret = password
+                ?: throw AuthenticationException("This receiver requires a password")
+
+            authorization = buildDigestAuthorization(challenge, method, uri, secret)
+            response = send(method, uri, headers, body)
+        }
+
+        when (response.status) {
+            in 200..299 -> return response
+            401 -> throw AuthenticationException("Password rejected by receiver")
+            // The canonical RAOP "someone else is streaming to me" reply.
+            453 -> throw ReceiverBusyException()
+            else -> throw RaopProtocolException(
+                "$method failed: ${response.status} ${response.reason}",
+            )
+        }
+    }
+
+    private fun send(
+        method: String,
+        uri: String,
+        headers: Map<String, String>,
+        body: ByteArray?,
+    ): RtspResponse {
+        cSeq++
+
+        val allHeaders = buildMap {
+            put("CSeq", cSeq.toString())
+            put("User-Agent", USER_AGENT)
+            put("Client-Instance", clientInstance)
+            put("DACP-ID", clientInstance)
+            put("Active-Remote", activeRemote)
+            session?.let { put("Session", it) }
+            authorization?.let { put("Authorization", it) }
+            body?.let { put("Content-Length", it.size.toString()) }
+            putAll(headers)
+        }
+
+        val head = buildString {
+            append("$method $uri RTSP/1.0\r\n")
+            allHeaders.forEach { (key, value) -> append("$key: $value\r\n") }
+            append("\r\n")
+        }
+
+        // One line per request, headers included: enough to reconstruct a
+        // failed handshake from a log after the fact.
+        log("--> $method $uri " + allHeaders.entries.joinToString(" ") { "${it.key}=${it.value}" })
+        output.write(head.toByteArray(Charsets.UTF_8))
+        body?.let { output.write(it) }
+        output.flush()
+
+        return try {
+            readResponse().also { response ->
+                log("<-- ${response.status} ${response.reason} ${response.headers}")
+            }
+        } catch (e: java.net.SocketTimeoutException) {
+            // Distinguish "receiver said nothing" from "receiver said something
+            // we mis-parsed"; they have completely different causes.
+            log("<-- timeout after $method, ${input.available()} bytes buffered")
+            throw e
+        }
+    }
+
+    private fun readResponse(): RtspResponse {
+        val statusLine = readLine()
+            ?: throw RaopProtocolException("Receiver closed the connection")
+        val parts = statusLine.split(' ', limit = 3)
+        if (parts.size < 2 || !parts[0].startsWith("RTSP")) {
+            throw RaopProtocolException("Malformed status line: $statusLine")
+        }
+        val status = parts[1].toIntOrNull()
+            ?: throw RaopProtocolException("Malformed status code: $statusLine")
+
+        val headers = mutableMapOf<String, String>()
+        while (true) {
+            val line = readLine() ?: break
+            if (line.isEmpty()) break
+            val separator = line.indexOf(':')
+            if (separator > 0) {
+                headers[line.substring(0, separator).trim().lowercase()] =
+                    line.substring(separator + 1).trim()
+            }
+        }
+
+        val length = headers["content-length"]?.toIntOrNull() ?: 0
+        val body = ByteArray(length)
+        var read = 0
+        while (read < length) {
+            val n = input.read(body, read, length - read)
+            if (n < 0) throw RaopProtocolException("Truncated response body")
+            read += n
+        }
+
+        return RtspResponse(status, parts.getOrElse(2) { "" }, headers, body)
+    }
+
+    /** Reads one CRLF-terminated line. Returns null at end of stream. */
+    private fun readLine(): String? {
+        val builder = StringBuilder()
+        while (true) {
+            val b = input.read()
+            if (b < 0) return if (builder.isEmpty()) null else builder.toString()
+            if (b == '\n'.code) {
+                if (builder.isNotEmpty() && builder.last() == '\r') {
+                    builder.setLength(builder.length - 1)
+                }
+                return builder.toString()
+            }
+            builder.append(b.toChar())
+        }
+    }
+
+    private companion object {
+        /**
+         * Commercial receivers gate behaviour on this string. Sonos accepts
+         * OPTIONS and ANNOUNCE from an unknown client but then silently drops
+         * SETUP, which presents as a read timeout with nothing on the wire.
+         * Every working RAOP sender presents itself as iTunes; so do we.
+         */
+        const val USER_AGENT = "iTunes/7.6.2 (Windows; N;)"
+
+        /**
+         * Used when a receiver omits Audio-Latency. 11025 frames (250 ms) is
+         * what the AirPort Express reported and what receivers assume.
+         */
+        const val DEFAULT_LATENCY_FRAMES = 11_025
+    }
+}
+
+/**
+ * RFC 2617 MD5 digest, the scheme RAOP receivers use for password protection.
+ * The username is always `iTunes`.
+ */
+internal fun buildDigestAuthorization(
+    challenge: String,
+    method: String,
+    uri: String,
+    password: String,
+    username: String = "iTunes",
+): String {
+    fun field(name: String): String =
+        Regex("""$name\s*=\s*"([^"]*)"""").find(challenge)?.groupValues?.get(1)
+            ?: throw AuthenticationException("Malformed authentication challenge: missing $name")
+
+    val realm = field("realm")
+    val nonce = field("nonce")
+
+    val ha1 = md5Hex("$username:$realm:$password")
+    val ha2 = md5Hex("$method:$uri")
+    val response = md5Hex("$ha1:$nonce:$ha2")
+
+    return """Digest username="$username", realm="$realm", nonce="$nonce", """ +
+        """uri="$uri", response="$response""""
+}
+
+internal fun md5Hex(value: String): String =
+    MessageDigest.getInstance("MD5")
+        .digest(value.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+
+private fun randomHex(length: Int): String =
+    (1..length).map { "0123456789ABCDEF".random() }.joinToString("")
+
+private fun base64(bytes: ByteArray): String =
+    android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)

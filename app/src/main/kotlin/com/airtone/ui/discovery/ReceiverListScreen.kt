@@ -15,11 +15,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -31,29 +33,45 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.airtone.model.Receiver
+import com.airtone.model.SessionState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReceiverListScreen(
     state: DiscoveryUiState,
+    sessionState: SessionState,
     onReceiverClick: (Receiver) -> Unit,
+    onStream: (Receiver) -> Unit,
+    onStop: () -> Unit,
+    onDismissError: () -> Unit,
 ) {
     Scaffold(
         topBar = { TopAppBar(title = { Text("AirPlay receivers") }) },
     ) { insets ->
-        Box(Modifier.fillMaxSize().padding(insets)) {
-            when (state) {
-                is DiscoveryUiState.Starting -> CenteredMessage("Starting discovery…", busy = true)
+        Column(Modifier.fillMaxSize().padding(insets)) {
+            SessionBanner(
+                state = sessionState,
+                onStop = onStop,
+                onDismissError = onDismissError,
+            )
 
-                is DiscoveryUiState.Failed -> CenteredMessage(state.message, busy = false)
+            Box(Modifier.fillMaxSize()) {
+                when (state) {
+                    is DiscoveryUiState.Starting ->
+                        CenteredMessage("Starting discovery…", busy = true)
 
-                is DiscoveryUiState.Receivers -> if (state.receivers.isEmpty()) {
-                    CenteredMessage(
-                        "Looking for receivers on this network…",
-                        busy = true,
-                    )
-                } else {
-                    ReceiverList(state.receivers, onReceiverClick)
+                    is DiscoveryUiState.Failed -> CenteredMessage(state.message, busy = false)
+
+                    is DiscoveryUiState.Receivers -> if (state.receivers.isEmpty()) {
+                        CenteredMessage("Looking for receivers on this network…", busy = true)
+                    } else {
+                        ReceiverList(
+                            receivers = state.receivers,
+                            activeReceiverId = sessionState.activeReceiver?.id,
+                            onReceiverClick = onReceiverClick,
+                            onStream = onStream,
+                        )
+                    }
                 }
             }
         }
@@ -63,7 +81,9 @@ fun ReceiverListScreen(
 @Composable
 private fun ReceiverList(
     receivers: List<Receiver>,
+    activeReceiverId: String?,
     onReceiverClick: (Receiver) -> Unit,
+    onStream: (Receiver) -> Unit,
 ) {
     Column {
         // Discovery is continuous, so the bar stays: receivers can still
@@ -74,14 +94,24 @@ private fun ReceiverList(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(receivers, key = { it.id }) { receiver ->
-                ReceiverCard(receiver) { onReceiverClick(receiver) }
+                ReceiverCard(
+                    receiver = receiver,
+                    isActive = receiver.id == activeReceiverId,
+                    onClick = { onReceiverClick(receiver) },
+                    onStream = { onStream(receiver) },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ReceiverCard(receiver: Receiver, onClick: () -> Unit) {
+private fun ReceiverCard(
+    receiver: Receiver,
+    isActive: Boolean,
+    onClick: () -> Unit,
+    onStream: () -> Unit,
+) {
     val caps = receiver.capabilities
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -126,6 +156,18 @@ private fun ReceiverCard(receiver: Receiver, onClick: () -> Unit) {
                     contentDescription = "Unsupported",
                     tint = MaterialTheme.colorScheme.error,
                 )
+            } else {
+                IconButton(onClick = onStream, enabled = !isActive) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Stream to ${receiver.displayName}",
+                        tint = if (isActive) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                    )
+                }
             }
         }
     }

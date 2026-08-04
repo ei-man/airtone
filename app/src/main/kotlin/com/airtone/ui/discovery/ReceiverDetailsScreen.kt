@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,6 +36,7 @@ import com.airtone.model.Receiver
 fun ReceiverDetailsScreen(
     receiver: Receiver,
     onBack: () -> Unit,
+    onStream: () -> Unit,
 ) {
     val caps = receiver.capabilities
 
@@ -55,6 +57,14 @@ fun ReceiverDetailsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (caps.isSupported) {
+                item {
+                    Button(onClick = onStream, modifier = Modifier.fillMaxWidth()) {
+                        Text("Stream system audio here")
+                    }
+                }
+            }
+
             if (!caps.isSupported) {
                 item {
                     Card(
@@ -95,6 +105,12 @@ fun ReceiverDetailsScreen(
                             else -> "unavailable"
                         },
                     )
+                    if (caps.codecPreferenceOrder.size > 1) {
+                        DetailRow(
+                            "If that fails",
+                            caps.codecPreferenceOrder.drop(1).joinToString { it.displayName },
+                        )
+                    }
                     // Most receivers omit sr/ss/ch entirely and rely on the
                     // RAOP defaults, so say which values were actually sent.
                     DetailRow(

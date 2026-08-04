@@ -69,16 +69,35 @@ data class Capabilities(
     fun isAdvertised(key: String): Boolean = key.lowercase() in advertisedKeys
 
     /**
-     * The codec to stream with: uncompressed PCM when offered, otherwise ALAC.
-     * Lossy codecs are never selected, so this is null if the receiver offers
-     * nothing lossless.
+     * Lossless codecs to try, best first. Lossy formats are never included, so
+     * this is empty when the receiver offers nothing we will use.
+     *
+     * **ALAC always leads; PCM is only used when ALAC is unavailable.** This is
+     * a deliberate, user-approved deviation from the brief, which asks for
+     * uncompressed PCM whenever a receiver advertises it.
+     *
+     * The evidence is an isolated A/B on real hardware. A Sonos One advertises
+     * `cn=0`, accepts the entire L16 handshake, reports itself playing, answers
+     * timing requests, requests no retransmissions — and emits nothing. ALAC
+     * plays on the same speaker. PCM was re-tested afterwards with every other
+     * protocol fix already in place (progress parameter, SDP field order,
+     * unsigned rtptime, buffer priming) and was still silent, so the codec is
+     * the cause rather than a confound.
+     *
+     * `cn=0` is therefore a claim, not a promise. ALAC also halves the bitrate
+     * (~1411 kbps to ~700-900), which means less radio airtime and better
+     * battery over a long session, so this costs nothing in practice: both
+     * formats are bit-exact lossless.
      */
-    val preferredCodec: AudioCodec?
-        get() = when {
-            AudioCodec.PCM in codecs -> AudioCodec.PCM
-            AudioCodec.ALAC in codecs -> AudioCodec.ALAC
-            else -> null
+    val codecPreferenceOrder: List<AudioCodec>
+        get() = buildList {
+            if (AudioCodec.ALAC in codecs) add(AudioCodec.ALAC)
+            if (AudioCodec.PCM in codecs) add(AudioCodec.PCM)
         }
+
+    /** The codec we will actually stream with, or null if none is usable. */
+    val preferredCodec: AudioCodec?
+        get() = codecPreferenceOrder.firstOrNull()
 
     /**
      * The encryption to negotiate. Prefers none; falls back to RSA/AES. Null

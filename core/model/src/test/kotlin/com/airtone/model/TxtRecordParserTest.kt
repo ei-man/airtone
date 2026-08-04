@@ -43,10 +43,22 @@ class TxtRecordParserTest {
         assertEquals("Sonos One", caps.model)
     }
 
-    /** PCM is lossless and costs no CPU, so it must win over ALAC. */
+    /**
+     * ALAC leads even when PCM is advertised. A Sonos One advertises cn=0,
+     * completes the L16 handshake and stays silent; ALAC plays on the same
+     * speaker. See Capabilities.codecPreferenceOrder.
+     */
     @Test
-    fun prefersUncompressedPcmOverAlac() {
+    fun prefersAlacOverAdvertisedPcm() {
         val caps = TxtRecordParser.parse(mapOf("cn" to "0,1", "et" to "0"))
+        assertEquals(AudioCodec.ALAC, caps.preferredCodec)
+        assertEquals(listOf(AudioCodec.ALAC, AudioCodec.PCM), caps.codecPreferenceOrder)
+    }
+
+    /** PCM is still used when it is the only lossless format on offer. */
+    @Test
+    fun fallsBackToPcmWhenAlacUnavailable() {
+        val caps = TxtRecordParser.parse(mapOf("cn" to "0,2", "et" to "0"))
         assertEquals(AudioCodec.PCM, caps.preferredCodec)
     }
 
@@ -98,7 +110,7 @@ class TxtRecordParserTest {
     @Test
     fun treatsKeysCaseInsensitively() {
         val caps = TxtRecordParser.parse(mapOf("CN" to "0,1", "ET" to "0", "PW" to "true"))
-        assertEquals(AudioCodec.PCM, caps.preferredCodec)
+        assertEquals(AudioCodec.ALAC, caps.preferredCodec)
         assertTrue(caps.requiresPassword)
     }
 
@@ -143,8 +155,8 @@ class TxtRecordParserTest {
             ),
         )
 
-        // PCM is offered, so no encoding is needed for this hardware at all.
-        assertEquals(AudioCodec.PCM, caps.preferredCodec)
+        // Advertises PCM, but only ALAC actually produces sound on this model.
+        assertEquals(AudioCodec.ALAC, caps.preferredCodec)
         // et=0,4 is "none or MFi-SAP"; we take none rather than failing on MFi.
         assertEquals(EncryptionType.NONE, caps.preferredEncryption)
         assertTrue(caps.isSupported)
@@ -173,7 +185,7 @@ class TxtRecordParserTest {
             ),
         )
 
-        assertEquals(AudioCodec.PCM, caps.preferredCodec)
+        assertEquals(AudioCodec.ALAC, caps.preferredCodec)
         assertEquals(EncryptionType.NONE, caps.preferredEncryption)
         assertTrue(caps.isSupported)
         assertEquals("Denon AVC-X3800H", caps.model)
