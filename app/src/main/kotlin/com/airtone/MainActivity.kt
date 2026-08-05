@@ -29,6 +29,7 @@ import com.airtone.ui.discovery.ReceiverDetailsScreen
 import com.airtone.ui.discovery.ReceiverListScreen
 import com.airtone.ui.permission.LocalNetworkPermissionGate
 import com.airtone.ui.settings.SettingsScreen
+import com.airtone.ui.stats.StatsScreen
 import com.airtone.ui.theme.AirToneTheme
 
 class MainActivity : ComponentActivity() {
@@ -65,6 +66,7 @@ private fun AirToneApp(
     var pendingTarget by remember { mutableStateOf<Receiver?>(null) }
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showStats by rememberSaveable { mutableStateOf(false) }
 
     val projectionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -103,7 +105,10 @@ private fun AirToneApp(
         ?.receivers
         ?.firstOrNull { it.id == selectedId }
 
-    if (showSettings) {
+    if (showStats) {
+        BackHandler { showStats = false }
+        StatsScreen(onBack = { showStats = false })
+    } else if (showSettings) {
         BackHandler { showSettings = false }
         SettingsScreen(onBack = { showSettings = false })
     } else if (selected != null) {
@@ -125,6 +130,7 @@ private fun AirToneApp(
             onStop = controller::stop,
             onDismissError = controller::dismissError,
             onSettings = { showSettings = true },
+            onShowStats = { showStats = true },
         )
     }
 }

@@ -4,16 +4,20 @@ import android.content.Context
 import android.net.Network
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
-import android.util.Log
 import com.airtone.model.Receiver
 import com.airtone.model.TxtRecordParser
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.net.Inet4Address
@@ -37,10 +41,18 @@ class NsdRaopDiscovery(
     private val probe: ReachabilityProbe = TcpReachabilityProbe(),
     private val probeIntervalMillis: Long = PROBE_INTERVAL_MILLIS,
     private val failuresBeforeRemoval: Int = LivenessTracker.DEFAULT_FAILURES_BEFORE_REMOVAL,
+    /** Defaults to discarding: the tests do not need a log. */
+    private val log: (String) -> Unit = {},
 ) : RaopDiscovery {
 
     private val nsdManager =
         context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
+
+    /**
+     * Hosts the shared discovery. Process-lifetime because this class is a
+     * process-wide singleton; nothing runs in it unless something is collecting.
+     */
+    private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override val receivers: Flow<List<Receiver>> = callbackFlow {
         // Every callback and every mutation of `found` runs on this single
@@ -80,7 +92,7 @@ class NsdRaopDiscovery(
             }
             liveness.forget(serviceName)
             if (found.remove(serviceName) != null) {
-                Log.i(TAG, "removed $serviceName")
+                log("removed $serviceName")
                 publish()
             }
         }
@@ -93,7 +105,7 @@ class NsdRaopDiscovery(
                 override fun onServiceUpdated(info: NsdServiceInfo) {
                     val receiver = info.toReceiver()
                     if (receiver == null) {
-                        Log.w(TAG, "ignoring $serviceName: no usable address or port")
+                        log("ignoring $serviceName: no usable address or port")
                         return
                     }
                     // A fresh advertisement is proof of life; forget any
@@ -108,7 +120,7 @@ class NsdRaopDiscovery(
                 override fun onServiceInfoCallbackUnregistered() = Unit
 
                 override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
-                    Log.w(TAG, "callback registration failed for $serviceName: $errorCode")
+                    log("callback registration failed for $serviceName: $errorCode")
                     stopTracking(serviceName)
                 }
             }
@@ -117,14 +129,14 @@ class NsdRaopDiscovery(
             runCatching {
                 nsdManager.registerServiceInfoCallback(service, executor, callback)
             }.onFailure {
-                Log.w(TAG, "could not track $serviceName", it)
+                log("could not track $serviceName: ${it.message}")
                 serviceCallbacks.remove(serviceName)
             }
         }
 
         val discoveryListener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {
-                Log.i(TAG, "discovery started for $serviceType")
+                log("discovery started for $serviceType")
             }
 
             override fun onServiceFound(service: NsdServiceInfo) {
@@ -136,7 +148,7 @@ class NsdRaopDiscovery(
             }
 
             override fun onDiscoveryStopped(serviceType: String) {
-                Log.i(TAG, "discovery stopped for $serviceType")
+                log("discovery stopped for $serviceType")
             }
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
@@ -144,7 +156,7 @@ class NsdRaopDiscovery(
             }
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                Log.w(TAG, "stop discovery failed: $errorCode")
+                log("stop discovery failed: $errorCode")
             }
         }
 
@@ -183,11 +195,11 @@ class NsdRaopDiscovery(
                 for ((id, reachable) in results) {
                     if (!reachable) unreachableCount++
                     if (liveness.record(id, reachable)) {
-                        Log.i(TAG, "$id failed $failuresBeforeRemoval probes, dropping")
+                        log("$id failed $failuresBeforeRemoval probes, dropping")
                         stopTracking(id)
                     }
                 }
-                Log.d(TAG, "probed ${results.size}, unreachable $unreachableCount")
+                log("probed ${results.size}, unreachable $unreachableCount")
             }
         }
 
@@ -218,9 +230,25 @@ class NsdRaopDiscovery(
         // is harmless -- unlike trySend silently failing on a full buffer.
         .conflate()
         .distinctUntilChanged()
+        // One platform discovery no matter how many collectors there are. The
+        // receiver list and the switch dialog can be on screen together, and
+        // without this each would start its own scan and its own probe loop --
+        // twice the radio wakeups for identical results.
+        //
+        // replay = 1 also means a screen opening onto an already-running
+        // discovery gets the current list immediately instead of showing
+        // "looking for receivers" for a beat.
+        .shareIn(
+            scope = sharingScope,
+            // Outliving the last collector by a few seconds covers a
+            // configuration change or a hop between screens without tearing
+            // the platform discovery down and starting it again.
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
+            replay = 1,
+        )
+
 
     companion object {
-        private const val TAG = "AirTone/discovery"
 
         /**
          * How often each known receiver is checked for liveness. With the

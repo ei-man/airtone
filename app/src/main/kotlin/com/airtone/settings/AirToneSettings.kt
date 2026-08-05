@@ -5,7 +5,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.airtone.model.AudioCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -38,6 +40,25 @@ class AirToneSettings(context: Context) {
     }
 
     /**
+     * Forces a codec instead of following what the receiver advertises. Null —
+     * the default — means automatic.
+     *
+     * This exists because a receiver's advertised formats are a claim, not a
+     * promise: the target hardware advertises PCM and then plays nothing when
+     * sent it. Automatic already prefers ALAC for that reason; the override is
+     * for testing the other path deliberately.
+     */
+    val codecOverride: Flow<AudioCodec?> = store.data.map { preferences ->
+        preferences[CODEC]?.let { name -> AudioCodec.entries.firstOrNull { it.name == name } }
+    }
+
+    suspend fun setCodecOverride(codec: AudioCodec?) {
+        store.edit { preferences ->
+            if (codec == null) preferences.remove(CODEC) else preferences[CODEC] = codec.name
+        }
+    }
+
+    /**
      * Reads a setting from a non-coroutine thread.
      *
      * Only for the audio/streaming path, which is plain threads by design. Never
@@ -47,5 +68,6 @@ class AirToneSettings(context: Context) {
 
     private companion object {
         val SILENCE = booleanPreferencesKey("silence_this_phone")
+        val CODEC = stringPreferencesKey("codec_override")
     }
 }

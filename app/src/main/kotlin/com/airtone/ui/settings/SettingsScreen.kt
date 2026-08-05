@@ -1,11 +1,15 @@
 package com.airtone.ui.settings
 
+import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -13,9 +17,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -29,6 +35,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
+import com.airtone.model.AudioCodec
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
@@ -39,10 +50,26 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val settings = (context.applicationContext as AirToneApplication).container.settings
+    val container = (context.applicationContext as AirToneApplication).container
+    val settings = container.settings
+    val protocolLog = container.protocolLog
     val scope = rememberCoroutineScope()
 
     val silenceThisPhone by settings.silenceThisPhone.collectAsStateWithLifecycle(initialValue = true)
+    val codecOverride by settings.codecOverride.collectAsStateWithLifecycle(initialValue = null)
+
+    // The user picks the destination, so the log leaves the app only where they
+    // put it. Copying happens off the main thread: this reads megabytes of file.
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { protocolLog.writeTo(it) }
+            }.onFailure { Log.w("AirTone", "log export failed", it) }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -72,7 +99,85 @@ fun SettingsScreen(onBack: () -> Unit) {
                     scope.launch { settings.setSilenceThisPhone(enabled) }
                 },
             )
+
+            HorizontalDivider()
+
+            Text(
+                text = "Audio format",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+            )
+            Text(
+                text = "Automatic prefers ALAC. What a receiver advertises and " +
+                    "what it will actually play are different questions — the " +
+                    "target hardware advertises PCM and then plays silence — so " +
+                    "these are for testing a format deliberately.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            CodecChoice("Automatic", codecOverride == null) {
+                scope.launch { settings.setCodecOverride(null) }
+            }
+            CodecChoice("Always ALAC", codecOverride == AudioCodec.ALAC) {
+                scope.launch { settings.setCodecOverride(AudioCodec.ALAC) }
+            }
+            CodecChoice("Always PCM", codecOverride == AudioCodec.PCM) {
+                scope.launch { settings.setCodecOverride(AudioCodec.PCM) }
+            }
+
+            HorizontalDivider(Modifier.padding(top = 8.dp))
+
+            ActionRow(
+                title = "Export protocol log",
+                description = "${protocolLog.sizeBytes / 1024} KB recorded. Handshake, " +
+                    "timing and audio events with millisecond timing, enough to " +
+                    "reconstruct a dropout. Credentials are redacted.",
+                onClick = { exportLauncher.launch(exportFileName()) },
+            )
         }
+    }
+}
+
+/** Distinct per export, so repeated exports do not overwrite each other. */
+private fun exportFileName(): String {
+    val stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+        .withZone(ZoneId.systemDefault())
+        .format(Instant.now())
+    return "airtone-log-$stamp.txt"
+}
+
+@Composable
+private fun CodecChoice(label: String, selected: Boolean, onSelect: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RadioButton(selected = selected, onClick = onSelect)
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun ActionRow(title: String, description: String, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.size(2.dp))
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import com.airtone.model.Receiver
 import com.airtone.model.SessionState
+import com.airtone.model.SessionStats
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,6 +68,18 @@ class StreamingController(private val context: Context) {
         return true
     }
 
+    /**
+     * Reads the live session counters, or null when nothing is streaming.
+     *
+     * Installed by [StreamingService] for the lifetime of a session. The stats
+     * view polls this rather than being pushed to on a timer, so a screen that
+     * is closed or backgrounded costs nothing.
+     */
+    @Volatile
+    var statsSource: (() -> SessionStats)? = null
+
+    fun stats(): SessionStats? = statsSource?.invoke()
+
     /** Reports a level the service already applied, e.g. from a volume key. */
     internal fun reportVolume(level: Int?) {
         _volumeLevel.value = level
@@ -75,7 +88,7 @@ class StreamingController(private val context: Context) {
     /** Set by the UI immediately before starting the service. */
     @Volatile
     var pendingReceiver: Receiver? = null
-        private set
+        internal set
 
     fun start(receiver: Receiver, projectionResultCode: Int, projectionData: Intent) {
         pendingReceiver = receiver
@@ -87,6 +100,24 @@ class StreamingController(private val context: Context) {
             putExtra(StreamingService.EXTRA_RESULT_DATA, projectionData)
         }
         context.startForegroundService(intent)
+    }
+
+    /**
+     * Moves an existing session to another receiver without re-asking for
+     * capture consent, which is only obtainable from an activity.
+     *
+     * Returns false when nothing is streaming, in which case the caller has to
+     * go through [start] and the consent flow instead.
+     */
+    fun switchTo(receiver: Receiver): Boolean {
+        if (state.value !is SessionState.Streaming) return false
+        pendingReceiver = receiver
+        context.startService(
+            Intent(context, StreamingService::class.java).apply {
+                action = StreamingService.ACTION_SWITCH
+            },
+        )
+        return true
     }
 
     fun stop() {

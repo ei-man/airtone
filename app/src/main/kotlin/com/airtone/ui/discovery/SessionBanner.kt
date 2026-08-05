@@ -42,6 +42,7 @@ fun SessionBanner(
     onVolumeChange: (Int) -> Unit,
     onStop: () -> Unit,
     onDismissError: () -> Unit,
+    onShowStats: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     when (state) {
@@ -79,6 +80,10 @@ fun SessionBanner(
                 TrackInfoPrompt()
             }
             VolumeKeyPrompt()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onShowStats) { Text("Stats") }
+            }
         }
 
         is SessionState.Failed -> Banner(

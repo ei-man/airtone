@@ -25,13 +25,17 @@ import com.airtone.MainActivity
 import com.airtone.R
 import com.airtone.audio.AudioStreamer
 import com.airtone.audio.SystemAudioCapture
+import com.airtone.log.LogCategory
+import com.airtone.log.ProtocolLog
 import com.airtone.metadata.NowPlaying
 import com.airtone.metadata.NowPlayingMonitor
 import com.airtone.model.Receiver
+import com.airtone.model.SessionStats
 import com.airtone.model.SessionState
 import com.airtone.protocol.AuthenticationException
 import com.airtone.protocol.RaopSession
 import com.airtone.protocol.ReceiverBusyException
+import com.airtone.ui.switcher.SwitchReceiverActivity
 import com.airtone.settings.AirToneSettings
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -93,6 +97,9 @@ class StreamingService : Service() {
     private val settings: AirToneSettings
         get() = container.settings
 
+    private val protocolLog: ProtocolLog
+        get() = container.protocolLog
+
     private val silencer: LocalPlaybackSilencer
         get() = container.silencer
 
@@ -102,6 +109,7 @@ class StreamingService : Service() {
         when (intent?.action) {
             ACTION_START -> handleStart(intent)
             ACTION_STOP -> stopStreaming(SessionState.Idle)
+            ACTION_SWITCH -> handleSwitch()
             ACTION_SET_VOLUME -> applyVolume(intent.getIntExtra(EXTRA_VOLUME_LEVEL, -1))
             else -> stopSelf()
         }
@@ -146,34 +154,69 @@ class StreamingService : Service() {
         }
     }
 
+    /**
+     * Moves an existing session to another receiver, reusing the capture grant.
+     *
+     * Only valid while streaming; with no live projection there is nothing to
+     * retarget and the caller has to go through consent instead.
+     */
+    @Synchronized
+    private fun handleSwitch() {
+        val receiver = controller.pendingReceiver ?: return
+        val existing = projection
+        if (existing == null) {
+            Log.w(TAG, "switch requested with no capture grant")
+            return
+        }
+
+        releaseSession(keepProjection = true)
+        val thisGeneration = ++generation
+        controller.update(SessionState.Connecting(receiver))
+        updateNotification(receiver, "Connecting…")
+
+        thread(name = "airtone-connect") {
+            connect(receiver, resultCode = 0, resultData = null, thisGeneration, reuse = existing)
+        }
+    }
+
     private fun connect(
         receiver: Receiver,
         resultCode: Int,
-        resultData: Intent,
+        resultData: Intent?,
         thisGeneration: Int,
+        reuse: MediaProjection? = null,
     ) {
         var openedSession: RaopSession? = null
         try {
-            val manager = getSystemService(MediaProjectionManager::class.java)
-            val mediaProjection = manager.getMediaProjection(resultCode, resultData)
-                ?: throw IllegalStateException("Screen capture permission was refused")
+            val mediaProjection = reuse ?: run {
+                val manager = getSystemService(MediaProjectionManager::class.java)
+                val fresh = manager.getMediaProjection(resultCode, resultData!!)
+                    ?: throw IllegalStateException("Screen capture permission was refused")
 
-            // Registering is mandatory before the projection may be used, and
-            // it is also how we learn the user revoked it mid-session. The
-            // callback is per-projection and checks the generation, so a
-            // revocation of a superseded projection cannot stop a newer one.
-            val callback = object : MediaProjection.Callback() {
-                override fun onStop() {
-                    if (generation != thisGeneration) return
-                    Log.i(TAG, "media projection revoked")
-                    stopStreaming(SessionState.Idle)
+                // Registering is mandatory before the projection may be used,
+                // and it is also how we learn the user revoked it mid-session.
+                // The callback is per-projection and checks the generation, so
+                // a revocation of a superseded projection cannot stop a newer
+                // one. A reused projection keeps its original callback.
+                val callback = object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        if (generation != thisGeneration) return
+                        Log.i(TAG, "media projection revoked")
+                        stopStreaming(SessionState.Idle)
+                    }
                 }
+                fresh.registerCallback(callback, Handler(Looper.getMainLooper()))
+                projectionCallback = callback
+                fresh
             }
-            mediaProjection.registerCallback(callback, Handler(Looper.getMainLooper()))
             projection = mediaProjection
-            projectionCallback = callback
 
-            val newSession = RaopSession(receiver, password = null) { Log.i(TAG, it) }
+            val newSession = RaopSession(
+                receiver = receiver,
+                password = null,
+                log = protocolLog,
+                codecOverride = settings.blockingRead(settings.codecOverride),
+            )
             openedSession = newSession
             newSession.open()
             session = newSession
@@ -196,7 +239,7 @@ class StreamingService : Service() {
                         fail(receiver, error.message ?: "Streaming stopped unexpectedly")
                     }
                 },
-                log = { Log.i(TAG, it) },
+                log = protocolLog.sinkFor(LogCategory.AUDIO),
             )
             // The user may have switched receivers while this was connecting.
             if (generation != thisGeneration) {
@@ -208,6 +251,25 @@ class StreamingService : Service() {
 
             newStreamer.start()
             streamer = newStreamer
+
+            // Polled by the stats view rather than pushed on a timer, so a
+            // closed screen costs nothing at all.
+            val startedAtNanos = System.nanoTime()
+            controller.statsSource = {
+                SessionStats(
+                    codec = newSession.codec,
+                    sampleRate = receiver.capabilities.sampleRate,
+                    elapsedMillis = (System.nanoTime() - startedAtNanos) / 1_000_000,
+                    packetsSent = newSession.packetsSent,
+                    bytesSent = newSession.bytesSent,
+                    syncsSent = newSession.syncsSent,
+                    timingRequests = newSession.timingRequests,
+                    resendRequests = newSession.resendRequests,
+                    advertisedLatencyFrames = newSession.latencyFrames,
+                    framesCaptured = newStreamer.framesCaptured,
+                    capturePeak = newStreamer.lastPeak,
+                )
+            }
 
             // Read on this thread rather than the main one: the first DataStore
             // read touches disk.
@@ -235,6 +297,10 @@ class StreamingService : Service() {
                 // session the media buttons drive.
                 controller.volumeKeyAdjust = { direction -> volumeSession?.adjustFromKey(direction) }
                 registerScreenReceiver()
+                // The first notification went out before the session existed,
+                // so it is a plain one. Replace it now that it can carry the
+                // token and become a media card.
+                updateNotification(receiver, "Streaming · ${newSession.codec.displayName}")
             }
             controller.reportVolume(level)
 
@@ -354,14 +420,26 @@ class StreamingService : Service() {
         screenReceiverRegistered = false
     }
 
-    /** Releases session resources but leaves the service running. */
-    private fun releaseSession() {
+    /**
+     * Releases session resources but leaves the service running.
+     *
+     * [keepProjection] retains the capture grant so an active session can be
+     * pointed at a different receiver. Android 14+ will not issue a second
+     * consent for the same session, and re-asking for one is exactly what the
+     * output switcher cannot do — a service may not launch an activity from the
+     * background. Reusing the grant we already hold sidesteps the whole problem,
+     * and makes switching in-app stop re-prompting too.
+     */
+    private fun releaseSession(keepProjection: Boolean = false) {
         unregisterScreenReceiver()
-        if (silencedLocalPlayback) {
+        // Not on a switch: unmuting here and re-muting a moment later is
+        // audible as the phone briefly playing the audio itself.
+        if (silencedLocalPlayback && !keepProjection) {
             silencer.restore()
             silencedLocalPlayback = false
         }
         controller.volumeKeyAdjust = null
+        controller.statsSource = null
         pendingVolume.set(NO_VOLUME)
         nowPlaying?.stop()
         nowPlaying = null
@@ -371,6 +449,7 @@ class StreamingService : Service() {
         streamer = null
         session?.close()
         session = null
+        if (keepProjection) return
         projection?.let { active ->
             projectionCallback?.let { runCatching { active.unregisterCallback(it) } }
             runCatching { active.stop() }
@@ -452,17 +531,32 @@ class StreamingService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
 
-        return Notification.Builder(this, CHANNEL_ID)
+        // A notification tap is one of the few ways a background app is allowed
+        // to open a screen at all, which is what makes this picker reachable
+        // where the output switcher was not.
+        val switch = PendingIntent.getActivity(
+            this,
+            2,
+            Intent(this, SwitchReceiverActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle(receiver.displayName)
             .setContentText(status)
             .setSmallIcon(R.drawable.ic_stat_stream)
             .setContentIntent(open)
             .addAction(
+                Notification.Action.Builder(null, "Switch", switch).build(),
+            )
+            .addAction(
                 Notification.Action.Builder(null, "Stop", stop).build(),
             )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .build()
+
+        return builder.build()
     }
 
     private fun updateNotification(receiver: Receiver, status: String) {
@@ -473,6 +567,7 @@ class StreamingService : Service() {
     companion object {
         const val ACTION_START = "com.airtone.action.START"
         const val ACTION_STOP = "com.airtone.action.STOP"
+        const val ACTION_SWITCH = "com.airtone.action.SWITCH"
         const val ACTION_SET_VOLUME = "com.airtone.action.SET_VOLUME"
         const val EXTRA_VOLUME_LEVEL = "volume_level"
         const val EXTRA_RESULT_CODE = "result_code"

@@ -154,6 +154,7 @@ class AudioStreamer(
             if (magnitude > peak) peak = magnitude
         }
         if (peak > windowPeak) windowPeak = peak
+        lastPeak = windowPeak
 
         val now = System.nanoTime()
         if (now - lastLevelReportNanos < LEVEL_REPORT_INTERVAL_NANOS) return
@@ -171,6 +172,16 @@ class AudioStreamer(
 
     private var windowPeak = 0f
     private var lastLevelReportNanos = 0L
+
+    /**
+     * Peak of the current reporting window, for the stats view.
+     *
+     * Read from the UI thread while the audio thread writes it, hence volatile;
+     * a reading that is one window stale is harmless for a level meter.
+     */
+    @Volatile
+    var lastPeak: Float = 0f
+        private set
 
     private fun describeReadError(code: Int): String = when (code) {
         AudioRecord.ERROR_INVALID_OPERATION -> "Capture was not started"

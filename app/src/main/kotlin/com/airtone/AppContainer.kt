@@ -1,11 +1,15 @@
 package com.airtone
 
 import android.content.Context
+import android.util.Log
 import com.airtone.discovery.NsdRaopDiscovery
 import com.airtone.discovery.RaopDiscovery
+import com.airtone.log.LogCategory
+import com.airtone.log.ProtocolLog
 import com.airtone.settings.AirToneSettings
 import com.airtone.streaming.LocalPlaybackSilencer
 import com.airtone.streaming.StreamingController
+import java.io.File
 
 /**
  * Manual dependency container.
@@ -17,7 +21,23 @@ import com.airtone.streaming.StreamingController
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
-    val discovery: RaopDiscovery by lazy { NsdRaopDiscovery(appContext) }
+    /**
+     * Session history, kept for the log view and export.
+     *
+     * Mirrored to logcat under a single tag so `adb logcat -s AirTone:V` still
+     * shows everything during development — the on-device log is an addition to
+     * that workflow, not a replacement for it.
+     */
+    val protocolLog = ProtocolLog(
+        // Internal storage: the record is private to the app until the user
+        // exports it somewhere themselves.
+        directory = File(appContext.filesDir, "logs"),
+        mirror = { Log.i("AirTone", "${it.category} ${it.message}") },
+    )
+
+    val discovery: RaopDiscovery by lazy {
+        NsdRaopDiscovery(appContext, log = protocolLog.sinkFor(LogCategory.MDNS))
+    }
 
     val streaming: StreamingController by lazy { StreamingController(appContext) }
 

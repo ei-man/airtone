@@ -48,6 +48,7 @@ fun ReceiverListScreen(
     onStop: () -> Unit,
     onDismissError: () -> Unit,
     onSettings: () -> Unit,
+    onShowStats: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -68,6 +69,7 @@ fun ReceiverListScreen(
                 onVolumeChange = onVolumeChange,
                 onStop = onStop,
                 onDismissError = onDismissError,
+                onShowStats = onShowStats,
             )
 
             Box(Modifier.fillMaxSize()) {

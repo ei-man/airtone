@@ -59,6 +59,19 @@
         </service>
 
         <!--
+          The speaker picker, opened from the notification's Switch action.
+          Dialog-themed so it appears over whatever is on screen instead of
+          taking over, and excluded from recents: it is a one-shot choice, not
+          a place in the app.
+        -->
+        <activity
+            android:name=".ui.switcher.SwitchReceiverActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.AirTone.Dialog" />
+
+        <!--
           The mediaProjection foreground type is what keeps capture running with
           the screen off and during Doze. Not exported: it is driven only by
           StreamingController inside this process.
