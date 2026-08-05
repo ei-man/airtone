@@ -3,6 +3,8 @@ package com.airtone
 import android.content.Context
 import com.airtone.discovery.NsdRaopDiscovery
 import com.airtone.discovery.RaopDiscovery
+import com.airtone.settings.AirToneSettings
+import com.airtone.streaming.LocalPlaybackSilencer
 import com.airtone.streaming.StreamingController
 
 /**
@@ -18,4 +20,8 @@ class AppContainer(context: Context) {
     val discovery: RaopDiscovery by lazy { NsdRaopDiscovery(appContext) }
 
     val streaming: StreamingController by lazy { StreamingController(appContext) }
+
+    val settings: AirToneSettings by lazy { AirToneSettings(appContext) }
+
+    val silencer: LocalPlaybackSilencer by lazy { LocalPlaybackSilencer(appContext) }
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="volume_key_service_label">AirTone volume keys</string>
+    <string name="volume_key_service_summary">Send the volume keys to the AirPlay receiver</string>
+    <string name="volume_key_service_description">Lets the hardware volume buttons control the AirPlay receiver even while another app is on screen. AirTone only reacts to the volume keys, and only while it is streaming. It does not read the screen.</string>
+</resources>

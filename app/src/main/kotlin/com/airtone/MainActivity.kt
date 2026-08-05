@@ -28,6 +28,7 @@ import com.airtone.ui.discovery.DiscoveryViewModel
 import com.airtone.ui.discovery.ReceiverDetailsScreen
 import com.airtone.ui.discovery.ReceiverListScreen
 import com.airtone.ui.permission.LocalNetworkPermissionGate
+import com.airtone.ui.settings.SettingsScreen
 import com.airtone.ui.theme.AirToneTheme
 
 class MainActivity : ComponentActivity() {
@@ -53,6 +54,7 @@ private fun AirToneApp(
 
     val discoveryState by viewModel.state.collectAsStateWithLifecycle()
     val sessionState by controller.state.collectAsStateWithLifecycle()
+    val volumeLevel by controller.volumeLevel.collectAsStateWithLifecycle()
 
     // Only the id is retained: the receiver itself is re-read from the live
     // list each recomposition, so the details view tracks capability and
@@ -61,6 +63,8 @@ private fun AirToneApp(
 
     // The receiver awaiting permission grants and capture consent.
     var pendingTarget by remember { mutableStateOf<Receiver?>(null) }
+
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     val projectionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -99,7 +103,10 @@ private fun AirToneApp(
         ?.receivers
         ?.firstOrNull { it.id == selectedId }
 
-    if (selected != null) {
+    if (showSettings) {
+        BackHandler { showSettings = false }
+        SettingsScreen(onBack = { showSettings = false })
+    } else if (selected != null) {
         BackHandler { selectedId = null }
         ReceiverDetailsScreen(
             receiver = selected,
@@ -111,10 +118,13 @@ private fun AirToneApp(
         ReceiverListScreen(
             state = discoveryState,
             sessionState = sessionState,
+            volumeLevel = volumeLevel,
+            onVolumeChange = controller::setVolume,
             onReceiverClick = { selectedId = it.id },
             onStream = ::beginStreaming,
             onStop = controller::stop,
             onDismissError = controller::dismissError,
+            onSettings = { showSettings = true },
         )
     }
 }

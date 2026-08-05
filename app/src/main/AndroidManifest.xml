@@ -44,6 +44,21 @@
         </activity>
 
         <!--
+          Reads what other apps are playing. MediaSessionManager only exposes
+          active sessions to an enabled notification listener, so this exists
+          purely to satisfy that requirement; it handles no notifications.
+        -->
+        <service
+            android:name=".metadata.AirToneNotificationListener"
+            android:exported="false"
+            android:label="AirTone track information"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!--
           The mediaProjection foreground type is what keeps capture running with
           the screen off and during Doze. Not exported: it is driven only by
           StreamingController inside this process.

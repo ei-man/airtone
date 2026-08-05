@@ -23,6 +23,55 @@ class StreamingController(private val context: Context) {
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
+    /**
+     * Receiver volume as a 0-100 level, or null when nothing is streaming.
+     *
+     * Held here rather than in [SessionState] so a slider drag does not churn
+     * the whole session state and everything observing it.
+     */
+    private val _volumeLevel = MutableStateFlow<Int?>(null)
+    val volumeLevel: StateFlow<Int?> = _volumeLevel.asStateFlow()
+
+    /** Requests a receiver volume change, from the in-app slider. */
+    fun setVolume(level: Int) {
+        val clamped = level.coerceIn(0, 100)
+        _volumeLevel.value = clamped
+        context.startService(
+            Intent(context, StreamingService::class.java).apply {
+                action = StreamingService.ACTION_SET_VOLUME
+                putExtra(StreamingService.EXTRA_VOLUME_LEVEL, clamped)
+            },
+        )
+    }
+
+    /**
+     * Installed by [StreamingService] for as long as a remote volume session
+     * exists, and null the rest of the time.
+     */
+    @Volatile
+    internal var volumeKeyAdjust: ((Int) -> Unit)? = null
+
+    /**
+     * Moves the receiver by one volume-key step, direction -1 or +1.
+     *
+     * Goes through the media session rather than [setVolume] so a key pressed
+     * anywhere behaves identically to one the media-button route delivered:
+     * same step size, and the system's own volume panel appears.
+     *
+     * Returns false when there is nothing to control, which lets a key filter
+     * pass the press through to the system untouched.
+     */
+    fun adjustVolume(direction: Int): Boolean {
+        val adjust = volumeKeyAdjust ?: return false
+        adjust(direction)
+        return true
+    }
+
+    /** Reports a level the service already applied, e.g. from a volume key. */
+    internal fun reportVolume(level: Int?) {
+        _volumeLevel.value = level
+    }
+
     /** Set by the UI immediately before starting the service. */
     @Volatile
     var pendingReceiver: Receiver? = null
@@ -55,6 +104,9 @@ class StreamingController(private val context: Context) {
 
     internal fun update(state: SessionState) {
         _state.value = state
+        if (state !is SessionState.Streaming && state !is SessionState.Connecting) {
+            _volumeLevel.value = null
+        }
     }
 
     companion object {

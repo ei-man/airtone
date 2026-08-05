@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Requests key filtering and nothing else.
+  `canRequestFilterKeyEvents` only grants permission to ask; the capability is
+  not active unless `flagRequestFilterKeyEvents` is also declared here. Setting
+  the flag programmatically in onServiceConnected is not sufficient.
+
+  `accessibilityEventTypes` is deliberately absent, so the subscription is empty
+  and the framework delivers no accessibility events at all — not even
+  window-state changes, which carry window titles. A service with no event types
+  is valid: `dumpsys accessibility` on the test device lists other installed
+  services bound with `eventTypes=`. Together with the absence of
+  `canRetrieveWindowContent`, the system computes `capabilities=8` for this
+  service, which is CAN_REQUEST_FILTER_KEY_EVENTS on its own.
+
+  This does not shorten the consent dialog. Settings shows the same fixed
+  two-item warning ("view and control screen", "view and perform actions") for
+  every accessibility service, whatever it declares — there is no narrower thing
+  to ask for. What the declaration governs is what the service can actually do
+  once enabled, and here that is: see the volume keys.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRequestFilterKeyEvents"
+    android:canRequestFilterKeyEvents="true"
+    android:description="@string/volume_key_service_description"
+    android:notificationTimeout="100"
+    android:summary="@string/volume_key_service_summary" />

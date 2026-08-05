@@ -1,0 +1,51 @@
+package com.airtone.settings
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "airtone")
+
+/**
+ * Persisted user settings.
+ *
+ * Each setting is exposed twice: as a [Flow] for the UI to observe, and as a
+ * blocking read for the streaming path, which runs on plain threads rather than
+ * coroutines and needs an answer at the moment it connects.
+ */
+class AirToneSettings(context: Context) {
+
+    private val store = context.applicationContext.dataStore
+
+    /**
+     * Whether to mute this phone's own music output while streaming.
+     *
+     * On by default: hearing the same audio from the phone and the receiver a
+     * fraction of a second apart is worse than either alone, and it is what a
+     * user expects "streaming to the speaker" to mean.
+     */
+    val silenceThisPhone: Flow<Boolean> = store.data.map { it[SILENCE] ?: true }
+
+    suspend fun setSilenceThisPhone(enabled: Boolean) {
+        store.edit { it[SILENCE] = enabled }
+    }
+
+    /**
+     * Reads a setting from a non-coroutine thread.
+     *
+     * Only for the audio/streaming path, which is plain threads by design. Never
+     * call this from the main thread: the first read touches disk.
+     */
+    fun <T> blockingRead(setting: Flow<T>): T = runBlocking { setting.first() }
+
+    private companion object {
+        val SILENCE = booleanPreferencesKey("silence_this_phone")
+    }
+}

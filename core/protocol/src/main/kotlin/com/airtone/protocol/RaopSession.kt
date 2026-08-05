@@ -1,5 +1,6 @@
 package com.airtone.protocol
 
+import com.airtone.model.AirPlayVolume
 import com.airtone.model.AudioCodec
 import com.airtone.model.EncryptionType
 import com.airtone.model.Receiver
@@ -168,7 +169,19 @@ class RaopSession(
         // it can accept the whole session and still stay silent.
         client.setProgress(start = timestamp, current = timestamp, end = timestamp)
         sendMetadata(title = "AirTone", artist = "System audio", album = null)
-        client.setVolume(INITIAL_VOLUME_DB)
+
+        // Adopt whatever level the receiver is already at rather than forcing
+        // one: overriding it means every session starts by changing the volume
+        // of someone's speakers behind their back. Only fall back to a default
+        // if the receiver will not say, and keep that conservative.
+        val reported = runCatching { client.getVolume() }.getOrNull()
+        volumeLevel = if (reported != null) {
+            AirPlayVolume.decibelsToLevel(reported)
+        } else {
+            client.setVolume(AirPlayVolume.levelToDecibels(DEFAULT_VOLUME_LEVEL))
+            DEFAULT_VOLUME_LEVEL
+        }
+        log("initial volume level $volumeLevel (receiver reported ${reported ?: "nothing"})")
     }
 
     /**
@@ -194,8 +207,30 @@ class RaopSession(
         if (now - lastSyncNanos >= SYNC_INTERVAL_NANOS) sendSync()
     }
 
-    fun setVolume(decibels: Float) {
-        synchronized(rtspLock) { runCatching { client.setVolume(decibels) } }
+    /** Last known receiver level, 0-100. */
+    @Volatile
+    var volumeLevel: Int = DEFAULT_VOLUME_LEVEL
+        private set
+
+    /** Sets the receiver's volume from a 0-100 level. */
+    fun setVolumeLevel(level: Int) {
+        val clamped = level.coerceIn(0, 100)
+        volumeLevel = clamped
+        synchronized(rtspLock) {
+            runCatching { client.setVolume(AirPlayVolume.levelToDecibels(clamped)) }
+                .onFailure { log("volume change rejected: ${it.message}") }
+        }
+    }
+
+    /**
+     * Asks the receiver what its volume actually is, since it can be changed
+     * from its own controls or another app. Returns null if it will not say.
+     */
+    fun readVolumeLevel(): Int? {
+        val decibels = synchronized(rtspLock) {
+            runCatching { client.getVolume() }.getOrNull()
+        } ?: return null
+        return AirPlayVolume.decibelsToLevel(decibels).also { volumeLevel = it }
     }
 
     fun sendMetadata(title: String?, artist: String?, album: String?) {
@@ -209,6 +244,47 @@ class RaopSession(
                     extraHeaders = mapOf("RTP-Info" to "rtptime=$timestamp"),
                 )
             }.onFailure { log("metadata rejected: ${it.message}") }
+        }
+    }
+
+    /** Sends cover art. Ignored when the receiver does not advertise `md` bit 1. */
+    fun sendArtwork(jpeg: ByteArray) {
+        if (!receiver.capabilities.metadata.artwork || jpeg.isEmpty()) return
+        synchronized(rtspLock) {
+            runCatching {
+                client.setParameter(
+                    body = jpeg,
+                    contentType = "image/jpeg",
+                    extraHeaders = mapOf("RTP-Info" to "rtptime=${timestamp.toUInt()}"),
+                )
+            }.onFailure { log("artwork rejected: ${it.message}") }
+        }
+    }
+
+    /**
+     * Reports playback position, so the receiver can show a progress bar.
+     *
+     * The receiver thinks in RTP frames on *our* stream, not milliseconds of
+     * the source track, so the track position is expressed as an offset around
+     * the current frame counter.
+     */
+    fun sendProgress(positionMillis: Long, durationMillis: Long) {
+        if (!receiver.capabilities.metadata.progress) return
+        val rate = receiver.capabilities.sampleRate
+        val elapsedFrames = (positionMillis * rate / 1000).toInt()
+        val remainingFrames = if (durationMillis > positionMillis) {
+            ((durationMillis - positionMillis) * rate / 1000).toInt()
+        } else {
+            0
+        }
+        synchronized(rtspLock) {
+            runCatching {
+                client.setProgress(
+                    start = timestamp - elapsedFrames,
+                    current = timestamp,
+                    end = timestamp + remainingFrames,
+                )
+            }.onFailure { log("progress rejected: ${it.message}") }
         }
     }
 
@@ -377,9 +453,9 @@ class RaopSession(
         const val KEEP_ALIVE_INTERVAL_MILLIS = 10_000L
 
         /**
-         * Conservative starting volume so a test session cannot blast out at
-         * full level. The scale is -30..0 dB, with -144 meaning mute.
+         * Used only when a receiver will not report its current level. Kept
+         * conservative so a session cannot start at full volume.
          */
-        const val INITIAL_VOLUME_DB = -20f
+        const val DEFAULT_VOLUME_LEVEL = 35
     }
 }

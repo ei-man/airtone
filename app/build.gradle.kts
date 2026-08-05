@@ -21,6 +21,27 @@ android {
         }
     }
 
+    /**
+     * Two distributions that differ in one capability.
+     *
+     * `foss` ships an AccessibilityService that intercepts volume keys globally,
+     * which is the only way to control the receiver while the app being captured
+     * is in the foreground. Play policy restricts accessibility APIs to genuine
+     * accessibility tools, so `play` must not contain that code at all — not
+     * merely disable it. Keeping it in a flavour source set means the Play APK
+     * has no accessibility service, no manifest entry, and nothing to explain.
+     */
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+        }
+        create("foss") {
+            dimension = "distribution"
+            versionNameSuffix = "-foss"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -57,6 +78,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
 
     implementation(platform(libs.compose.bom))

@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -18,15 +20,22 @@ import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import com.airtone.AirToneApplication
+import com.airtone.AppContainer
 import com.airtone.MainActivity
 import com.airtone.R
 import com.airtone.audio.AudioStreamer
 import com.airtone.audio.SystemAudioCapture
+import com.airtone.metadata.NowPlaying
+import com.airtone.metadata.NowPlayingMonitor
 import com.airtone.model.Receiver
 import com.airtone.model.SessionState
 import com.airtone.protocol.AuthenticationException
 import com.airtone.protocol.RaopSession
 import com.airtone.protocol.ReceiverBusyException
+import com.airtone.settings.AirToneSettings
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
@@ -44,6 +53,25 @@ class StreamingService : Service() {
     private var projection: MediaProjection? = null
     private var projectionCallback: MediaProjection.Callback? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var volumeSession: RemoteVolumeSession? = null
+    private var nowPlaying: NowPlayingMonitor? = null
+
+    /** See [submitVolume]. Outlives a session; there is one per service. */
+    private val volumeWorker: ExecutorService =
+        Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "airtone-volume") }
+    private val pendingVolume = AtomicInteger(NO_VOLUME)
+
+    /**
+     * Session priority follows recent activity, so unlocking the phone lets the
+     * app being captured reclaim the volume keys. Re-asserting when the screen
+     * comes back puts us in front again.
+     */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            volumeSession?.reassert()
+        }
+    }
+    private var screenReceiverRegistered = false
 
     /**
      * Incremented on every start request. A handshake runs on its own thread
@@ -53,8 +81,20 @@ class StreamingService : Service() {
      */
     private var generation = 0
 
+    /** True while this service is the reason the phone's music stream is muted. */
+    private var silencedLocalPlayback = false
+
+    private val container: AppContainer
+        get() = (application as AirToneApplication).container
+
     private val controller: StreamingController
-        get() = (application as AirToneApplication).container.streaming
+        get() = container.streaming
+
+    private val settings: AirToneSettings
+        get() = container.settings
+
+    private val silencer: LocalPlaybackSilencer
+        get() = container.silencer
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -62,6 +102,7 @@ class StreamingService : Service() {
         when (intent?.action) {
             ACTION_START -> handleStart(intent)
             ACTION_STOP -> stopStreaming(SessionState.Idle)
+            ACTION_SET_VOLUME -> applyVolume(intent.getIntExtra(EXTRA_VOLUME_LEVEL, -1))
             else -> stopSelf()
         }
         return START_NOT_STICKY
@@ -168,6 +209,45 @@ class StreamingService : Service() {
             newStreamer.start()
             streamer = newStreamer
 
+            // Read on this thread rather than the main one: the first DataStore
+            // read touches disk.
+            if (settings.blockingRead(settings.silenceThisPhone)) {
+                silencer.silence()
+                silencedLocalPlayback = true
+            }
+
+            // Volume keys route here only while this session exists. Created on
+            // the main thread: MediaSession needs a Looper, and the connect
+            // thread has none.
+            val level = newSession.volumeLevel
+            Handler(Looper.getMainLooper()).post {
+                if (generation != thisGeneration) return@post
+                volumeSession = RemoteVolumeSession(
+                    context = this,
+                    receiverName = receiver.displayName,
+                    initialLevel = level,
+                    onStopRequested = { stopStreaming(SessionState.Idle) },
+                ) { requested ->
+                    submitVolume(requested)
+                    controller.reportVolume(requested)
+                }
+                // Lets the key filter in the side-loaded build drive the same
+                // session the media buttons drive.
+                controller.volumeKeyAdjust = { direction -> volumeSession?.adjustFromKey(direction) }
+                registerScreenReceiver()
+            }
+            controller.reportVolume(level)
+
+            // Real track information, if the user granted notification access.
+            // Metadata is a nicety: it must never interfere with audio, so all
+            // of this is best-effort and runs off the audio path.
+            Handler(Looper.getMainLooper()).post {
+                if (generation != thisGeneration) return@post
+                val monitor = NowPlayingMonitor(this)
+                nowPlaying = monitor
+                monitor.start { playing -> publishMetadata(newSession, playing, thisGeneration) }
+            }
+
             controller.update(
                 SessionState.Streaming(
                     receiver = receiver,
@@ -207,8 +287,86 @@ class StreamingService : Service() {
         )
     }
 
+    /** Applies a volume change requested from the UI. */
+    private fun applyVolume(level: Int) {
+        if (level < 0) return
+        volumeSession?.updateLevel(level)
+        submitVolume(level)
+    }
+
+    /**
+     * Sends a level to the receiver, newest request wins.
+     *
+     * Each change is a blocking RTSP round trip, and a held volume key or a
+     * dragged slider produces them faster than the receiver answers. One worker
+     * keeps them ordered — separate threads racing for `rtspLock` could apply an
+     * older level last — and collapsing the backlog to the latest value stops a
+     * long press from leaving a queue of stale writes to work through after the
+     * key is released.
+     */
+    private fun submitVolume(level: Int) {
+        val active = session ?: return
+        pendingVolume.set(level)
+        runCatching {
+            volumeWorker.execute {
+                val next = pendingVolume.getAndSet(NO_VOLUME)
+                if (next != NO_VOLUME) active.setVolumeLevel(next)
+            }
+        }.onFailure { Log.w(TAG, "dropped volume change", it) }
+    }
+
+    /**
+     * Pushes track information to the receiver. Sent from a worker thread
+     * because each item is a blocking RTSP round trip, and artwork can be
+     * hundreds of kilobytes.
+     */
+    private fun publishMetadata(
+        target: RaopSession,
+        playing: NowPlaying?,
+        thisGeneration: Int,
+    ) {
+        if (playing == null || generation != thisGeneration) return
+        thread(name = "airtone-metadata") {
+            if (generation != thisGeneration) return@thread
+            if (playing.hasText) {
+                target.sendMetadata(playing.title, playing.artist, playing.album)
+            }
+            playing.artworkJpeg?.let { target.sendArtwork(it) }
+            target.sendProgress(playing.positionMillis, playing.durationMillis)
+        }
+    }
+
+    private fun registerScreenReceiver() {
+        if (screenReceiverRegistered) return
+        registerReceiver(
+            screenReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            },
+        )
+        screenReceiverRegistered = true
+    }
+
+    private fun unregisterScreenReceiver() {
+        if (!screenReceiverRegistered) return
+        runCatching { unregisterReceiver(screenReceiver) }
+        screenReceiverRegistered = false
+    }
+
     /** Releases session resources but leaves the service running. */
     private fun releaseSession() {
+        unregisterScreenReceiver()
+        if (silencedLocalPlayback) {
+            silencer.restore()
+            silencedLocalPlayback = false
+        }
+        controller.volumeKeyAdjust = null
+        pendingVolume.set(NO_VOLUME)
+        nowPlaying?.stop()
+        nowPlaying = null
+        volumeSession?.release()
+        volumeSession = null
         streamer?.stop()
         streamer = null
         session?.close()
@@ -235,6 +393,7 @@ class StreamingService : Service() {
     override fun onDestroy() {
         releaseSession()
         releaseWakeLock()
+        volumeWorker.shutdown()
         super.onDestroy()
     }
 
@@ -314,6 +473,8 @@ class StreamingService : Service() {
     companion object {
         const val ACTION_START = "com.airtone.action.START"
         const val ACTION_STOP = "com.airtone.action.STOP"
+        const val ACTION_SET_VOLUME = "com.airtone.action.SET_VOLUME"
+        const val EXTRA_VOLUME_LEVEL = "volume_level"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
 
@@ -321,5 +482,8 @@ class StreamingService : Service() {
         private const val CHANNEL_ID = "streaming"
         private const val NOTIFICATION_ID = 1
         private const val WAKE_LOCK_TAG = "AirTone::streaming"
+
+        /** "Nothing queued" — outside the 0-100 level range. */
+        private const val NO_VOLUME = -1
     }
 }

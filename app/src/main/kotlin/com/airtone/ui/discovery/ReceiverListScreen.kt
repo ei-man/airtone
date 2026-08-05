@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,17 +41,31 @@ import com.airtone.model.SessionState
 fun ReceiverListScreen(
     state: DiscoveryUiState,
     sessionState: SessionState,
+    volumeLevel: Int?,
+    onVolumeChange: (Int) -> Unit,
     onReceiverClick: (Receiver) -> Unit,
     onStream: (Receiver) -> Unit,
     onStop: () -> Unit,
     onDismissError: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     Scaffold(
-        topBar = { TopAppBar(title = { Text("AirPlay receivers") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("AirPlay receivers") },
+                actions = {
+                    IconButton(onClick = onSettings) {
+                        Icon(Icons.Default.Settings, contentDescription = "Settings")
+                    }
+                },
+            )
+        },
     ) { insets ->
         Column(Modifier.fillMaxSize().padding(insets)) {
             SessionBanner(
                 state = sessionState,
+                volumeLevel = volumeLevel,
+                onVolumeChange = onVolumeChange,
                 onStop = onStop,
                 onDismissError = onDismissError,
             )
