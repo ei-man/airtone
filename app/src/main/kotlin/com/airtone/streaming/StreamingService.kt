@@ -839,8 +839,11 @@ class StreamingService : Service() {
      * audio — YT Music, say — which is precisely the app the user is streaming
      * *from*. Ours would sit underneath it, collapsed, and be hard to find at
      * the moment it is wanted, which is when the audio needs stopping or
-     * moving. The same reasoning killed the route provider, whose only entry
-     * point was a media card; see "Switching receivers" in AGENTS.md.
+     * moving. The same reasoning killed the `MediaRoute2ProviderService` that
+     * once backed the system output switcher: its only entry point was a media
+     * card, and third-party routes are scoped to the app's own media session
+     * anyway, so they can never appear in another app's output picker. It was
+     * built, measured and deleted; the git history has it.
      *
      * A plain ongoing notification with Switch and Stop keeps both actions
      * visible and keeps AirTone out of a queue it would lose.

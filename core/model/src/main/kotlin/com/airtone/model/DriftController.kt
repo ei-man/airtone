@@ -46,8 +46,8 @@ package com.airtone.model
  *
  * Corrections are a few ppm and applied continuously, so no sample is ever
  * dropped or inserted and nothing clicks. That is why libsamplerate's
- * variable-ratio mode was chosen over a fixed-ratio resampler — see the stack
- * decisions in AGENTS.md before changing either.
+ * variable-ratio mode was chosen over a fixed-ratio polyphase resampler:
+ * swapping it out would break this design, not merely change its quality.
  *
  * Not thread-safe: it belongs to the audio thread that owns the resampler.
  */
