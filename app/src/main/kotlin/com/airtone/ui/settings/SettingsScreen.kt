@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
 import com.airtone.model.AudioCodec
+import com.airtone.model.BufferDepth
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -43,8 +44,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Settings. One entry for now; this is the surface the rest of M4's options
- * (codec override, buffer depth) land on.
+ * Settings: local silencing, codec override, buffer depth, the Wi-Fi policy and
+ * log export.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -57,6 +58,9 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     val silenceThisPhone by settings.silenceThisPhone.collectAsStateWithLifecycle(initialValue = true)
     val codecOverride by settings.codecOverride.collectAsStateWithLifecycle(initialValue = null)
+    val bufferDepth by settings.bufferDepth
+        .collectAsStateWithLifecycle(initialValue = BufferDepth.AUTOMATIC)
+    val adaptiveWifi by settings.adaptiveWifiLock.collectAsStateWithLifecycle(initialValue = true)
 
     // The user picks the destination, so the log leaves the app only where they
     // put it. Copying happens off the main thread: this reads megabytes of file.
@@ -117,17 +121,58 @@ fun SettingsScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
-            CodecChoice("Automatic", codecOverride == null) {
+            ChoiceRow("Automatic", codecOverride == null) {
                 scope.launch { settings.setCodecOverride(null) }
             }
-            CodecChoice("Always ALAC", codecOverride == AudioCodec.ALAC) {
+            ChoiceRow("Always ALAC", codecOverride == AudioCodec.ALAC) {
                 scope.launch { settings.setCodecOverride(AudioCodec.ALAC) }
             }
-            CodecChoice("Always PCM", codecOverride == AudioCodec.PCM) {
+            ChoiceRow("Always PCM", codecOverride == AudioCodec.PCM) {
                 scope.launch { settings.setCodecOverride(AudioCodec.PCM) }
             }
 
             HorizontalDivider(Modifier.padding(top = 8.dp))
+
+            Text(
+                text = "Buffer depth",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+            )
+            Text(
+                text = "How far ahead of the speaker the audio runs. Deeper gives a " +
+                    "lost packet more time to be resent before the gap is heard; " +
+                    "shallower makes stopping and volume changes feel more immediate. " +
+                    "Receivers rarely say how much they can hold — both of the ones " +
+                    "this was built against say nothing — so Automatic uses a safe " +
+                    "250 ms and a deeper setting is worth trying rather than assuming. " +
+                    "If a receiver goes silent after raising this, it could not hold " +
+                    "that much; drop back down.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            BufferDepth.entries.forEach { depth ->
+                ChoiceRow(depth.label, bufferDepth == depth) {
+                    scope.launch { settings.setBufferDepth(depth) }
+                }
+            }
+
+            HorizontalDivider(Modifier.padding(top = 8.dp))
+
+            SwitchRow(
+                title = "Raise Wi-Fi priority when the link struggles",
+                description = "Takes the Wi-Fi radio out of power save while packets " +
+                    "are being lost, and lets it go back afterwards. Costs battery " +
+                    "only while it is engaged. Android only honours it with the " +
+                    "screen on and AirTone in the foreground.",
+                checked = adaptiveWifi,
+                onCheckedChange = { enabled ->
+                    scope.launch { settings.setAdaptiveWifiLock(enabled) }
+                },
+            )
+
+            HorizontalDivider()
 
             ActionRow(
                 title = "Export protocol log",
@@ -149,7 +194,7 @@ private fun exportFileName(): String {
 }
 
 @Composable
-private fun CodecChoice(label: String, selected: Boolean, onSelect: () -> Unit) {
+private fun ChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

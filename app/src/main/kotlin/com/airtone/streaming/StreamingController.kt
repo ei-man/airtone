@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.airtone.model.Receiver
+import com.airtone.model.SessionHealth
 import com.airtone.model.SessionState
 import com.airtone.model.SessionStats
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,6 +80,17 @@ class StreamingController(private val context: Context) {
     var statsSource: (() -> SessionStats)? = null
 
     fun stats(): SessionStats? = statsSource?.invoke()
+
+    /**
+     * The last power and radio reading, sampled once every
+     * [SessionHealthMonitor.INTERVAL_SECONDS] rather than on demand: reading
+     * the battery counters is a binder call each, and they do not move fast
+     * enough to be worth polling at the stats view's rate.
+     */
+    @Volatile
+    var healthSource: (() -> SessionHealth?)? = null
+
+    fun health(): SessionHealth? = healthSource?.invoke()
 
     /** Reports a level the service already applied, e.g. from a volume key. */
     internal fun reportVolume(level: Int?) {

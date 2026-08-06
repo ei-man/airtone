@@ -67,7 +67,7 @@ fun SessionBanner(
                 append("${state.sampleRate / 1000f} kHz")
                 append(" · buffer ")
                 // Latency arrives in frames; milliseconds is what a person can judge.
-                append("${state.latencyFrames * 1000 / state.sampleRate} ms")
+                append("${state.bufferFrames * 1000 / state.sampleRate} ms")
             },
             actionLabel = "Stop",
             onAction = onStop,

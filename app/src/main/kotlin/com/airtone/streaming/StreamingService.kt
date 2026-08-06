@@ -14,6 +14,11 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -29,6 +34,8 @@ import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
 import com.airtone.metadata.NowPlaying
 import com.airtone.metadata.NowPlayingMonitor
+import com.airtone.model.AudioCodec
+import com.airtone.model.BufferDepth
 import com.airtone.model.Receiver
 import com.airtone.model.SessionStats
 import com.airtone.model.SessionState
@@ -41,6 +48,10 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Owns a streaming session for as long as it runs.
@@ -59,6 +70,28 @@ class StreamingService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var volumeSession: RemoteVolumeSession? = null
     private var nowPlaying: NowPlayingMonitor? = null
+    private var wifiPolicy: WifiLockPolicy? = null
+    private var health: SessionHealthMonitor? = null
+
+    /** The receiver the current session streams to, kept for reconnects. */
+    @Volatile private var activeReceiver: Receiver? = null
+
+    private var bufferDepth: BufferDepth = BufferDepth.AUTOMATIC
+
+    /** Wall time the session began, so elapsed survives a reconnect. */
+    private var sessionStartedAtNanos = 0L
+
+    /** Handshakes redone after a link failure. */
+    @Volatile private var reconnects = 0
+
+    /** The format this receiver actually accepted, reused by reconnects. */
+    @Volatile private var negotiatedCodec: AudioCodec? = null
+
+    @Volatile private var reconnecting = false
+    private var reconnectThread: Thread? = null
+
+    /** Last track pushed, so a reconnect can restore it on the new session. */
+    @Volatile private var lastNowPlaying: NowPlaying? = null
 
     /** See [submitVolume]. Outlives a session; there is one per service. */
     private val volumeWorker: ExecutorService =
@@ -211,15 +244,19 @@ class StreamingService : Service() {
             }
             projection = mediaProjection
 
-            val newSession = RaopSession(
-                receiver = receiver,
-                password = null,
-                log = protocolLog,
-                codecOverride = settings.blockingRead(settings.codecOverride),
-            )
+            // Read on this thread rather than the main one: DataStore touches
+            // disk on the first read.
+            bufferDepth = settings.blockingRead(settings.bufferDepth)
+            val codecOverride = settings.blockingRead(settings.codecOverride)
+            val adaptiveWifi = settings.blockingRead(settings.adaptiveWifiLock)
+
+            val newSession = openSession(receiver, codecOverride, thisGeneration)
             openedSession = newSession
-            newSession.open()
             session = newSession
+            activeReceiver = receiver
+            negotiatedCodec = newSession.codec
+            reconnects = 0
+            sessionStartedAtNanos = System.nanoTime()
 
             val captureRate = deviceMixSampleRate()
             val record = SystemAudioCapture.create(mediaProjection, captureRate)
@@ -253,26 +290,24 @@ class StreamingService : Service() {
             streamer = newStreamer
 
             // Polled by the stats view rather than pushed on a timer, so a
-            // closed screen costs nothing at all.
-            val startedAtNanos = System.nanoTime()
-            controller.statsSource = {
-                SessionStats(
-                    codec = newSession.codec,
-                    sampleRate = receiver.capabilities.sampleRate,
-                    elapsedMillis = (System.nanoTime() - startedAtNanos) / 1_000_000,
-                    packetsSent = newSession.packetsSent,
-                    bytesSent = newSession.bytesSent,
-                    syncsSent = newSession.syncsSent,
-                    timingRequests = newSession.timingRequests,
-                    resendRequests = newSession.resendRequests,
-                    advertisedLatencyFrames = newSession.latencyFrames,
-                    framesCaptured = newStreamer.framesCaptured,
-                    capturePeak = newStreamer.lastPeak,
-                )
+            // closed screen costs nothing at all. Everything is read through the
+            // service's own fields, not captured, so the figures follow the
+            // session across a reconnect instead of freezing on the dead one.
+            controller.statsSource = { currentStats(receiver) }
+
+            installNetworkWatch(thisGeneration)
+
+            wifiPolicy = WifiLockPolicy(this, protocolLog, adaptiveWifi).also { it.acquire() }
+            health = SessionHealthMonitor(
+                context = this,
+                log = protocolLog,
+                stats = { controller.stats() },
+                wifiPolicy = wifiPolicy,
+            ).also {
+                it.start()
+                controller.healthSource = { it.latest }
             }
 
-            // Read on this thread rather than the main one: the first DataStore
-            // read touches disk.
             if (settings.blockingRead(settings.silenceThisPhone)) {
                 silencer.silence()
                 silencedLocalPlayback = true
@@ -311,14 +346,14 @@ class StreamingService : Service() {
                 if (generation != thisGeneration) return@post
                 val monitor = NowPlayingMonitor(this)
                 nowPlaying = monitor
-                monitor.start { playing -> publishMetadata(newSession, playing, thisGeneration) }
+                monitor.start { playing -> publishMetadata(playing, thisGeneration) }
             }
 
             controller.update(
                 SessionState.Streaming(
                     receiver = receiver,
                     codec = newSession.codec,
-                    latencyFrames = newSession.latencyFrames,
+                    bufferFrames = newSession.targetLatencyFrames,
                     sampleRate = receiver.capabilities.sampleRate,
                 ),
             )
@@ -335,6 +370,283 @@ class StreamingService : Service() {
             Log.e(TAG, "could not start session", e)
             fail(receiver, e.message ?: "Could not connect")
         }
+    }
+
+    /** Builds and opens one RTSP session, wired to report a dead link. */
+    private fun openSession(
+        receiver: Receiver,
+        codecOverride: AudioCodec?,
+        thisGeneration: Int,
+    ): RaopSession = RaopSession(
+        receiver = receiver,
+        password = null,
+        log = protocolLog,
+        codecOverride = codecOverride,
+        bufferDepth = bufferDepth,
+        onLinkFailure = { cause -> beginReconnect(thisGeneration, cause) },
+    ).also { it.open() }
+
+    private fun currentStats(receiver: Receiver): SessionStats {
+        val active = session
+        val capture = streamer
+        val drift = capture?.drift
+        val target = active?.targetLatencyFrames ?: 0
+        return SessionStats(
+            codec = active?.codec ?: receiver.capabilities.codecPreferenceOrder.first(),
+            sampleRate = receiver.capabilities.sampleRate,
+            elapsedMillis = (System.nanoTime() - sessionStartedAtNanos) / 1_000_000,
+            packetsSent = active?.packetsSent ?: 0L,
+            bytesSent = active?.bytesSent ?: 0L,
+            syncsSent = active?.syncsSent ?: 0L,
+            timingRequests = active?.timingRequests ?: 0L,
+            resendRequests = active?.resendRequests ?: 0L,
+            packetsResent = active?.packetsResent ?: 0L,
+            resendMisses = active?.resendMisses ?: 0L,
+            advertisedLatencyFrames = active?.advertisedLatencyFrames,
+            targetLatencyFrames = target,
+            // Occupancy is the depth we hold plus however far the drift
+            // controller has been allowed to wander from it.
+            bufferOccupancyFrames = target + (drift?.errorFrames ?: 0.0).toInt(),
+            driftPpm = drift?.correctionPpm ?: 0.0,
+            clockCorrectionMillis = drift?.accumulatedCorrectionMillis ?: 0.0,
+            discontinuities = drift?.discontinuities ?: 0,
+            reconnects = reconnects,
+            framesDropped = capture?.framesDropped ?: 0L,
+            roundTripMillis = active?.roundTripMillis,
+            framesCaptured = capture?.framesCaptured ?: 0L,
+            capturePeak = capture?.lastPeak ?: 0f,
+        )
+    }
+
+    // -- reconnection --------------------------------------------------------
+
+    /**
+     * Rebuilds the session after the link died, without disturbing capture.
+     *
+     * Capture must not stop, and not only because a gap is unpleasant: since
+     * Android 14 every `MediaProjection` needs fresh user consent, consent needs
+     * an activity, and a background service may not start one. Releasing the
+     * capture to reacquire it would end the session permanently. So the
+     * `AudioRecord` runs throughout and the session underneath it is replaced.
+     *
+     * The receiver is re-resolved through mDNS first, because the reason the
+     * link died may well be that its address changed.
+     */
+    @Synchronized
+    private fun beginReconnect(thisGeneration: Int, cause: Throwable) {
+        if (generation != thisGeneration || reconnecting) return
+        val receiver = activeReceiver ?: return
+        val active = streamer ?: return
+
+        reconnecting = true
+        // Frames captured from here until reattachment are counted and dropped.
+        // Buffering them to replay later would only put the phone and the
+        // speaker permanently out of step; see AudioStreamer.framesDropped.
+        active.detach()
+        protocolLog.log(
+            LogCategory.NET,
+            "reconnecting to ${receiver.displayName}: ${cause.message}",
+        )
+        controller.update(SessionState.Connecting(receiver))
+        updateNotification(receiver, "Reconnecting…")
+
+        reconnectThread = thread(name = "airtone-reconnect") {
+            reconnectLoop(receiver, thisGeneration)
+        }
+    }
+
+    private fun reconnectLoop(receiver: Receiver, thisGeneration: Int) {
+        // The dead session's sockets and keep-alive thread have to go before a
+        // new one binds; its TEARDOWN will fail and that is expected.
+        runCatching { session?.close() }
+        session = null
+
+        // Reconnecting to the same receiver, so the format that worked a moment
+        // ago will work again. Without this every attempt walks the whole
+        // fallback chain -- ALAC, then PCM -- and each failure costs a full
+        // connect timeout, so a receiver that is simply not back yet takes
+        // twice as long to reach. That time is audio the listener loses.
+        val codecOverride = negotiatedCodec ?: settings.blockingRead(settings.codecOverride)
+        var backoffMillis = RECONNECT_BACKOFF_START_MILLIS
+        val deadline = System.nanoTime() + RECONNECT_GIVE_UP_SECONDS * 1_000_000_000L
+        var attempt = 0
+
+        while (generation == thisGeneration && System.nanoTime() < deadline) {
+            attempt++
+            val target = resolveReceiver(receiver)
+            val fresh = try {
+                openSession(target, codecOverride, thisGeneration)
+            } catch (e: Exception) {
+                protocolLog.log(
+                    LogCategory.NET,
+                    "reconnect attempt $attempt failed: ${e.message}; " +
+                        "retrying in ${backoffMillis}ms",
+                )
+                null
+            }
+
+            if (fresh != null) {
+                var adopted = false
+                synchronized(this) {
+                    if (generation == thisGeneration) {
+                        session = fresh
+                        activeReceiver = target
+                        reconnects++
+                        reconnecting = false
+                        // Capture has been running throughout; this is the
+                        // moment audio starts reaching the speaker again.
+                        streamer?.attach(fresh)
+                        adopted = true
+                    }
+                }
+                if (!adopted) {
+                    fresh.close()
+                    return
+                }
+                protocolLog.log(
+                    LogCategory.NET,
+                    "reconnected to ${target.displayName} at ${target.host} " +
+                        "after $attempt attempt(s); reconnect #$reconnects",
+                )
+                onReconnected(target, fresh, thisGeneration)
+                return
+            }
+
+            try {
+                Thread.sleep(backoffMillis)
+            } catch (e: InterruptedException) {
+                // A network came back; skip the rest of the wait and try now.
+                Thread.interrupted()
+            }
+            backoffMillis = (backoffMillis * 2).coerceAtMost(RECONNECT_BACKOFF_MAX_MILLIS)
+        }
+
+        if (generation != thisGeneration) return
+        reconnecting = false
+        protocolLog.log(
+            LogCategory.NET,
+            "giving up on ${receiver.displayName} after ${RECONNECT_GIVE_UP_SECONDS}s",
+        )
+        fail(receiver, "Lost the connection to ${receiver.displayName}")
+    }
+
+    /** Restores the things that belong to a session, on the new one. */
+    private fun onReconnected(receiver: Receiver, fresh: RaopSession, thisGeneration: Int) {
+        val level = fresh.volumeLevel
+        controller.reportVolume(level)
+        Handler(Looper.getMainLooper()).post {
+            if (generation != thisGeneration) return@post
+            volumeSession?.updateLevel(level)
+        }
+        // The new session starts with the placeholder metadata the handshake
+        // sends; push the real track again so the receiver's display recovers.
+        lastNowPlaying?.let { publishMetadata(it, thisGeneration) }
+        controller.update(
+            SessionState.Streaming(
+                receiver = receiver,
+                codec = fresh.codec,
+                bufferFrames = fresh.targetLatencyFrames,
+                sampleRate = receiver.capabilities.sampleRate,
+            ),
+        )
+        updateNotification(receiver, "Streaming · ${fresh.codec.displayName}")
+    }
+
+    /**
+     * Looks the receiver up again, since an access-point roam or a DHCP renewal
+     * can move it. The mDNS service name is the stable identity; the address is
+     * not. Falls back to the address we already have, which is usually still
+     * right and is better than not trying.
+     */
+    private fun resolveReceiver(previous: Receiver): Receiver = runBlocking {
+        withTimeoutOrNull(RESOLVE_TIMEOUT_MILLIS) {
+            container.discovery.receivers
+                .mapNotNull { list -> list.firstOrNull { it.id == previous.id } }
+                .first()
+        } ?: previous.also {
+            protocolLog.log(LogCategory.MDNS, "re-resolve timed out; reusing ${it.host}")
+        }
+    }
+
+    /**
+     * Watches the network so a reconnect starts when there is something to
+     * reconnect over, rather than burning the backoff against a dead radio.
+     *
+     * A changed local address is treated as a link failure in its own right:
+     * after a roam onto a different subnet our sockets are bound to an address
+     * that no longer exists, and UDP will happily keep "sending" from it.
+     */
+    private fun installNetworkWatch(thisGeneration: Int) {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        var addresses: Set<String>? = null
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (generation != thisGeneration) return
+                protocolLog.log(LogCategory.NET, "network available")
+                // Cuts short whatever is left of the current backoff.
+                if (reconnecting) reconnectThread?.interrupt()
+            }
+
+            override fun onLost(network: Network) {
+                if (generation != thisGeneration) return
+                protocolLog.log(LogCategory.NET, "network lost")
+            }
+
+            /**
+             * IPv4 only, deliberately.
+             *
+             * IPv6 privacy addresses rotate on their own timer, so the full
+             * address set changes several times a day on an untouched
+             * connection — measured, during the very first roam test. Treating
+             * that as a link failure would tear down a healthy session every
+             * few hours, which is precisely the fault this milestone exists to
+             * remove. Our sockets reach these receivers over IPv4; if one is
+             * ever reached over IPv6 instead, the keep-alive is the backstop
+             * and notices within half a minute.
+             */
+            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
+                if (generation != thisGeneration) return
+                val current = properties.linkAddresses
+                    .mapNotNull { it.address as? java.net.Inet4Address }
+                    .mapNotNull { it.hostAddress }
+                    .toSet()
+                val previous = addresses
+                addresses = current
+                if (previous != null && previous != current) {
+                    protocolLog.log(
+                        LogCategory.NET,
+                        "local IPv4 address changed $previous -> $current",
+                    )
+                    beginReconnect(thisGeneration, IllegalStateException("local address changed"))
+                }
+            }
+        }
+
+        runCatching {
+            // Transport only, deliberately: NET_CAPABILITY_INTERNET would mean
+            // never hearing about a Wi-Fi network with no route to the outside,
+            // and a receiver on an isolated LAN is perfectly reachable. What
+            // matters here is having an interface again, not having internet.
+            manager.registerNetworkCallback(
+                NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .build(),
+                callback,
+            )
+            networkCallback = callback
+        }.onFailure { Log.w(TAG, "could not watch the network", it) }
+    }
+
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private fun removeNetworkWatch() {
+        networkCallback?.let { callback ->
+            runCatching {
+                getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback)
+            }
+        }
+        networkCallback = null
     }
 
     private fun fail(
@@ -371,12 +683,15 @@ class StreamingService : Service() {
      * key is released.
      */
     private fun submitVolume(level: Int) {
-        val active = session ?: return
+        if (session == null) return
         pendingVolume.set(level)
         runCatching {
             volumeWorker.execute {
                 val next = pendingVolume.getAndSet(NO_VOLUME)
-                if (next != NO_VOLUME) active.setVolumeLevel(next)
+                // Read at execution time, not capture time: a reconnect in
+                // between replaces the session, and the level belongs to
+                // whichever one is live now.
+                if (next != NO_VOLUME) session?.setVolumeLevel(next)
             }
         }.onFailure { Log.w(TAG, "dropped volume change", it) }
     }
@@ -386,14 +701,14 @@ class StreamingService : Service() {
      * because each item is a blocking RTSP round trip, and artwork can be
      * hundreds of kilobytes.
      */
-    private fun publishMetadata(
-        target: RaopSession,
-        playing: NowPlaying?,
-        thisGeneration: Int,
-    ) {
+    private fun publishMetadata(playing: NowPlaying?, thisGeneration: Int) {
         if (playing == null || generation != thisGeneration) return
+        lastNowPlaying = playing
         thread(name = "airtone-metadata") {
             if (generation != thisGeneration) return@thread
+            // Whichever session is live at this instant, which after a
+            // reconnect is not the one that was live when this was scheduled.
+            val target = session ?: return@thread
             if (playing.hasText) {
                 target.sendMetadata(playing.title, playing.artist, playing.album)
             }
@@ -432,6 +747,16 @@ class StreamingService : Service() {
      */
     private fun releaseSession(keepProjection: Boolean = false) {
         unregisterScreenReceiver()
+        removeNetworkWatch()
+        reconnecting = false
+        reconnectThread?.interrupt()
+        reconnectThread = null
+        // Written before the session closes, so the summary still has counters
+        // to report.
+        health?.stop()
+        health = null
+        wifiPolicy?.release()
+        wifiPolicy = null
         // Not on a switch: unmuting here and re-muting a moment later is
         // audible as the phone briefly playing the audio itself.
         if (silencedLocalPlayback && !keepProjection) {
@@ -440,7 +765,9 @@ class StreamingService : Service() {
         }
         controller.volumeKeyAdjust = null
         controller.statsSource = null
+        controller.healthSource = null
         pendingVolume.set(NO_VOLUME)
+        lastNowPlaying = null
         nowPlaying?.stop()
         nowPlaying = null
         volumeSession?.release()
@@ -449,6 +776,8 @@ class StreamingService : Service() {
         streamer = null
         session?.close()
         session = null
+        activeReceiver = null
+        negotiatedCodec = null
         if (keepProjection) return
         projection?.let { active ->
             projectionCallback?.let { runCatching { active.unregisterCallback(it) } }
@@ -580,5 +909,20 @@ class StreamingService : Service() {
 
         /** "Nothing queued" — outside the 0-100 level range. */
         private const val NO_VOLUME = -1
+
+        private const val RECONNECT_BACKOFF_START_MILLIS = 250L
+        private const val RECONNECT_BACKOFF_MAX_MILLIS = 8_000L
+
+        /**
+         * How long to keep trying before admitting the receiver is gone.
+         *
+         * Unbounded retrying would hold the wake lock and keep capturing
+         * indefinitely against a speaker somebody unplugged, which is a battery
+         * cost with no possible payoff. Five minutes covers a router reboot or
+         * a long roam.
+         */
+        private const val RECONNECT_GIVE_UP_SECONDS = 300L
+
+        private const val RESOLVE_TIMEOUT_MILLIS = 5_000L
     }
 }

@@ -21,8 +21,21 @@ import android.media.projection.MediaProjection
  */
 object SystemAudioCapture {
 
-    /** Read chunk. ~20 ms is small enough to stay responsive, large enough to be cheap. */
-    const val CHUNK_MILLIS = 20
+    /**
+     * Read chunk, and with it the send burst.
+     *
+     * A blocking read returns once per chunk, so this is the wakeup period of
+     * the entire pipeline: capture, resample, encode and send all happen in one
+     * burst and the thread then sleeps. At 352 frames per packet a sender that
+     * woke per packet would wake ~125 times a second; at 64 ms it wakes ~16
+     * times and sends 8 packets each time, which is the single largest battery
+     * lever in the audio path.
+     *
+     * It costs 64 ms of added latency, which is nothing against a buffer depth
+     * measured in seconds, and the receiver's buffer absorbs the burstiness
+     * completely — that is what the buffer is for.
+     */
+    const val CHUNK_MILLIS = 64
 
     const val CHANNELS = 2
 

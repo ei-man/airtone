@@ -13,8 +13,14 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
-/** What part of the stack an entry came from. */
-enum class LogCategory { MDNS, RTSP, RTP, SYNC, RETX, AUDIO, NET, ROUTE }
+/**
+ * What part of the stack an entry came from.
+ *
+ * `HEALTH` is the periodic vital-signs line — battery, thermals, CPU, radio and
+ * the session counters — which is what makes a finished soak analysable rather
+ * than merely finished. `grep HEALTH` on an export gives one row per minute.
+ */
+enum class LogCategory { MDNS, RTSP, RTP, SYNC, RETX, AUDIO, NET, ROUTE, HEALTH }
 
 /**
  * One logged event.
@@ -250,7 +256,7 @@ class ProtocolLog(
         fun formatWallClock(millis: Long): String =
             WALL_CLOCK.format(Instant.ofEpochMilli(millis))
 
-        fun format(entry: LogEntry): String = "%10.3f %-5s %s".format(
+        fun format(entry: LogEntry): String = "%10.3f %-6s %s".format(
             entry.elapsedMillis / 1000.0,
             entry.category,
             entry.message,

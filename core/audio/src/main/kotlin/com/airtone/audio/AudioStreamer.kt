@@ -3,6 +3,7 @@ package com.airtone.audio
 import android.media.AudioRecord
 import android.os.Process
 import com.airtone.dsp.Resampler
+import com.airtone.model.DriftController
 import com.airtone.protocol.RaopPackets
 import com.airtone.protocol.RaopSession
 import java.nio.ByteBuffer
@@ -19,10 +20,16 @@ import kotlin.math.roundToInt
  * add queues and latency for no benefit at this stage.
  *
  * Steady-state allocation is zero: every buffer is created up front.
+ *
+ * The session is *attached*, not owned. Capture has to survive a receiver going
+ * away — a reconnect that stopped and restarted `AudioRecord` would need fresh
+ * capture consent, which cannot be obtained without an activity, so the session
+ * is swapped underneath a capture that never stops. While nothing is attached
+ * the audio is resampled and thrown away; see [framesDropped].
  */
 class AudioStreamer(
     private val record: AudioRecord,
-    private val session: RaopSession,
+    session: RaopSession?,
     private val captureSampleRate: Int,
     private val outputSampleRate: Int,
     private val onError: (Throwable) -> Unit = {},
@@ -31,15 +38,28 @@ class AudioStreamer(
 
     private val channels = SystemAudioCapture.CHANNELS
     private val framesPerChunk = SystemAudioCapture.framesPerChunk(captureSampleRate)
-    private val ratio = outputSampleRate.toDouble() / captureSampleRate.toDouble()
+    private val nominalRatio = outputSampleRate.toDouble() / captureSampleRate.toDouble()
 
     private val resampler = Resampler(channels = channels, quality = Resampler.Quality.BEST)
+
+    /**
+     * Holds the resampler's output rate at exactly [outputSampleRate] against
+     * the monotonic clock, which is the same clock the SYNC packets anchor to.
+     * Exposed so the stats view and the health log can read the lock quality
+     * without re-deriving it.
+     */
+    val drift = DriftController(
+        outputSampleRate = outputSampleRate,
+        nominalRatio = nominalRatio,
+    )
+
+    private var ratio = nominalRatio
 
     private val captureBuffer = FloatArray(framesPerChunk * channels)
     private val inputBuffer: ByteBuffer = directFloats(framesPerChunk * channels)
 
     // Output can exceed input*ratio slightly as the sinc filter drains.
-    private val outputFrameCapacity = (framesPerChunk * ratio).toInt() + 64
+    private val outputFrameCapacity = (framesPerChunk * nominalRatio).toInt() + 64
     private val outputBuffer: ByteBuffer = directFloats(outputFrameCapacity * channels)
 
     private val packetSamples = RaopPackets.FRAMES_PER_PACKET * channels
@@ -49,9 +69,34 @@ class AudioStreamer(
     @Volatile private var running = false
     private var worker: Thread? = null
 
+    /**
+     * Where packets go. Replaced by a reconnect, and null in between.
+     *
+     * Read on the audio thread on every packet and written from the service, so
+     * it is volatile; the worst a stale read can do is send one packet to a
+     * session that is already closed, which that session ignores.
+     */
+    @Volatile
+    private var sink: RaopSession? = session
+
     /** Frames captured, for diagnostics. */
     @Volatile var framesCaptured: Long = 0L
         private set
+
+    /**
+     * Frames resampled while no session was attached — audio the listener will
+     * never hear. The honest measure of what a reconnect actually cost.
+     *
+     * There is deliberately no attempt to buffer this and catch up afterwards.
+     * The source is live system audio; replaying eight seconds of it late would
+     * put the phone and the speaker permanently out of step, which is worse than
+     * the gap it papers over.
+     */
+    @Volatile var framesDropped: Long = 0L
+        private set
+
+    private var inputFramesTotal = 0L
+    private var outputFramesTotal = 0L
 
     fun start() {
         check(!running) { "already started" }
@@ -63,11 +108,33 @@ class AudioStreamer(
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             runCatching { loop() }.onFailure { if (running) onError(it) }
         }
-        log("streaming ${captureSampleRate}Hz -> ${outputSampleRate}Hz, ratio $ratio")
+        log(
+            "streaming ${captureSampleRate}Hz -> ${outputSampleRate}Hz, ratio $nominalRatio, " +
+                "${SystemAudioCapture.CHUNK_MILLIS} ms chunks",
+        )
+    }
+
+    /**
+     * Points capture at a new session after a reconnect, without interrupting
+     * it. The RTP stream is re-anchored by the new session, so the drift
+     * controller drops its position reference — but keeps what it has learned
+     * about the two clocks, which the reconnect did not change.
+     */
+    fun attach(session: RaopSession) {
+        sink = session
+        drift.reanchor()
+        pendingCount = 0
+        log("capture attached to a new session")
+    }
+
+    /** Stops sending while keeping capture alive. Frames are counted and dropped. */
+    fun detach() {
+        sink = null
     }
 
     fun stop() {
         running = false
+        sink = null
         // stop() can be reached from the worker itself, by way of onError;
         // joining then would just block until the timeout.
         worker?.takeIf { it != Thread.currentThread() }?.join(2_000)
@@ -97,6 +164,7 @@ class AudioStreamer(
 
             val framesRead = read / channels
             framesCaptured += framesRead
+            inputFramesTotal += framesRead
             reportLevel(read)
 
             floats.clear()
@@ -109,21 +177,72 @@ class AudioStreamer(
                 outputFrameCapacity = outputFrameCapacity,
                 ratio = ratio,
             )
+            outputFramesTotal += progress.outputFramesGenerated
 
             appendAndSend(progress.outputFramesGenerated)
+            updateDrift()
         }
     }
+
+    /**
+     * Retrims the resample ratio.
+     *
+     * Once a second, not once a chunk: the controller's own time constants are
+     * tens of seconds, and a per-chunk update would only feed it the jitter of
+     * when `read` happened to return.
+     */
+    private fun updateDrift() {
+        val now = System.nanoTime()
+        if (now - lastDriftNanos < DRIFT_INTERVAL_NANOS) return
+        val first = lastDriftNanos == 0L
+        lastDriftNanos = now
+
+        val before = drift.discontinuities
+        ratio = drift.update(inputFramesTotal, outputFramesTotal, now)
+
+        if (drift.discontinuities > before) {
+            // A jump this size is a real gap in the audio, not clock drift.
+            // Logged individually because each one is a dropout the user may
+            // have heard, and the point of the log is to be able to say when.
+            log(
+                "DROPOUT: capture discontinuity, error jumped past " +
+                    "${DriftController.DEFAULT_DISCONTINUITY_MILLIS} ms " +
+                    "(discontinuity #${drift.discontinuities}, ${framesCaptured} frames in)",
+            )
+            return
+        }
+
+        // Otherwise once a minute: enough to see the lock settle over a soak,
+        // rare enough not to bury the log.
+        if (first || now - lastDriftLogNanos >= DRIFT_LOG_INTERVAL_NANOS) {
+            lastDriftLogNanos = now
+            log(
+                "drift %+.1f ppm, error %+.1f ms, correction %+.1f ms total".format(
+                    drift.correctionPpm, drift.errorMillis, drift.accumulatedCorrectionMillis,
+                ),
+            )
+        }
+    }
+
+    private var lastDriftNanos = 0L
+    private var lastDriftLogNanos = 0L
 
     /** Converts resampled floats to 16-bit and emits whole packets. */
     private fun appendAndSend(frames: Int) {
         if (frames <= 0) return
+        val target = sink
+        if (target == null) {
+            framesDropped += frames
+            pendingCount = 0
+            return
+        }
         val out = outputBuffer.asFloatBuffer()
 
         for (i in 0 until frames * channels) {
             pending[pendingCount++] = toPcm16(out.get(i))
 
             if (pendingCount == packetSamples) {
-                session.sendFrames(pending, RaopPackets.FRAMES_PER_PACKET)
+                target.sendFrames(pending, RaopPackets.FRAMES_PER_PACKET)
                 pendingCount = 0
             }
         }
@@ -192,6 +311,8 @@ class AudioStreamer(
 
     private companion object {
         const val LEVEL_REPORT_INTERVAL_NANOS = 2_000_000_000L
+        const val DRIFT_INTERVAL_NANOS = 1_000_000_000L
+        const val DRIFT_LOG_INTERVAL_NANOS = 60_000_000_000L
     }
 
     private fun directFloats(count: Int): ByteBuffer =

@@ -16,10 +16,22 @@ object RaopPackets {
     const val SYNC_BYTES = 20
     const val TIMING_BYTES = 32
 
+    /**
+     * A retransmitted packet is the original wrapped in a four-byte header.
+     * Receivers strip exactly this much and parse what follows as an ordinary
+     * audio packet.
+     */
+    const val RETRANSMIT_HEADER_BYTES = 4
+
+    /** A resend request is `0x80 0xd5`, its own sequence, then first + count. */
+    const val RESEND_REQUEST_BYTES = 8
+
     private const val PAYLOAD_AUDIO = 0x60
     private const val PAYLOAD_SYNC = 0x54
     private const val PAYLOAD_TIMING_REQUEST = 0x52
     private const val PAYLOAD_TIMING_RESPONSE = 0x53
+    private const val PAYLOAD_RESEND_REQUEST = 0x55
+    private const val PAYLOAD_RESEND_RESPONSE = 0x56
     private const val MARKER = 0x80
 
     /**
@@ -77,9 +89,40 @@ object RaopPackets {
         length >= TIMING_BYTES &&
             (packet[1].toInt() and 0x7F) == PAYLOAD_TIMING_REQUEST
 
-    /** True if [packet] is a retransmit request. Handled in a later milestone. */
+    /** True if [packet] is a retransmit request. */
     fun isResendRequest(packet: ByteArray, length: Int): Boolean =
-        length >= 4 && (packet[1].toInt() and 0x7F) == 0x55
+        length >= 4 && (packet[1].toInt() and 0x7F) == PAYLOAD_RESEND_REQUEST
+
+    /** The first sequence number a resend request is asking for. */
+    fun resendFirstSequence(packet: ByteArray): Int = readShort(packet, 4)
+
+    /**
+     * How many consecutive packets the request covers.
+     *
+     * Clamped to at least one: a receiver asking for zero packets is
+     * meaningless, and treating a malformed count as "none" would silently
+     * ignore a real loss.
+     */
+    fun resendCount(packet: ByteArray, length: Int): Int =
+        if (length < RESEND_REQUEST_BYTES) 1 else maxOf(1, readShort(packet, 6))
+
+    /**
+     * Writes the four-byte wrapper a retransmitted packet needs, in front of
+     * space for the original packet itself.
+     *
+     * The retransmission goes out on the *control* channel, not the audio one,
+     * so it needs its own header to say what it is; the receiver strips these
+     * four bytes and parses the rest as the audio packet it missed. Nothing in
+     * the original may be rewritten — its sequence number and timestamp are
+     * how the receiver puts it back in the right place.
+     */
+    fun writeRetransmitHeader(out: ByteArray) {
+        out[0] = 0x80.toByte()
+        out[1] = (PAYLOAD_RESEND_RESPONSE or MARKER).toByte()
+        // Senders put 1 here and receivers ignore it; the sequence that
+        // matters is the one inside the wrapped packet.
+        writeShort(out, 2, 1)
+    }
 
     /**
      * Builds the reply to a timing request.
@@ -104,6 +147,9 @@ object RaopPackets {
         writeLong(out, 24, transmitNtp)
         return out
     }
+
+    private fun readShort(packet: ByteArray, offset: Int): Int =
+        ((packet[offset].toInt() and 0xFF) shl 8) or (packet[offset + 1].toInt() and 0xFF)
 
     private fun writeShort(out: ByteArray, offset: Int, value: Int) {
         out[offset] = (value ushr 8).toByte()

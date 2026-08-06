@@ -167,10 +167,15 @@ class RtspClient(
     }
 
     /**
-     * Starts the stream. Returns the receiver's buffer depth in frames, which
-     * is how far ahead of playback our RTP timestamps must run.
+     * Starts the stream. Returns the receiver's stated buffer depth in frames,
+     * or **null when it does not state one** — which both target receivers do.
+     *
+     * Null and a number are genuinely different answers: one is the receiver
+     * telling us what it holds, the other is us having to choose. Collapsing
+     * them into a default here would present our own guess as the receiver's
+     * word. See [com.airtone.model.BufferDepth].
      */
-    fun record(initialSequence: Int, initialTimestamp: Int): Int {
+    fun record(initialSequence: Int, initialTimestamp: Int): Int? {
         val response = request(
             method = "RECORD",
             uri = announceUrl,
@@ -183,7 +188,6 @@ class RtspClient(
             ),
         )
         return response.header("Audio-Latency")?.trim()?.toIntOrNull()
-            ?: DEFAULT_LATENCY_FRAMES
     }
 
     /** Volume in AirPlay's dB scale: -144 is mute, -30..0 is the usable range. */
@@ -380,12 +384,6 @@ class RtspClient(
          * Every working RAOP sender presents itself as iTunes; so do we.
          */
         const val USER_AGENT = "iTunes/7.6.2 (Windows; N;)"
-
-        /**
-         * Used when a receiver omits Audio-Latency. 11025 frames (250 ms) is
-         * what the AirPort Express reported and what receivers assume.
-         */
-        const val DEFAULT_LATENCY_FRAMES = 11_025
     }
 }
 

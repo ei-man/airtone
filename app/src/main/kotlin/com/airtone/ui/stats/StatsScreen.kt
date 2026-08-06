@@ -27,8 +27,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.airtone.AirToneApplication
+import com.airtone.model.SessionHealth
 import com.airtone.model.SessionStats
 import com.airtone.model.bitrateBetween
+import com.airtone.streaming.SessionHealthMonitor
 import kotlinx.coroutines.delay
 
 /** Twice a second: fast enough to look live, slow enough to cost nothing. */
@@ -38,9 +40,12 @@ private const val SAMPLE_INTERVAL_MILLIS = 500L
  * Live session figures.
  *
  * Polls the session while it is on screen and stops the moment it leaves, so
- * there is no background sampling to suspend. Everything shown is measured;
- * figures that M5 will produce are listed separately as not yet measured rather
- * than displayed as zero, which would be indistinguishable from a real zero.
+ * there is no background sampling to suspend.
+ *
+ * Everything shown is measured. Anything that cannot be measured yet says so in
+ * words rather than showing a zero, which would be indistinguishable from a real
+ * reading — the round trip before the first keep-alive, the bitrate before there
+ * are two samples to difference, the power figures on a charging phone.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,6 +67,15 @@ fun StatsScreen(onBack: () -> Unit) {
 
     val current = samples?.second
     val bitrate = current?.let { bitrateBetween(samples?.first, it) }
+
+    // Sampled by the service once every half minute, so this only re-reads
+    // whatever the last tick left behind.
+    val health by produceState(initialValue = null as SessionHealth?) {
+        while (true) {
+            value = controller.health()
+            delay(SAMPLE_INTERVAL_MILLIS)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -120,24 +134,102 @@ fun StatsScreen(onBack: () -> Unit) {
                     current.timingRequests.toString()
                 },
             )
-            Stat("Resend requests received", current.resendRequests.toString())
-
-            Section("Latency")
-            Stat("Receiver buffer (advertised)", "${current.advertisedLatencyMillis} ms")
-
-            Section("Not yet measured")
-            Text(
-                text = "These come from the sync and retransmission work in the " +
-                    "final milestone. They are listed here rather than shown as " +
-                    "zero, because a zero would look like a real measurement.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 8.dp),
+            Stat(
+                label = "Round-trip to receiver",
+                value = current.roundTripMillis?.let { "%.0f ms".format(it) }
+                    ?: "waiting for the first keep-alive",
             )
-            Stat("Packets resent", "not yet measured")
-            Stat("Buffer occupancy", "not yet measured")
-            Stat("Clock correction applied", "not yet measured")
-            Stat("Round-trip to receiver", "not yet measured")
+
+            Section("Loss")
+            Stat("Resend requests received", current.resendRequests.toString())
+            Stat("Packets resent", current.packetsResent.toString())
+            // The two are worth separating: a served request is a dropout that
+            // was avoided, a miss is one the listener heard.
+            Stat(
+                label = "Asked for too late",
+                value = if (current.resendMisses == 0L) {
+                    "0 — everything asked for was still buffered"
+                } else {
+                    "${current.resendMisses} — buffer depth may be too shallow"
+                },
+            )
+            Stat(
+                label = "Capture discontinuities",
+                value = if (current.discontinuities == 0) {
+                    "0 — no gaps in the captured audio"
+                } else {
+                    current.discontinuities.toString()
+                },
+            )
+
+            Section("Timing")
+            Stat(
+                label = "Receiver buffer (advertised)",
+                value = current.advertisedLatencyMillis?.let { "$it ms" }
+                    ?: "not reported — the depth below is our choice",
+            )
+            Stat("Buffer depth held", "${current.targetLatencyMillis} ms")
+            Stat(
+                label = "Buffer occupancy",
+                value = "${current.bufferOccupancyMillis} ms " +
+                    "(%+.0f ms off setpoint)".format(
+                        (current.bufferOccupancyFrames - current.targetLatencyFrames) * 1000.0 /
+                            current.sampleRate,
+                    ),
+            )
+            Stat("Clock trim", "%+.1f ppm".format(current.driftPpm))
+            Stat("Clock correction applied", "%+.0f ms".format(current.clockCorrectionMillis))
+
+            Section("Recovery")
+            Stat("Reconnects", current.reconnects.toString())
+            Stat(
+                label = "Audio lost while disconnected",
+                value = if (current.framesDropped == 0L) {
+                    "none"
+                } else {
+                    "%.1f s".format(current.framesDropped.toDouble() / current.sampleRate)
+                },
+            )
+
+            health?.let { reading ->
+                Section("Power")
+                Stat(
+                    label = "Battery",
+                    value = "${reading.batteryPercent}%" + if (reading.charging) " (charging)" else "",
+                )
+                Stat(
+                    label = "Used this session",
+                    value = reading.microAmpHoursUsed?.let { "${it / 1000} mAh" } ?: "measuring…",
+                )
+                Stat(
+                    label = "Average draw",
+                    value = reading.milliAmps?.let { "%.0f mA (whole device)".format(it) }
+                        ?: "measuring…",
+                )
+                Stat(
+                    label = "Drain rate",
+                    value = reading.percentPerHour?.let { "%.1f %%/hour".format(it) }
+                        ?: "measuring…",
+                )
+                Stat("CPU", "%.1f%% of one core".format(reading.cpuPercentOfOneCore))
+                Stat("Thermal state", reading.thermalStatus)
+                Stat(
+                    label = "Wi-Fi signal",
+                    value = reading.wifiRssiDbm?.let { rssi ->
+                        "$rssi dBm" + (reading.wifiLinkSpeedMbps?.let { ", $it Mbps" } ?: "")
+                    } ?: "unknown",
+                )
+                Text(
+                    text = "Power figures come from the device's fuel gauge, which " +
+                        "measures the whole phone rather than this app. They are only " +
+                        "meaningful when little else is running. The full history is in " +
+                        "the protocol log, one line every " +
+                        "${SessionHealthMonitor.INTERVAL_SECONDS} seconds.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
+                )
+            }
         }
     }
 }

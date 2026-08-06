@@ -126,7 +126,9 @@ class ProtocolLogTest {
         log.sinkFor(LogCategory.ROUTE)("route change")
         log.flush()
 
-        assertTrue(log.currentFile.readText().contains("ROUTE route change"))
+        // The category column is padded to a fixed width, so the gap between it
+        // and the message is not a single space.
+        assertTrue(Regex("""ROUTE\s+route change""").containsMatchIn(log.currentFile.readText()))
         log.close()
     }
 

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.airtone.model.AudioCodec
+import com.airtone.model.BufferDepth
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -59,6 +60,32 @@ class AirToneSettings(context: Context) {
     }
 
     /**
+     * How far ahead of the receiver's playback point to run.
+     *
+     * Automatic by default, which takes the depth the receiver asks for at
+     * RECORD. An explicit value can only lower it — see [BufferDepth].
+     */
+    val bufferDepth: Flow<BufferDepth> = store.data.map { BufferDepth.fromName(it[BUFFER_DEPTH]) }
+
+    suspend fun setBufferDepth(depth: BufferDepth) {
+        store.edit { it[BUFFER_DEPTH] = depth.name }
+    }
+
+    /**
+     * Whether to raise the Wi-Fi lock to low-latency mode when the link starts
+     * losing packets.
+     *
+     * On by default: a dropout is the failure this project is built to avoid,
+     * and the escalation is temporary and measured. Off pins the radio at the
+     * cheaper setting for anyone who would rather have the battery.
+     */
+    val adaptiveWifiLock: Flow<Boolean> = store.data.map { it[ADAPTIVE_WIFI] ?: true }
+
+    suspend fun setAdaptiveWifiLock(enabled: Boolean) {
+        store.edit { it[ADAPTIVE_WIFI] = enabled }
+    }
+
+    /**
      * Reads a setting from a non-coroutine thread.
      *
      * Only for the audio/streaming path, which is plain threads by design. Never
@@ -69,5 +96,7 @@ class AirToneSettings(context: Context) {
     private companion object {
         val SILENCE = booleanPreferencesKey("silence_this_phone")
         val CODEC = stringPreferencesKey("codec_override")
+        val BUFFER_DEPTH = stringPreferencesKey("buffer_depth")
+        val ADAPTIVE_WIFI = booleanPreferencesKey("adaptive_wifi_lock")
     }
 }

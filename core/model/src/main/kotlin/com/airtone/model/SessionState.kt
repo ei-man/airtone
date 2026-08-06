@@ -10,7 +10,8 @@ sealed interface SessionState {
     data class Streaming(
         val receiver: Receiver,
         val codec: AudioCodec,
-        val latencyFrames: Int,
+        /** The depth actually being held, which is what a person can judge. */
+        val bufferFrames: Int,
         val sampleRate: Int,
     ) : SessionState
 

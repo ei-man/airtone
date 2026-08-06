@@ -4,6 +4,7 @@ import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
 import com.airtone.model.AirPlayVolume
 import com.airtone.model.AudioCodec
+import com.airtone.model.BufferDepth
 import com.airtone.model.EncryptionType
 import com.airtone.model.Receiver
 import java.io.Closeable
@@ -34,6 +35,15 @@ class RaopSession(
      * follow what the receiver advertises.
      */
     private val codecOverride: AudioCodec? = null,
+    /** How far ahead of playback to run; see [BufferDepth]. */
+    private val bufferDepth: BufferDepth = BufferDepth.AUTOMATIC,
+    /**
+     * Called once when the link to the receiver is judged dead — a failed send,
+     * or keep-alives that stop being answered. The session does not act on it
+     * itself: reconnecting means re-resolving the receiver and rebuilding the
+     * capture pipeline, which is the service's business, not the protocol's.
+     */
+    private val onLinkFailure: (Throwable) -> Unit = {},
 ) : Closeable {
 
     private val password = password
@@ -55,8 +65,21 @@ class RaopSession(
     private var isFirstPacket = true
     private var isFirstSync = true
 
-    /** Receiver buffer depth in frames, reported at RECORD. */
-    var latencyFrames: Int = 0
+    /**
+     * The buffer depth the receiver reported at RECORD, or null if it reported
+     * none — which both target receivers do. Kept distinct from
+     * [targetLatencyFrames] so the UI never presents our own default as
+     * something the receiver said.
+     */
+    var advertisedLatencyFrames: Int? = null
+        private set
+
+    /**
+     * The depth actually held, after applying the buffer-depth setting. This is
+     * what goes in SYNC and what the priming fills, so it is the real answer to
+     * "how far ahead of the speaker are we".
+     */
+    var targetLatencyFrames: Int = 0
         private set
 
     /** The format actually negotiated. */
@@ -70,12 +93,48 @@ class RaopSession(
 
     private lateinit var packetBuffer: ByteArray
 
+    /**
+     * The last packets sent, so a receiver that missed one can have it again.
+     * Sized from the buffer depth: a receiver can only usefully ask for
+     * something still inside its own buffer.
+     */
+    private var packetRing: PacketRing? = null
+
+    /** Scratch for a retransmission: the wrapper plus the original packet. */
+    private lateinit var retransmitBuffer: ByteArray
+
     /** Packets sent so far, for the statistics view. */
     @Volatile var packetsSent: Long = 0L
         private set
 
-    /** Resend requests seen. Serviced from M3; counted now for diagnosis. */
+    /** Resend requests seen from the receiver. */
     @Volatile var resendRequests: Long = 0L
+        private set
+
+    /** Packets actually put back on the wire in answer to those requests. */
+    @Volatile var packetsResent: Long = 0L
+        private set
+
+    /**
+     * Requests for packets the ring had already evicted.
+     *
+     * Distinct from a plain resend request on purpose: a served request is a
+     * dropout avoided, a miss is a dropout that will be heard. A rising miss
+     * count means the ring is too shallow for the loss pattern, which is a
+     * different problem from packet loss itself.
+     */
+    @Volatile var resendMisses: Long = 0L
+        private set
+
+    /**
+     * Round trip of the last RTSP keep-alive, or null before the first one.
+     *
+     * This is TCP rather than the audio path, so it overstates a lossy link
+     * slightly — but it is a real measurement against the real receiver, and
+     * RAOP gives the sender nothing better: the receiver queries our clock and
+     * keeps the resulting offset to itself.
+     */
+    @Volatile var roundTripMillis: Double? = null
         private set
 
     /** Clock queries from the receiver; zero means it never engaged. */
@@ -176,8 +235,26 @@ class RaopSession(
         serverPorts = client.setup(controlSocket.localPort, timingSocket.localPort)
         log.log(LogCategory.RTSP, "server ports: audio=${serverPorts.audio} control=${serverPorts.control} timing=${serverPorts.timing}")
 
-        latencyFrames = client.record(sequence, timestamp)
-        log.log(LogCategory.RTSP, "negotiated $codec, latency $latencyFrames frames")
+        advertisedLatencyFrames = client.record(sequence, timestamp)
+        targetLatencyFrames = bufferDepth.framesFor(capabilities.sampleRate, advertisedLatencyFrames)
+        log.log(
+            LogCategory.RTSP,
+            "negotiated $codec, receiver advertises " +
+                (advertisedLatencyFrames?.let {
+                    "$it frames (${it * 1000 / capabilities.sampleRate} ms)"
+                } ?: "no latency") +
+                "; holding $targetLatencyFrames frames " +
+                "(${targetLatencyFrames * 1000 / capabilities.sampleRate} ms, ${bufferDepth.label})",
+        )
+
+        // Only as deep as the buffer: the receiver cannot usefully ask for a
+        // packet it has already played past. One extra packet of slack absorbs
+        // a request that arrives just as the oldest slot is being reused.
+        val ringPackets = targetLatencyFrames / RaopPackets.FRAMES_PER_PACKET + 2
+        packetRing = PacketRing(ringPackets, packetBuffer.size)
+        retransmitBuffer = ByteArray(RaopPackets.RETRANSMIT_HEADER_BYTES + packetBuffer.size)
+        RaopPackets.writeRetransmitHeader(retransmitBuffer)
+        log.log(LogCategory.RETX, "retransmit ring holds ${packetRing!!.capacity} packets")
 
         keepAliveThread = startKeepAlive()
 
@@ -220,7 +297,21 @@ class RaopSession(
         System.arraycopy(payloadScratch, 0, packetBuffer, RaopPackets.AUDIO_HEADER_BYTES, payloadBytes)
 
         val total = RaopPackets.AUDIO_HEADER_BYTES + payloadBytes
-        audioSocket.send(DatagramPacket(packetBuffer, total, address, serverPorts.audio))
+
+        // Kept before the send rather than after, so a packet lost to a
+        // transient send error is still available to retransmit.
+        packetRing?.store(sequence, packetBuffer, total)
+
+        try {
+            audioSocket.send(DatagramPacket(packetBuffer, total, address, serverPorts.audio))
+        } catch (e: java.io.IOException) {
+            // UDP normally fails silently, so a send that actually throws means
+            // the route is gone -- Wi-Fi dropped, or the interface changed under
+            // an access-point roam. Worth a reconnect, not worth killing the
+            // capture over.
+            reportLinkFailure(e)
+            return
+        }
 
         isFirstPacket = false
         sequence = (sequence + 1) and 0xFFFF
@@ -333,7 +424,8 @@ class RaopSession(
         log.log(
             LogCategory.RTP,
             "session closed: $packetsSent packets, $syncsSent syncs, " +
-                "$timingRequests timing requests, $resendRequests resend requests",
+                "$timingRequests timing requests, $resendRequests resend requests " +
+                "($packetsResent packets resent, $resendMisses too old)",
         )
     }
 
@@ -355,9 +447,9 @@ class RaopSession(
      */
     private fun primeBuffer() {
         val silence = ShortArray(RaopPackets.FRAMES_PER_PACKET * receiver.capabilities.channels)
-        val packets = latencyFrames / RaopPackets.FRAMES_PER_PACKET
+        val packets = targetLatencyFrames / RaopPackets.FRAMES_PER_PACKET
         repeat(packets) { sendFrames(silence, RaopPackets.FRAMES_PER_PACKET) }
-        log.log(LogCategory.RTP, "primed $packets silent packets ($latencyFrames frames)")
+        log.log(LogCategory.RTP, "primed $packets silent packets ($targetLatencyFrames frames)")
     }
 
     /**
@@ -368,6 +460,7 @@ class RaopSession(
      */
     private fun abandonAttempt() {
         running = false
+        packetRing = null
         runCatching { client.close() }
         if (::encoder.isInitialized) runCatching { encoder.close() }
         client = RtspClient(receiver.host, receiver.port, password, log.sinkFor(LogCategory.RTSP))
@@ -398,7 +491,7 @@ class RaopSession(
     private fun sendSync() {
         val packet = RaopPackets.sync(
             timestamp = timestamp,
-            latencyFrames = latencyFrames,
+            latencyFrames = targetLatencyFrames,
             ntpNow = NtpTime.now(),
             isFirst = isFirstSync,
         )
@@ -442,9 +535,17 @@ class RaopSession(
     }
 
     /**
-     * Watches the control channel. Retransmission is implemented in a later
-     * milestone; counting requests here already tells us whether packet loss
-     * is behind a dropout.
+     * Answers the receiver's requests for packets it did not get.
+     *
+     * Wi-Fi loses packets, and one lost audio packet is 8 ms of silence unless
+     * it is replaced in time. The receiver asks by sequence number as soon as it
+     * notices the gap, which is well before its buffer reaches that point, so a
+     * prompt reply is inaudible — this is the mechanism that turns ordinary
+     * packet loss into nothing at all.
+     *
+     * Requests are answered on this thread rather than handed to a worker: the
+     * reply is a copy out of the ring and one datagram, and any queue between
+     * the request and the answer is latency the receiver cannot afford.
      */
     private fun startControlListener() = thread(name = "raop-control", isDaemon = true) {
         val buffer = ByteArray(1024)
@@ -452,14 +553,60 @@ class RaopSession(
             try {
                 val packet = DatagramPacket(buffer, buffer.size)
                 controlSocket.receive(packet)
-                if (RaopPackets.isResendRequest(buffer, packet.length)) resendRequests++
+                if (!RaopPackets.isResendRequest(buffer, packet.length)) continue
+
+                resendRequests++
+                val first = RaopPackets.resendFirstSequence(buffer)
+                val count = RaopPackets.resendCount(buffer, packet.length)
+                var served = 0
+                var missed = 0
+                for (offset in 0 until count) {
+                    if (retransmit((first + offset) and 0xFFFF)) served++ else missed++
+                }
+                packetsResent += served
+                resendMisses += missed
+
+                // Per request, not per packet: a lossy minute can produce
+                // hundreds of these, and the log has to stay readable.
+                log.log(
+                    LogCategory.RETX,
+                    "resend seq $first x$count: $served sent" +
+                        if (missed > 0) ", $missed too old" else "",
+                )
             } catch (e: Exception) {
                 if (running) log.log(LogCategory.NET, "control listener: ${e.message}")
             }
         }
     }
 
+    /** Puts one buffered packet back on the wire. False if it is already gone. */
+    private fun retransmit(sequence: Int): Boolean {
+        val ring = packetRing ?: return false
+        val length = ring.fetch(sequence, retransmitBuffer, RaopPackets.RETRANSMIT_HEADER_BYTES)
+        if (length < 0) return false
+        val total = RaopPackets.RETRANSMIT_HEADER_BYTES + length
+        return runCatching {
+            // Answered on the control channel, which is where the request came
+            // from and where the receiver expects it; the audio channel has no
+            // way to express "this one is out of order and late".
+            controlSocket.send(
+                DatagramPacket(retransmitBuffer, total, address, serverPorts.control),
+            )
+            bytesSent += total
+        }.isSuccess
+    }
+
+    /**
+     * Keeps the RTSP session from timing out, and doubles as the link's pulse.
+     *
+     * The keep-alive is the only thing on the wire that must be answered — RTP
+     * is fire-and-forget — so consecutive failures are the earliest reliable
+     * sign that the receiver has gone, whether the network dropped or the user
+     * pulled its power. One failure is not enough to act on; Wi-Fi does that on
+     * its own now and then.
+     */
     private fun startKeepAlive() = thread(name = "raop-keepalive", isDaemon = true) {
+        var consecutiveFailures = 0
         while (running) {
             try {
                 Thread.sleep(KEEP_ALIVE_INTERVAL_MILLIS)
@@ -467,17 +614,51 @@ class RaopSession(
                 return@thread // Interrupted by close(); nothing left to do.
             }
             if (!running) break
-            synchronized(rtspLock) {
-                runCatching { client.keepAlive() }
-                    .onFailure { log.log(LogCategory.RTSP, "keep-alive failed: ${it.message}") }
+            val startNanos = System.nanoTime()
+            val result = synchronized(rtspLock) { runCatching { client.keepAlive() } }
+            result.onSuccess {
+                // The full request-to-reply time on the control connection: the
+                // only round trip to the receiver we can actually observe.
+                roundTripMillis = (System.nanoTime() - startNanos) / 1_000_000.0
+                if (consecutiveFailures > 0) {
+                    log.log(LogCategory.RTSP, "keep-alive recovered after $consecutiveFailures failure(s)")
+                }
+                consecutiveFailures = 0
+            }.onFailure { error ->
+                consecutiveFailures++
+                log.log(
+                    LogCategory.RTSP,
+                    "keep-alive failed ($consecutiveFailures): ${error.message}",
+                )
+                if (consecutiveFailures >= KEEP_ALIVE_FAILURES_BEFORE_RECONNECT) {
+                    reportLinkFailure(error)
+                    return@thread
+                }
             }
             lastKeepAliveNanos = System.nanoTime()
         }
     }
 
+    /** True once the link has been reported dead, so it is reported only once. */
+    @Volatile private var linkFailureReported = false
+
+    private fun reportLinkFailure(cause: Throwable) {
+        if (linkFailureReported || !running) return
+        linkFailureReported = true
+        log.log(LogCategory.NET, "link to ${receiver.displayName} lost: ${cause.message}")
+        onLinkFailure(cause)
+    }
+
     private companion object {
         val SYNC_INTERVAL_NANOS = 1_000_000_000L
         const val KEEP_ALIVE_INTERVAL_MILLIS = 10_000L
+
+        /**
+         * Two missed keep-alives, so roughly 20-40 s including timeouts. One is
+         * routine on Wi-Fi and reconnecting on it would tear down a healthy
+         * session for nothing.
+         */
+        const val KEEP_ALIVE_FAILURES_BEFORE_RECONNECT = 2
 
         /**
          * Used only when a receiver will not report its current level. Kept

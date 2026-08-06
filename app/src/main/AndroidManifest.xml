@@ -24,6 +24,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!--
+      The Wi-Fi lock that keeps the radio out of power save while streaming,
+      and the RSSI / link-speed readings in the health log. Both are normal
+      permissions; neither reveals the network's identity, and the SSID and
+      BSSID are deliberately not read, which would need a location grant.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+
     <application
         android:name=".AirToneApplication"
         android:allowBackup="true"
