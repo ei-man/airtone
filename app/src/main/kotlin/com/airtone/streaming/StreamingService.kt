@@ -32,8 +32,6 @@ import com.airtone.audio.AudioStreamer
 import com.airtone.audio.SystemAudioCapture
 import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
-import com.airtone.metadata.NowPlaying
-import com.airtone.metadata.NowPlayingMonitor
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
 import com.airtone.model.Receiver
@@ -41,6 +39,7 @@ import com.airtone.model.SessionStats
 import com.airtone.model.SessionState
 import com.airtone.protocol.AuthenticationException
 import com.airtone.protocol.RaopSession
+import com.airtone.protocol.RaopFailure
 import com.airtone.protocol.ReceiverBusyException
 import com.airtone.ui.switcher.SwitchReceiverActivity
 import com.airtone.settings.AirToneSettings
@@ -69,7 +68,6 @@ class StreamingService : Service() {
     private var projectionCallback: MediaProjection.Callback? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var volumeSession: RemoteVolumeSession? = null
-    private var nowPlaying: NowPlayingMonitor? = null
     private var wifiPolicy: WifiLockPolicy? = null
     private var health: SessionHealthMonitor? = null
 
@@ -89,9 +87,6 @@ class StreamingService : Service() {
 
     @Volatile private var reconnecting = false
     private var reconnectThread: Thread? = null
-
-    /** Last track pushed, so a reconnect can restore it on the new session. */
-    @Volatile private var lastNowPlaying: NowPlaying? = null
 
     /** See [submitVolume]. Outlives a session; there is one per service. */
     private val volumeWorker: ExecutorService =
@@ -273,7 +268,7 @@ class StreamingService : Service() {
                     // Ignore failures from a session the user already replaced.
                     if (generation == thisGeneration) {
                         Log.e(TAG, "streaming failed", error)
-                        fail(receiver, error.message ?: "Streaming stopped unexpectedly")
+                        fail(receiver, "Audio capture stopped unexpectedly.", error.toString())
                     }
                 },
                 log = protocolLog.sinkFor(LogCategory.AUDIO),
@@ -332,22 +327,10 @@ class StreamingService : Service() {
                 // session the media buttons drive.
                 controller.volumeKeyAdjust = { direction -> volumeSession?.adjustFromKey(direction) }
                 registerScreenReceiver()
-                // The first notification went out before the session existed,
-                // so it is a plain one. Replace it now that it can carry the
-                // token and become a media card.
                 updateNotification(receiver, "Streaming · ${newSession.codec.displayName}")
             }
             controller.reportVolume(level)
 
-            // Real track information, if the user granted notification access.
-            // Metadata is a nicety: it must never interfere with audio, so all
-            // of this is best-effort and runs off the audio path.
-            Handler(Looper.getMainLooper()).post {
-                if (generation != thisGeneration) return@post
-                val monitor = NowPlayingMonitor(this)
-                nowPlaying = monitor
-                monitor.start { playing -> publishMetadata(playing, thisGeneration) }
-            }
 
             controller.update(
                 SessionState.Streaming(
@@ -361,14 +344,14 @@ class StreamingService : Service() {
             Log.i(TAG, "streaming to ${receiver.displayName} at ${captureRate}Hz")
         } catch (e: ReceiverBusyException) {
             openedSession?.close()
-            fail(receiver, "${receiver.displayName} is already streaming from another device", busy = true)
+            fail(receiver, e, busy = true)
         } catch (e: AuthenticationException) {
             openedSession?.close()
-            fail(receiver, e.message ?: "This receiver needs a password", needsPassword = true)
+            fail(receiver, e, needsPassword = true)
         } catch (e: Exception) {
             openedSession?.close()
             Log.e(TAG, "could not start session", e)
-            fail(receiver, e.message ?: "Could not connect")
+            fail(receiver, e)
         }
     }
 
@@ -379,7 +362,10 @@ class StreamingService : Service() {
         thisGeneration: Int,
     ): RaopSession = RaopSession(
         receiver = receiver,
-        password = null,
+        // Read here rather than passed in, so a reconnect picks up a password
+        // the user entered after the first attempt failed. Off the main thread
+        // by construction: this only runs on the connect and reconnect threads.
+        password = container.passwords.blockingGet(receiver.id),
         log = protocolLog,
         codecOverride = codecOverride,
         bufferDepth = bufferDepth,
@@ -447,7 +433,7 @@ class StreamingService : Service() {
             LogCategory.NET,
             "reconnecting to ${receiver.displayName}: ${cause.message}",
         )
-        controller.update(SessionState.Connecting(receiver))
+        controller.update(SessionState.Reconnecting(receiver, attempt = reconnects + 1))
         updateNotification(receiver, "Reconnecting…")
 
         reconnectThread = thread(name = "airtone-reconnect") {
@@ -527,7 +513,11 @@ class StreamingService : Service() {
             LogCategory.NET,
             "giving up on ${receiver.displayName} after ${RECONNECT_GIVE_UP_SECONDS}s",
         )
-        fail(receiver, "Lost the connection to ${receiver.displayName}")
+        fail(
+            receiver,
+            "Lost the connection to ${receiver.displayName}.",
+            "gave up after ${RECONNECT_GIVE_UP_SECONDS}s and $attempt attempt(s)",
+        )
     }
 
     /** Restores the things that belong to a session, on the new one. */
@@ -538,9 +528,6 @@ class StreamingService : Service() {
             if (generation != thisGeneration) return@post
             volumeSession?.updateLevel(level)
         }
-        // The new session starts with the placeholder metadata the handshake
-        // sends; push the real track again so the receiver's display recovers.
-        lastNowPlaying?.let { publishMetadata(it, thisGeneration) }
         controller.update(
             SessionState.Streaming(
                 receiver = receiver,
@@ -649,16 +636,40 @@ class StreamingService : Service() {
         networkCallback = null
     }
 
+    /**
+     * Ends the session with a sentence the user can act on.
+     *
+     * The exception text goes to [SessionState.Failed.technicalDetail] rather
+     * than into the banner: raw socket errors told nobody anything, and they
+     * are still one switch away and always in the protocol log.
+     */
+    private fun fail(
+        receiver: Receiver?,
+        cause: Throwable,
+        busy: Boolean = false,
+        needsPassword: Boolean = false,
+    ) = fail(
+        receiver = receiver,
+        message = RaopFailure.describe(receiver?.displayName ?: "the receiver", cause),
+        technicalDetail = cause.toString(),
+        busy = busy,
+        needsPassword = needsPassword,
+    )
+
     private fun fail(
         receiver: Receiver?,
         message: String,
+        technicalDetail: String? = null,
         busy: Boolean = false,
         needsPassword: Boolean = false,
     ) {
+        protocolLog.log(LogCategory.NET, "session failed: $message" +
+            (technicalDetail?.let { " ($it)" } ?: ""))
         stopStreaming(
             SessionState.Failed(
                 receiver = receiver,
                 message = message,
+                technicalDetail = technicalDetail,
                 isBusy = busy,
                 needsPassword = needsPassword,
             ),
@@ -694,27 +705,6 @@ class StreamingService : Service() {
                 if (next != NO_VOLUME) session?.setVolumeLevel(next)
             }
         }.onFailure { Log.w(TAG, "dropped volume change", it) }
-    }
-
-    /**
-     * Pushes track information to the receiver. Sent from a worker thread
-     * because each item is a blocking RTSP round trip, and artwork can be
-     * hundreds of kilobytes.
-     */
-    private fun publishMetadata(playing: NowPlaying?, thisGeneration: Int) {
-        if (playing == null || generation != thisGeneration) return
-        lastNowPlaying = playing
-        thread(name = "airtone-metadata") {
-            if (generation != thisGeneration) return@thread
-            // Whichever session is live at this instant, which after a
-            // reconnect is not the one that was live when this was scheduled.
-            val target = session ?: return@thread
-            if (playing.hasText) {
-                target.sendMetadata(playing.title, playing.artist, playing.album)
-            }
-            playing.artworkJpeg?.let { target.sendArtwork(it) }
-            target.sendProgress(playing.positionMillis, playing.durationMillis)
-        }
     }
 
     private fun registerScreenReceiver() {
@@ -767,9 +757,6 @@ class StreamingService : Service() {
         controller.statsSource = null
         controller.healthSource = null
         pendingVolume.set(NO_VOLUME)
-        lastNowPlaying = null
-        nowPlaying?.stop()
-        nowPlaying = null
         volumeSession?.release()
         volumeSession = null
         streamer?.stop()
@@ -844,6 +831,20 @@ class StreamingService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
+    /**
+     * The ongoing notification.
+     *
+     * **Deliberately not `MediaStyle`.** A media card is placed by the system
+     * among the other media cards, behind whatever app is actually playing the
+     * audio — YT Music, say — which is precisely the app the user is streaming
+     * *from*. Ours would sit underneath it, collapsed, and be hard to find at
+     * the moment it is wanted, which is when the audio needs stopping or
+     * moving. The same reasoning killed the route provider, whose only entry
+     * point was a media card; see "Switching receivers" in AGENTS.md.
+     *
+     * A plain ongoing notification with Switch and Stop keeps both actions
+     * visible and keeps AirTone out of a queue it would lose.
+     */
     private fun buildNotification(receiver: Receiver, status: String): Notification {
         val open = PendingIntent.getActivity(
             this,

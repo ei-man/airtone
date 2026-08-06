@@ -3,8 +3,12 @@ package com.airtone.ui.settings
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,10 +16,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,12 +38,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
+import com.airtone.ui.theme.ThemeColor
+import com.airtone.ui.theme.swatch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -61,6 +76,10 @@ fun SettingsScreen(onBack: () -> Unit) {
     val bufferDepth by settings.bufferDepth
         .collectAsStateWithLifecycle(initialValue = BufferDepth.AUTOMATIC)
     val adaptiveWifi by settings.adaptiveWifiLock.collectAsStateWithLifecycle(initialValue = true)
+    val showTechnicalDetails by settings.showTechnicalDetails
+        .collectAsStateWithLifecycle(initialValue = false)
+    val themeColor by settings.themeColor
+        .collectAsStateWithLifecycle(initialValue = ThemeColor.DEFAULT)
 
     // The user picks the destination, so the log leaves the app only where they
     // put it. Copying happens off the main thread: this reads megabytes of file.
@@ -94,15 +113,46 @@ fun SettingsScreen(onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState()),
         ) {
             SwitchRow(
-                title = "Silence this phone while streaming",
-                description = "Mutes the phone's own music output so the audio " +
-                    "is only heard from the receiver. It does not affect what is " +
-                    "sent, and the phone's volume is restored when streaming stops.",
+                title = "Mute this phone while streaming",
+                description = "Stops the same audio coming out of the phone as well " +
+                    "as the speaker. The phone's volume is put back when you stop.",
                 checked = silenceThisPhone,
                 onCheckedChange = { enabled ->
                     scope.launch { settings.setSilenceThisPhone(enabled) }
                 },
             )
+
+            HorizontalDivider()
+
+            Text(
+                text = "Colour",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
+            )
+            ColourPicker(
+                current = themeColor,
+                onSelect = { colour -> scope.launch { settings.setThemeColor(colour) } },
+            )
+
+            HorizontalDivider(Modifier.padding(top = 16.dp))
+
+            SwitchRow(
+                title = "Show technical details",
+                description = "Adds the audio format and buffer figures, live " +
+                    "statistics, a speaker capability inspector, and the settings " +
+                    "below. Off by default — none of it is needed to play music.",
+                checked = showTechnicalDetails,
+                onCheckedChange = { enabled ->
+                    scope.launch { settings.setShowTechnicalDetails(enabled) }
+                },
+            )
+
+            // Everything past here is diagnostic. It is gated rather than
+            // deleted: this protocol cannot be debugged without it, and the
+            // codec override in particular exists because a receiver's
+            // advertised formats are a claim and not a promise.
+            if (!showTechnicalDetails) return@Column
 
             HorizontalDivider()
 
@@ -140,14 +190,12 @@ fun SettingsScreen(onBack: () -> Unit) {
                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
             )
             Text(
-                text = "How far ahead of the speaker the audio runs. Deeper gives a " +
-                    "lost packet more time to be resent before the gap is heard; " +
-                    "shallower makes stopping and volume changes feel more immediate. " +
-                    "Receivers rarely say how much they can hold — both of the ones " +
-                    "this was built against say nothing — so Automatic uses a safe " +
-                    "250 ms and a deeper setting is worth trying rather than assuming. " +
-                    "If a receiver goes silent after raising this, it could not hold " +
-                    "that much; drop back down.",
+                text = "How far ahead of the speaker the audio runs. Deeper survives " +
+                    "a worse network; shallower makes stopping and volume changes " +
+                    "feel more immediate. Speakers rarely say how much they can " +
+                    "hold, so Automatic uses two seconds — which both of the " +
+                    "speakers this was built against accept. If one goes silent " +
+                    "after raising this, it could not hold that much; drop back down.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -192,6 +240,81 @@ private fun exportFileName(): String {
         .format(Instant.now())
     return "airtone-log-$stamp.txt"
 }
+
+/**
+ * A row of colour swatches.
+ *
+ * Swatches rather than a list of names, because the thing being chosen is the
+ * colour itself — a radio list would make you pick "Teal" and then find out
+ * what that meant. The selected one is marked with a tick in its own
+ * contrasting colour, which is also the only way this stays usable for anyone
+ * who cannot tell two of the hues apart.
+ */
+@Composable
+private fun ColourPicker(current: ThemeColor, onSelect: (ThemeColor) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        ThemeColor.entries.forEach { colour ->
+            val swatch = colour.swatch()
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.width(64.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(swatch)
+                        .border(
+                            width = if (colour == current) 3.dp else 1.dp,
+                            color = if (colour == current) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                            shape = CircleShape,
+                        )
+                        .clickable(onClickLabel = colour.label) { onSelect(colour) }
+                        // Qualified: the bare name resolves to this function's
+                        // own parameter, not the semantics property.
+                        .semantics { this.selected = colour == current },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (colour == current) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = contentColorOn(swatch),
+                        )
+                    }
+                }
+                Spacer(Modifier.size(4.dp))
+                Text(
+                    text = colour.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Black or white, whichever the tick will actually be visible in.
+ *
+ * The swatches span light amber to deep indigo, and the wallpaper one can be
+ * anything at all, so a fixed tick colour disappears on some of them.
+ * Luminance is the sRGB relative-luminance formula; 0.5 is about where a mid
+ * grey stops reading as dark.
+ */
+private fun contentColorOn(background: Color): Color =
+    if (background.luminance() > 0.5f) Color.Black else Color.White
 
 @Composable
 private fun ChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit) {

@@ -22,12 +22,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.airtone.metadata.NotificationAccess
 import com.airtone.model.SessionState
 import com.airtone.volumekeys.VolumeKeyInterception
 
@@ -39,9 +39,11 @@ import com.airtone.volumekeys.VolumeKeyInterception
 fun SessionBanner(
     state: SessionState,
     volumeLevel: Int?,
+    showTechnicalDetails: Boolean,
     onVolumeChange: (Int) -> Unit,
     onStop: () -> Unit,
     onDismissError: () -> Unit,
+    onEnterPassword: () -> Unit,
     onShowStats: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -57,17 +59,17 @@ fun SessionBanner(
             onAction = onStop,
         )
 
-        is SessionState.Streaming -> Banner(
+        // Deliberately not the same as Connecting. The user did not ask for
+        // this and their music has stopped; the useful thing to say is that it
+        // is being dealt with and they need do nothing.
+        is SessionState.Reconnecting -> Banner(
             modifier = modifier,
-            container = MaterialTheme.colorScheme.primaryContainer,
-            title = "Streaming to ${state.receiver.displayName}",
-            detail = buildString {
-                append(state.codec.displayName)
-                append(" · ")
-                append("${state.sampleRate / 1000f} kHz")
-                append(" · buffer ")
-                // Latency arrives in frames; milliseconds is what a person can judge.
-                append("${state.bufferFrames * 1000 / state.sampleRate} ms")
+            container = MaterialTheme.colorScheme.secondaryContainer,
+            title = "Reconnecting to ${state.receiver.displayName}…",
+            detail = if (state.attempt > 1) {
+                "Lost the connection. Trying again (attempt ${state.attempt})."
+            } else {
+                "Lost the connection. Trying again."
             },
             actionLabel = "Stop",
             onAction = onStop,
@@ -75,14 +77,39 @@ fun SessionBanner(
             if (volumeLevel != null) {
                 VolumeRow(level = volumeLevel, onChange = onVolumeChange)
             }
-            // Only worth offering when the receiver can actually display it.
-            if (state.receiver.capabilities.metadata.any) {
-                TrackInfoPrompt()
+        }
+
+        is SessionState.Streaming -> Banner(
+            modifier = modifier,
+            container = MaterialTheme.colorScheme.primaryContainer,
+            title = "Streaming to ${state.receiver.displayName}",
+            // "ALAC · 44.1 kHz · buffer 2000 ms" is meaningless to someone who
+            // just wants their music on a speaker, and it was the line that made
+            // the app read as a diagnostic tool. It is still one switch away.
+            detail = if (showTechnicalDetails) {
+                buildString {
+                    append(state.codec.displayName)
+                    append(" · ")
+                    append("${state.sampleRate / 1000f} kHz")
+                    append(" · buffer ")
+                    // Latency arrives in frames; ms is what a person can judge.
+                    append("${state.bufferFrames * 1000 / state.sampleRate} ms")
+                }
+            } else {
+                "Playing this phone's audio"
+            },
+            actionLabel = "Stop",
+            onAction = onStop,
+        ) {
+            if (volumeLevel != null) {
+                VolumeRow(level = volumeLevel, onChange = onVolumeChange)
             }
             VolumeKeyPrompt()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onShowStats) { Text("Stats") }
+            if (showTechnicalDetails) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onShowStats) { Text("Stats") }
+                }
             }
         }
 
@@ -90,14 +117,35 @@ fun SessionBanner(
             modifier = modifier,
             container = MaterialTheme.colorScheme.errorContainer,
             title = when {
-                state.isBusy -> "Receiver in use"
-                state.needsPassword -> "Password required"
-                else -> "Could not stream"
+                state.isBusy -> "Speaker in use"
+                state.needsPassword -> "Password needed"
+                else -> "Could not play"
             },
             detail = state.message,
-            actionLabel = "Dismiss",
-            onAction = onDismissError,
-        )
+            // A password failure has something to do about it, so that is the
+            // button; dismissing is still available underneath.
+            actionLabel = if (state.needsPassword) "Enter password" else "Dismiss",
+            onAction = if (state.needsPassword) onEnterPassword else onDismissError,
+        ) {
+            if (state.needsPassword) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onDismissError) { Text("Dismiss") }
+                }
+            }
+            // The raw socket error, for whoever wants it. It is in the
+            // protocol log either way.
+            if (showTechnicalDetails) {
+                state.technicalDetail?.let { detail ->
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -130,39 +178,6 @@ private fun Banner(
 }
 
 /**
- * Offers the notification-access grant, which is the only way to read what
- * other apps are playing. Shown only while it is missing, and never blocks
- * streaming: audio works fine without it, the receiver just shows no track.
- */
-@Composable
-private fun TrackInfoPrompt() {
-    val context = LocalContext.current
-    var granted by remember { mutableStateOf(NotificationAccess.isGranted(context)) }
-
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) granted = NotificationAccess.isGranted(context)
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    if (granted) return
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = "Track info needs notification access",
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = { context.startActivity(NotificationAccess.settingsIntent()) }) {
-            Text("Grant")
-        }
-    }
-}
-
-/**
  * Offers global volume-key interception, in the builds that have it.
  *
  * Compiles away entirely in the Play distribution, where `isSupported` is a
@@ -190,14 +205,14 @@ private fun VolumeKeyPrompt() {
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            text = "Volume keys stop working when the playing app is on screen",
+            text = "Let the volume keys work from any app",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.weight(1f),
         )
         TextButton(
             onClick = { VolumeKeyInterception.settingsIntent()?.let(context::startActivity) },
         ) {
-            Text("Fix")
+            Text("Set up")
         }
     }
 }

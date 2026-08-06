@@ -7,6 +7,7 @@ import com.airtone.discovery.RaopDiscovery
 import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
 import com.airtone.settings.AirToneSettings
+import com.airtone.settings.PasswordVault
 import com.airtone.streaming.LocalPlaybackSilencer
 import com.airtone.streaming.StreamingController
 import java.io.File
@@ -42,6 +43,9 @@ class AppContainer(context: Context) {
     val streaming: StreamingController by lazy { StreamingController(appContext) }
 
     val settings: AirToneSettings by lazy { AirToneSettings(appContext) }
+
+    /** Receiver passwords, encrypted under an Android Keystore key. */
+    val passwords: PasswordVault by lazy { PasswordVault(appContext) }
 
     val silencer: LocalPlaybackSilencer by lazy { LocalPlaybackSilencer(appContext) }
 }

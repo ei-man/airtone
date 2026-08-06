@@ -147,7 +147,9 @@ class StreamingController(private val context: Context) {
 
     internal fun update(state: SessionState) {
         _state.value = state
-        if (state !is SessionState.Streaming && state !is SessionState.Connecting) {
+        // Reconnecting counts as active: the volume row should not vanish and
+        // reappear because the link blipped.
+        if (!state.isActive) {
             _volumeLevel.value = null
         }
     }

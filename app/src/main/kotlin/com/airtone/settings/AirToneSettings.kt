@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
+import com.airtone.ui.theme.ThemeColor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -38,6 +39,51 @@ class AirToneSettings(context: Context) {
 
     suspend fun setSilenceThisPhone(enabled: Boolean) {
         store.edit { it[SILENCE] = enabled }
+    }
+
+    /**
+     * The accent colour, from the fixed set in [ThemeColor].
+     *
+     * Stored by enum name rather than as a packed colour so the palettes can be
+     * regenerated or retuned without a saved preference turning into a colour
+     * nobody chose.
+     */
+    val themeColor: Flow<ThemeColor> = store.data.map { ThemeColor.fromName(it[THEME_COLOR]) }
+
+    suspend fun setThemeColor(color: ThemeColor) {
+        store.edit { it[THEME_COLOR] = color.name }
+    }
+
+    /**
+     * Whether the user has been through the screen-capture explanation.
+     *
+     * Shown once, not every session. Android 14 requires fresh capture consent
+     * for *every* session, so the system's alarming dialog is unavoidable each
+     * time; repeating a full explanation beside it would become something to
+     * dismiss without reading.
+     */
+    val captureExplained: Flow<Boolean> = store.data.map { it[CAPTURE_EXPLAINED] ?: false }
+
+    suspend fun setCaptureExplained(explained: Boolean) {
+        store.edit { it[CAPTURE_EXPLAINED] = explained }
+    }
+
+    /**
+     * Whether to show the protocol-level detail: codec and buffer figures, the
+     * capability inspector, the live stats view, the format and buffer
+     * overrides, and the protocol log.
+     *
+     * **Off by default, and that is the point.** Most people streaming their
+     * phone to a speaker do not need to know which lossless codec was
+     * negotiated or how many milliseconds of buffer are being held; showing it
+     * makes a working app look like a diagnostic tool. None of it is deleted —
+     * this project cannot be debugged without it — it is just not the first
+     * thing a new user meets.
+     */
+    val showTechnicalDetails: Flow<Boolean> = store.data.map { it[TECHNICAL] ?: false }
+
+    suspend fun setShowTechnicalDetails(enabled: Boolean) {
+        store.edit { it[TECHNICAL] = enabled }
     }
 
     /**
@@ -96,6 +142,9 @@ class AirToneSettings(context: Context) {
     private companion object {
         val SILENCE = booleanPreferencesKey("silence_this_phone")
         val CODEC = stringPreferencesKey("codec_override")
+        val TECHNICAL = booleanPreferencesKey("show_technical_details")
+        val CAPTURE_EXPLAINED = booleanPreferencesKey("capture_explained")
+        val THEME_COLOR = stringPreferencesKey("theme_color")
         val BUFFER_DEPTH = stringPreferencesKey("buffer_depth")
         val ADAPTIVE_WIFI = booleanPreferencesKey("adaptive_wifi_lock")
     }

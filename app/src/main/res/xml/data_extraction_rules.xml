@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Receiver passwords are excluded from backup and from device transfer.
+
+  They are encrypted with a key held in the Android Keystore, and that key
+  cannot leave the device. A restored copy would therefore be undecryptable
+  ciphertext taking up space and inviting questions, so it is better not to
+  carry it at all. The user is asked for the password again on the new device.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="datastore/airtone-passwords.preferences_pb" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="datastore/airtone-passwords.preferences_pb" />
+    </device-transfer>
+</data-extraction-rules>

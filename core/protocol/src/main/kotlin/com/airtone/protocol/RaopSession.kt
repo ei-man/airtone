@@ -349,7 +349,19 @@ class RaopSession(
         return AirPlayVolume.decibelsToLevel(decibels).also { volumeLevel = it }
     }
 
-    fun sendMetadata(title: String?, artist: String?, album: String?) {
+    /**
+     * The one metadata push there is: a fixed title sent during the handshake.
+     *
+     * **Not decoration — the Sonos emits no audio at all until it arrives.**
+     * See the protocol reference in AGENTS.md.
+     *
+     * There is deliberately no path for real track information. Reading what
+     * another app is playing needs `MediaSessionManager`, which needs an
+     * enabled `NotificationListenerService`, which needs the user to grant
+     * notification access in Settings. That grant was judged not worth asking
+     * for on top of everything else this app already has to request.
+     */
+    private fun sendMetadata(title: String?, artist: String?, album: String?) {
         if (!receiver.capabilities.metadata.text) return
         val body = DmapMetadata.encode(title, artist, album)
         synchronized(rtspLock) {
@@ -361,47 +373,6 @@ class RaopSession(
                     extraHeaders = mapOf("RTP-Info" to "rtptime=${timestamp.toUInt()}"),
                 )
             }.onFailure { log.log(LogCategory.RTSP, "metadata rejected: ${it.message}") }
-        }
-    }
-
-    /** Sends cover art. Ignored when the receiver does not advertise `md` bit 1. */
-    fun sendArtwork(jpeg: ByteArray) {
-        if (!receiver.capabilities.metadata.artwork || jpeg.isEmpty()) return
-        synchronized(rtspLock) {
-            runCatching {
-                client.setParameter(
-                    body = jpeg,
-                    contentType = "image/jpeg",
-                    extraHeaders = mapOf("RTP-Info" to "rtptime=${timestamp.toUInt()}"),
-                )
-            }.onFailure { log.log(LogCategory.RTSP, "artwork rejected: ${it.message}") }
-        }
-    }
-
-    /**
-     * Reports playback position, so the receiver can show a progress bar.
-     *
-     * The receiver thinks in RTP frames on *our* stream, not milliseconds of
-     * the source track, so the track position is expressed as an offset around
-     * the current frame counter.
-     */
-    fun sendProgress(positionMillis: Long, durationMillis: Long) {
-        if (!receiver.capabilities.metadata.progress) return
-        val rate = receiver.capabilities.sampleRate
-        val elapsedFrames = (positionMillis * rate / 1000).toInt()
-        val remainingFrames = if (durationMillis > positionMillis) {
-            ((durationMillis - positionMillis) * rate / 1000).toInt()
-        } else {
-            0
-        }
-        synchronized(rtspLock) {
-            runCatching {
-                client.setProgress(
-                    start = timestamp - elapsedFrames,
-                    current = timestamp,
-                    end = timestamp + remainingFrames,
-                )
-            }.onFailure { log.log(LogCategory.RTSP, "progress rejected: ${it.message}") }
         }
     }
 
