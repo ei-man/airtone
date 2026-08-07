@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A speaker, for the receiver picker. Not ic_tile_speaker, which is a wavefront
+  arriving at a cabinet and is drawn to survive next to Wi-Fi and Bluetooth in
+  the shade; this one sits in a list beside the television, laptop and
+  amplifier and only has to be told apart from those three.
+
+  Outlined rather than solid, which is the whole reason this is a separate file
+  from the first draft: the other three glyphs are all a frame with a hole, and
+  a filled cabinet next to them reads as a dark blob rather than as a member of
+  the set. The 1.6 border here is the same weight they use.
+
+  A 12 x 20 cabinet, near 1:1.67. The drivers hang off the inner edge with 2.0
+  clear above the tweeter and 2.0 below the woofer, so nothing in it is
+  centred by eye. Everything is one even-odd path: nesting alternates between
+  ink and hole, so the woofer is a ring for free.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M8,2 H16 A2,2 0 0 1 18,4 V20 A2,2 0 0 1 16,22 H8 A2,2 0 0 1 6,20 V4 A2,2 0 0 1 8,2 Z M8.2,3.6 H15.8 A0.6,0.6 0 0 1 16.4,4.2 V19.8 A0.6,0.6 0 0 1 15.8,20.4 H8.2 A0.6,0.6 0 0 1 7.6,19.8 V4.2 A0.6,0.6 0 0 1 8.2,3.6 Z M12,5.6 a1.2,1.2 0 1 0 0,2.4 a1.2,1.2 0 1 0 0,-2.4 Z M12,12.4 a3,3 0 1 0 0,6 a3,3 0 1 0 0,-6 Z M12,13.9 a1.5,1.5 0 1 0 0,3 a1.5,1.5 0 1 0 0,-3 Z" />
+</vector>

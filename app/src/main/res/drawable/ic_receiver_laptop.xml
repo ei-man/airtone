@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A laptop, for the receiver picker. Stands for any general-purpose machine
+  running a software receiver, Shairport Sync most of all.
+
+  The screen is 18 x 12.5 with a 1.5 border, so the display itself is 15 x 9.5
+  — 16:10, which is what tells it apart from the 16:9 television glyph. The
+  base is a pill 2 units wider than the screen on each side: that overhang is
+  the whole difference between this and the TV at 24dp, since a base narrower
+  than its screen reads as a pedestal.
+
+  Glyph spans y 4 to 20, centred on the viewport.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Lid: outer rect with the display cut out of it. -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M4.5,4 H19.5 A1.5,1.5 0 0 1 21,5.5 V15 A1.5,1.5 0 0 1 19.5,16.5 H4.5 A1.5,1.5 0 0 1 3,15 V5.5 A1.5,1.5 0 0 1 4.5,4 Z M5,5.5 H19 A0.5,0.5 0 0 1 19.5,6 V14.5 A0.5,0.5 0 0 1 19,15 H5 A0.5,0.5 0 0 1 4.5,14.5 V6 A0.5,0.5 0 0 1 5,5.5 Z" />
+    <!-- Base. -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M3.25,17.5 H20.75 A1.25,1.25 0 0 1 20.75,20 H3.25 A1.25,1.25 0 0 1 3.25,17.5 Z" />
+</vector>

@@ -18,6 +18,9 @@ data class Receiver(
 ) {
     val hardwareAddress: String? = id.substringBefore('@', "").takeIf { it.length == 12 }
 
+    /** Guessed from the model and the name; see [ReceiverKind]. */
+    val kind: ReceiverKind = ReceiverKind.infer(capabilities.model, displayName)
+
     companion object {
         /** Strips the `<MAC>@` prefix mDNS service names carry. */
         fun displayNameFrom(serviceName: String): String =
