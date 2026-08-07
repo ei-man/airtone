@@ -38,6 +38,7 @@ import com.airtone.model.Receiver
 import com.airtone.model.SessionStats
 import com.airtone.model.SessionState
 import com.airtone.protocol.AuthenticationException
+import com.airtone.protocol.ControlChannelSilentException
 import com.airtone.protocol.RaopSession
 import com.airtone.protocol.RaopFailure
 import com.airtone.protocol.ReceiverBusyException
@@ -81,6 +82,24 @@ class StreamingService : Service() {
 
     /** Handshakes redone after a link failure. */
     @Volatile private var reconnects = 0
+
+    /**
+     * When the session currently attached last started carrying audio. Distinct
+     * from [sessionStartedAtNanos], which spans reconnects: this one resets on
+     * every handshake, so it measures how long the newest one survived.
+     */
+    @Volatile private var linkEstablishedAtNanos = 0L
+
+    /**
+     * Set once this receiver has shown it goes quiet on RTSP mid-stream and
+     * that reconnecting does not cure it. From then on its sessions ride out
+     * control-channel silence instead of being rebuilt. See
+     * [noteControlSilenceFailure].
+     */
+    @Volatile private var tolerateControlSilence = false
+
+    /** Consecutive short-lived sessions ended by control-channel silence. */
+    @Volatile private var controlSilenceFailures = 0
 
     /** The format this receiver actually accepted, reused by reconnects. */
     @Volatile private var negotiatedCodec: AudioCodec? = null
@@ -252,6 +271,7 @@ class StreamingService : Service() {
             negotiatedCodec = newSession.codec
             reconnects = 0
             sessionStartedAtNanos = System.nanoTime()
+            linkEstablishedAtNanos = sessionStartedAtNanos
 
             val captureRate = deviceMixSampleRate()
             val record = SystemAudioCapture.create(mediaProjection, captureRate)
@@ -370,7 +390,45 @@ class StreamingService : Service() {
         codecOverride = codecOverride,
         bufferDepth = bufferDepth,
         onLinkFailure = { cause -> beginReconnect(thisGeneration, cause) },
-    ).also { it.open() }
+    ).also {
+        it.tolerateControlSilence = tolerateControlSilence
+        it.open()
+    }
+
+    /**
+     * Decides whether reconnecting to this receiver is worth doing again.
+     *
+     * A receiver that stops answering RTSP shortly after every handshake is not
+     * one a fresh handshake fixes — the new session wedges on the same
+     * schedule, and each attempt costs a real gap in the audio. Once that
+     * pattern has repeated, stop treating silence as fatal and simply keep
+     * streaming; the audio was never what failed.
+     *
+     * Requires the pattern twice rather than once, so a receiver that really
+     * did reboot still gets the reconnect that recovers it.
+     */
+    @Synchronized
+    private fun noteControlSilenceFailure(cause: Throwable) {
+        if (cause !is ControlChannelSilentException || tolerateControlSilence) return
+        val survivedMillis = (System.nanoTime() - linkEstablishedAtNanos) / 1_000_000
+        if (survivedMillis > FLAPPING_LINK_MILLIS) {
+            controlSilenceFailures = 0
+            return
+        }
+        controlSilenceFailures++
+        if (controlSilenceFailures < CONTROL_SILENCE_FAILURES_BEFORE_TOLERATING) return
+
+        // Only the sessions built after this point can act on it; the one that
+        // just failed has already given up. That costs this one reconnect and
+        // no more.
+        tolerateControlSilence = true
+        protocolLog.log(
+            LogCategory.NET,
+            "${activeReceiver?.displayName} goes quiet on RTSP soon after every " +
+                "handshake and reconnecting does not help; keeping the stream up " +
+                "through it from now on",
+        )
+    }
 
     private fun currentStats(receiver: Receiver): SessionStats {
         val active = session
@@ -399,6 +457,7 @@ class StreamingService : Service() {
             reconnects = reconnects,
             framesDropped = capture?.framesDropped ?: 0L,
             roundTripMillis = active?.roundTripMillis,
+            controlChannelDegraded = active?.controlChannelDegraded ?: false,
             framesCaptured = capture?.framesCaptured ?: 0L,
             capturePeak = capture?.lastPeak ?: 0f,
         )
@@ -424,6 +483,7 @@ class StreamingService : Service() {
         val receiver = activeReceiver ?: return
         val active = streamer ?: return
 
+        noteControlSilenceFailure(cause)
         reconnecting = true
         // Frames captured from here until reattachment are counted and dropped.
         // Buffering them to replay later would only put the phone and the
@@ -479,6 +539,7 @@ class StreamingService : Service() {
                         activeReceiver = target
                         reconnects++
                         reconnecting = false
+                        linkEstablishedAtNanos = System.nanoTime()
                         // Capture has been running throughout; this is the
                         // moment audio starts reaching the speaker again.
                         streamer?.attach(fresh)
@@ -765,6 +826,10 @@ class StreamingService : Service() {
         session = null
         activeReceiver = null
         negotiatedCodec = null
+        // Both are conclusions about one receiver, so they must not survive a
+        // switch to a different one.
+        tolerateControlSilence = false
+        controlSilenceFailures = 0
         if (keepProjection) return
         projection?.let { active ->
             projectionCallback?.let { runCatching { active.unregisterCallback(it) } }
@@ -926,6 +991,21 @@ class StreamingService : Service() {
          * a long roam.
          */
         private const val RECONNECT_GIVE_UP_SECONDS = 300L
+
+        /**
+         * A link that dies inside this was never really established. Sessions
+         * killed by control-channel silence reach it at roughly two minutes —
+         * the silence timeout plus the handshake — so the bar sits well clear
+         * of that while staying far short of any real listening session.
+         */
+        private const val FLAPPING_LINK_MILLIS = 300_000L
+
+        /**
+         * How many short-lived sessions in a row must end in silence before the
+         * receiver is taken at its word. Two, so a speaker that genuinely
+         * rebooted still gets the one reconnect that brings it back.
+         */
+        private const val CONTROL_SILENCE_FAILURES_BEFORE_TOLERATING = 2
 
         private const val RESOLVE_TIMEOUT_MILLIS = 5_000L
     }

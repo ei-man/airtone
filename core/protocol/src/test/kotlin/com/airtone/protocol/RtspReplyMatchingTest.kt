@@ -1,0 +1,117 @@
+package com.airtone.protocol
+
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
+import kotlin.concurrent.thread
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Replies must be paired with requests by CSeq, not by arrival order.
+ *
+ * These run against a socket on loopback rather than a mock, because the thing
+ * under test is exactly what is left sitting in that socket after a read times
+ * out — which a mock would have to invent, and would then be testing its own
+ * invention.
+ *
+ * The scenario in [a late reply does not answer the next request] is taken from
+ * a real log: one transient timeout on a healthy receiver left every later
+ * keep-alive reading the previous one's reply, in single-digit milliseconds,
+ * and reporting success. The liveness check had quietly become incapable of
+ * failing.
+ */
+class RtspReplyMatchingTest {
+
+    /** Serves canned replies, one per request line it reads. */
+    private class FakeReceiver(private val replies: List<String?>) : AutoCloseable {
+        private val server = ServerSocket(0)
+        val port: Int get() = server.localPort
+        private val worker = thread(isDaemon = true) {
+            runCatching {
+                server.accept().use { socket ->
+                    val input = socket.getInputStream().bufferedReader()
+                    val output = socket.getOutputStream()
+                    for (reply in replies) {
+                        // Drain one request: headers up to the blank line.
+                        while (true) {
+                            val line = input.readLine() ?: return@use
+                            if (line.isEmpty()) break
+                        }
+                        if (reply == null) continue // Deliberate silence.
+                        output.write(reply.toByteArray())
+                        output.flush()
+                    }
+                    // Hold the connection open so the client sees timeouts
+                    // rather than end-of-stream.
+                    Thread.sleep(30_000)
+                }
+            }
+        }
+
+        override fun close() {
+            runCatching { server.close() }
+            worker.interrupt()
+        }
+    }
+
+    private fun ok(cseq: Int) =
+        "RTSP/1.0 200 OK\r\nCSeq: $cseq\r\nServer: AirTunes/366.0\r\n\r\n"
+
+    private fun client(port: Int) =
+        RtspClient("127.0.0.1", port, password = null, log = {})
+            .apply { connect(connectTimeoutMillis = 2_000, readTimeoutMillis = 300) }
+
+    @Test
+    fun `a late reply does not answer the next request`() {
+        // The receiver says nothing to the first keep-alive, then answers it
+        // just as the second goes out.
+        FakeReceiver(listOf(null, ok(1))).use { receiver ->
+            client(receiver.port).use { client ->
+                assertTrue(runCatching { client.keepAlive() }.exceptionOrNull() is SocketTimeoutException)
+
+                // The stale reply to CSeq 1 is now waiting in the socket. It
+                // must be discarded, not handed back as the answer to CSeq 2.
+                assertTrue(
+                    "second keep-alive accepted the first one's reply",
+                    runCatching { client.keepAlive() }.exceptionOrNull() is SocketTimeoutException,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a backlog is skipped to reach the current reply`() {
+        // Three requests go unanswered, then the receiver catches up and sends
+        // every reply at once. Only the last one is ours.
+        FakeReceiver(listOf(null, null, null, ok(1) + ok(2) + ok(3) + ok(4))).use { receiver ->
+            client(receiver.port).use { client ->
+                repeat(3) { runCatching { client.keepAlive() } }
+                client.keepAlive() // Must find CSeq 4 behind the three stale ones.
+            }
+        }
+    }
+
+    @Test
+    fun `a reply carrying no CSeq is still accepted`() {
+        // Some receivers omit it on errors. Refusing those would turn a reply
+        // we could act on into a timeout we cannot.
+        FakeReceiver(listOf("RTSP/1.0 200 OK\r\nServer: AirTunes/366.0\r\n\r\n")).use { receiver ->
+            client(receiver.port).use { client -> client.keepAlive() }
+        }
+    }
+
+    @Test
+    fun `a reply from the future is a protocol error`() {
+        FakeReceiver(listOf(ok(9))).use { receiver ->
+            client(receiver.port).use { client ->
+                val failure = runCatching { client.keepAlive() }.exceptionOrNull()
+                assertTrue("$failure", failure is RaopProtocolException)
+                assertEquals(
+                    "Reply to CSeq 9, ahead of request 1",
+                    failure?.message,
+                )
+            }
+        }
+    }
+}

@@ -141,6 +141,25 @@ class RaopSession(
     @Volatile var timingRequests: Long = 0L
         private set
 
+    /**
+     * True while the RTSP channel has stopped answering but audio is still
+     * going out. Reported rather than acted on: see [startKeepAlive].
+     */
+    @Volatile var controlChannelDegraded: Boolean = false
+        private set
+
+    /**
+     * Suppresses [ControlChannelSilentException] entirely, so only a failed
+     * send can end this session.
+     *
+     * Set by the service once it has learned, the expensive way, that this
+     * receiver stops answering RTSP mid-stream and reconnecting does not fix
+     * it. At that point tearing the session down is pure loss: it is a
+     * guaranteed gap in the audio in exchange for a session that will wedge
+     * again on the same schedule.
+     */
+    @Volatile var tolerateControlSilence: Boolean = false
+
     @Volatile var syncsSent: Long = 0L
         private set
 
@@ -572,16 +591,39 @@ class RaopSession(
     }
 
     /**
-     * Keeps the RTSP session from timing out, and doubles as the link's pulse.
+     * Keeps the RTSP session from timing out, and watches the link.
      *
      * The keep-alive is the only thing on the wire that must be answered — RTP
-     * is fire-and-forget — so consecutive failures are the earliest reliable
-     * sign that the receiver has gone, whether the network dropped or the user
-     * pulled its power. One failure is not enough to act on; Wi-Fi does that on
-     * its own now and then.
+     * is fire-and-forget — which for a long time made it the sole judge of
+     * whether the receiver was still there. It is not a good enough judge to
+     * hold that job alone.
+     *
+     * A receiver on the test network (a Denon, "Living Room") stops answering
+     * RTSP about ten seconds into every session while playing the audio
+     * perfectly well. Two missed keep-alives used to condemn the link, so it
+     * was torn down and rebuilt every 51 s, each cycle costing ~30 s of silence
+     * — a full read timeout on the doomed TEARDOWN, a fresh handshake, and a
+     * re-prime. Over eighteen minutes that was 22 reconnects and 17% of the
+     * airtime spent silent, to fix a stream that was never broken. Meanwhile
+     * every packet was going out on schedule and the receiver asked for not a
+     * single retransmission.
+     *
+     * So the control channel going quiet now means the control channel is
+     * quiet, and nothing more. Two things can still end a session: a send that
+     * actually fails, which is the audio path itself reporting, and the
+     * receiver falling *completely* silent — no replies, no clock queries, no
+     * resend requests — for [LINK_SILENCE_TIMEOUT_NANOS]. Anything arriving
+     * from the receiver is proof it is alive and restarts that clock.
+     *
+     * The silence backstop still exists because a receiver whose RAOP process
+     * has died leaves the host answering ARP, so sends keep succeeding and
+     * nothing else would ever notice.
      */
     private fun startKeepAlive() = thread(name = "raop-keepalive", isDaemon = true) {
         var consecutiveFailures = 0
+        var silentSinceNanos = 0L
+        var trafficAtSilence = 0L
+
         while (running) {
             try {
                 Thread.sleep(KEEP_ALIVE_INTERVAL_MILLIS)
@@ -599,20 +641,52 @@ class RaopSession(
                     log.log(LogCategory.RTSP, "keep-alive recovered after $consecutiveFailures failure(s)")
                 }
                 consecutiveFailures = 0
+                silentSinceNanos = 0L
+                controlChannelDegraded = false
             }.onFailure { error ->
                 consecutiveFailures++
                 log.log(
                     LogCategory.RTSP,
                     "keep-alive failed ($consecutiveFailures): ${error.message}",
                 )
-                if (consecutiveFailures >= KEEP_ALIVE_FAILURES_BEFORE_RECONNECT) {
-                    reportLinkFailure(error)
-                    return@thread
+
+                if (consecutiveFailures == KEEP_ALIVE_FAILURES_BEFORE_DEGRADED) {
+                    silentSinceNanos = System.nanoTime()
+                    trafficAtSilence = receiverTraffic()
+                    controlChannelDegraded = true
+                    // A stale reading here would be worse than none: the round
+                    // trip is measured on the channel that just stopped working.
+                    roundTripMillis = null
+                    log.log(
+                        LogCategory.NET,
+                        "control channel to ${receiver.displayName} unresponsive; " +
+                            "audio continues",
+                    )
+                }
+
+                if (silentSinceNanos != 0L) {
+                    if (receiverTraffic() != trafficAtSilence) {
+                        // It spoke. Whatever is wrong with RTSP, the receiver is
+                        // alive and listening, so start counting silence again.
+                        silentSinceNanos = System.nanoTime()
+                        trafficAtSilence = receiverTraffic()
+                    } else if (!tolerateControlSilence &&
+                        System.nanoTime() - silentSinceNanos >= LINK_SILENCE_TIMEOUT_NANOS
+                    ) {
+                        reportLinkFailure(ControlChannelSilentException(receiver.displayName))
+                        return@thread
+                    }
                 }
             }
             lastKeepAliveNanos = System.nanoTime()
         }
     }
+
+    /**
+     * Everything the receiver has sent us, of any kind. Only the total matters:
+     * it is used as a liveness tripwire, not a rate.
+     */
+    private fun receiverTraffic(): Long = timingRequests + resendRequests
 
     /** True once the link has been reported dead, so it is reported only once. */
     @Volatile private var linkFailureReported = false
@@ -629,11 +703,23 @@ class RaopSession(
         const val KEEP_ALIVE_INTERVAL_MILLIS = 10_000L
 
         /**
-         * Two missed keep-alives, so roughly 20-40 s including timeouts. One is
-         * routine on Wi-Fi and reconnecting on it would tear down a healthy
-         * session for nothing.
+         * Two missed keep-alives before the channel counts as degraded. One is
+         * routine on Wi-Fi and saying anything about it would be noise.
          */
-        const val KEEP_ALIVE_FAILURES_BEFORE_RECONNECT = 2
+        const val KEEP_ALIVE_FAILURES_BEFORE_DEGRADED = 2
+
+        /**
+         * How long the receiver may say nothing at all — no RTSP reply, no
+         * clock query, no resend request — before the link is called dead.
+         *
+         * Generous on purpose. It is only reached when every channel has gone
+         * quiet, and the cost of being wrong is a torn-down session that was
+         * playing fine. A receiver that is merely slow gets to prove itself;
+         * one that has genuinely gone takes two minutes to be declared so,
+         * which nobody is waiting on, because by then there is no audio either
+         * way.
+         */
+        const val LINK_SILENCE_TIMEOUT_NANOS = 120_000_000_000L
 
         /**
          * Used only when a receiver will not report its current level. Kept

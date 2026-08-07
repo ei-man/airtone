@@ -42,6 +42,12 @@ object RaopFailure {
         is ConnectException ->
             "$receiverName refused the connection. Check it is switched on."
 
+        // Before SocketTimeoutException in spirit though not in type: this one
+        // means every channel went quiet, which is a stronger statement than a
+        // single request timing out, and deserves its own sentence.
+        is ControlChannelSilentException ->
+            "$receiverName stopped responding. Check it is switched on and on this Wi-Fi."
+
         is SocketTimeoutException ->
             "$receiverName did not answer. Check it is switched on and on this Wi-Fi."
 

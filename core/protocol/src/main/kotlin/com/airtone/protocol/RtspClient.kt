@@ -18,6 +18,17 @@ class AuthenticationException(message: String) : Exception(message)
 /** Any other protocol-level failure. */
 class RaopProtocolException(message: String) : Exception(message)
 
+/**
+ * The receiver went completely silent — no RTSP reply, no clock query, no
+ * resend request — for long enough to call the link dead.
+ *
+ * Distinct from a plain timeout because it is a judgement rather than a socket
+ * error, and because the service treats it specially: a receiver that keeps
+ * earning it is one reconnecting cannot help. See `RaopSession.startKeepAlive`.
+ */
+class ControlChannelSilentException(receiverName: String) :
+    Exception("$receiverName stopped responding on every channel")
+
 /** Ports the receiver told us to send to. */
 data class ServerPorts(val audio: Int, val control: Int, val timing: Int)
 
@@ -316,7 +327,7 @@ class RtspClient(
         output.flush()
 
         return try {
-            readResponse().also { response ->
+            readReplyTo(cSeq).also { response ->
                 log("<-- ${response.status} ${response.reason} ${response.headers}")
             }
         } catch (e: java.net.SocketTimeoutException) {
@@ -324,6 +335,46 @@ class RtspClient(
             // we mis-parsed"; they have completely different causes.
             log("<-- timeout after $method, ${input.available()} bytes buffered")
             throw e
+        }
+    }
+
+    /**
+     * Reads until the reply carrying [expected] arrives, discarding stale ones.
+     *
+     * A receiver that answers after we have given up leaves its reply sitting
+     * in the socket. Pairing replies with requests positionally then puts the
+     * connection permanently one behind — every later read returns the previous
+     * request's answer — and nothing ever resynchronises it.
+     *
+     * That is not hypothetical. A single transient timeout on an otherwise
+     * healthy receiver was followed by six keep-alives in a row that each read
+     * the *previous* keep-alive's reply, in 3 ms, and reported success. The
+     * check that exists to notice a dead link had become one that could no
+     * longer fail, and the round trip it publishes was measuring nothing.
+     *
+     * Discarding costs a stale reply we never wanted. Not discarding costs the
+     * liveness signal for the rest of the session.
+     */
+    private fun readReplyTo(expected: Int): RtspResponse {
+        val deadline = System.nanoTime() + REPLY_MATCH_BUDGET_NANOS
+        while (true) {
+            val response = readResponse()
+            // Some receivers omit CSeq on error replies. Nothing to match on,
+            // so take it: a wrong reply beats inventing a timeout.
+            val cseq = response.header("CSeq")?.toIntOrNull() ?: return response
+            if (cseq == expected) return response
+            if (cseq > expected) {
+                throw RaopProtocolException("Reply to CSeq $cseq, ahead of request $expected")
+            }
+            log("<-- discarded stale reply to CSeq $cseq while awaiting $expected")
+            // Each read carries its own socket timeout, so without this a
+            // receiver replaying a long backlog could hold the caller far
+            // past the timeout it asked for.
+            if (System.nanoTime() >= deadline) {
+                throw java.net.SocketTimeoutException(
+                    "No reply to CSeq $expected; receiver is replying to older requests",
+                )
+            }
         }
     }
 
@@ -384,6 +435,14 @@ class RtspClient(
          * Every working RAOP sender presents itself as iTunes; so do we.
          */
         const val USER_AGENT = "iTunes/7.6.2 (Windows; N;)"
+
+        /**
+         * How long [readReplyTo] may spend skipping stale replies before it
+         * gives up. One read timeout's worth: a backlog drains at socket speed,
+         * so anything slower than this is a receiver that is not going to
+         * catch up.
+         */
+        const val REPLY_MATCH_BUDGET_NANOS = 10_000_000_000L
     }
 }
 

@@ -137,8 +137,18 @@ fun StatsScreen(onBack: () -> Unit) {
             Stat(
                 label = "Round-trip to receiver",
                 value = current.roundTripMillis?.let { "%.0f ms".format(it) }
-                    ?: "waiting for the first keep-alive",
+                    ?: if (current.controlChannelDegraded) {
+                        "no reply — control channel is down"
+                    } else {
+                        "waiting for the first keep-alive"
+                    },
             )
+            if (current.controlChannelDegraded) {
+                Stat(
+                    label = "Control channel",
+                    value = "unresponsive — audio still sending",
+                )
+            }
 
             Section("Loss")
             Stat("Resend requests received", current.resendRequests.toString())

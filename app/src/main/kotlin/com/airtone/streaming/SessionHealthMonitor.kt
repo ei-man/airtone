@@ -188,6 +188,7 @@ class SessionHealthMonitor(
                     append("correction=%+.0fms ".format(current.clockCorrectionMillis))
                     append("buffer=${current.bufferOccupancyMillis}/${current.targetLatencyMillis}ms ")
                     append("rtt=${current.roundTripMillis?.let { "%.0fms".format(it) } ?: "unknown"} ")
+                    if (current.controlChannelDegraded) append("control=unresponsive ")
                     append("discontinuities=${current.discontinuities} ")
                     append("reconnects=${current.reconnects} ")
                     // In seconds as well as frames: "880561" needs arithmetic

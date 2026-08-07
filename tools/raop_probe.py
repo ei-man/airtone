@@ -8,7 +8,18 @@ holds, and one far enough in the past that the ring must have evicted it. It
 then checks what comes back on the control channel.
 
 Run with the host address as the first argument:
-    python3 raop_probe.py 192.168.2.214 [seconds]
+    python3 raop_probe.py 192.168.2.214 [seconds] [silent-after]
+
+`silent-after` reproduces the other fault this sink exists for: a receiver that
+keeps taking audio while its control channel dies. Given a number of seconds, it
+answers the handshake normally and then, that long after RECORD, stops replying
+to RTSP entirely — never closing the socket, never sending a clock query, still
+reading every audio packet. That is precisely what a Denon on the test network
+did, ten seconds into every session, and it is the case the sender must ride out
+instead of tearing down a stream that was playing.
+
+Not simulated by unplugging anything: the point is that TCP stays up and the
+audio keeps arriving, so nothing below the application layer reports a fault.
 """
 import socket
 import struct
@@ -19,6 +30,7 @@ import time
 
 HOST = sys.argv[1]
 DURATION = int(sys.argv[2]) if len(sys.argv) > 2 else 90
+SILENT_AFTER = float(sys.argv[3]) if len(sys.argv) > 3 else None
 RTSP_PORT = 1750
 
 state = {
@@ -166,8 +178,22 @@ def probe(sender_ip):
                                  else "SOMETHING CAME BACK, WRONG"))
 
 
+def gone_quiet(started_at):
+    """True once this connection's control channel is meant to have died.
+
+    Per connection, not global: a sender that reconnects must get a working
+    handshake and then be let down again the same way, which is what the real
+    receiver did. Wedging the reconnect too would only test the connect path.
+    """
+    if SILENT_AFTER is None or started_at[0] is None:
+        return False
+    return time.monotonic() - started_at[0] >= SILENT_AFTER
+
+
 def handle(conn, sender_ip):
     conn.settimeout(DURATION)
+    # One-element list so the request loop below can assign into it.
+    started_at = [None]
     buffered = b""
     while True:
         try:
@@ -195,6 +221,14 @@ def handle(conn, sender_ip):
             cseq = headers.get("cseq", "0")
             note("--> %s" % lines[0])
 
+            if gone_quiet(started_at):
+                # Read it, act on nothing, answer nothing. The socket stays
+                # open, so the sender sees a read timeout rather than a reset
+                # and has no way to tell this from a wedged receiver.
+                note("    (silent: no reply to CSeq %s)" % cseq)
+                del body
+                continue
+
             extra = ""
             payload = b""
             if method == "SETUP":
@@ -210,7 +244,9 @@ def handle(conn, sender_ip):
             elif method == "RECORD":
                 # Deliberately reports a latency, unlike the real hardware.
                 extra = "Audio-Latency: 88200\r\n"
-                state["record_at"] = time.monotonic()
+                started_at[0] = time.monotonic()
+                if state["record_at"] is None:
+                    state["record_at"] = started_at[0]
                 threading.Thread(target=probe, args=(sender_ip,), daemon=True).start()
             elif method == "GET_PARAMETER":
                 payload = b"volume: -15.000000\r\n"

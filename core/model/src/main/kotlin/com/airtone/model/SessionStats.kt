@@ -49,6 +49,14 @@ data class SessionStats(
     val framesDropped: Long,
     /** Measured RTSP round trip, or null before the first keep-alive answered. */
     val roundTripMillis: Double?,
+    /**
+     * The RTSP channel has stopped answering while audio still flows.
+     *
+     * Worth showing because it is the one state where the app knowingly keeps
+     * streaming to a receiver it cannot talk to: volume and metadata will not
+     * get through, and the round trip above reads as unknown.
+     */
+    val controlChannelDegraded: Boolean = false,
     val framesCaptured: Long,
     /** Peak level of the captured mix, 0..1. Zero means we are sending silence. */
     val capturePeak: Float,
