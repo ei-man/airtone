@@ -103,7 +103,7 @@ class SwitchTileService : TileService() {
             context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
                 ComponentName(context, SwitchTileService::class.java),
                 context.getString(R.string.tile_label),
-                Icon.createWithResource(context, R.drawable.ic_stat_stream),
+                Icon.createWithResource(context, R.drawable.ic_tile_speaker),
                 context.mainExecutor,
             ) { /* The outcome is the tile appearing or not; nothing to add. */ }
         }
