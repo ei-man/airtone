@@ -1,0 +1,111 @@
+package com.airtone.ui.switcher
+
+import android.app.PendingIntent
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+import com.airtone.AirToneApplication
+import com.airtone.R
+import com.airtone.model.SessionState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+/**
+ * A Quick Settings tile that opens the speaker picker.
+ *
+ * The point of it is the case the notification cannot cover: the notification
+ * only exists while a session does, so moving audio to a speaker *before*
+ * anything is playing meant finding and opening the app. The tile is reachable
+ * from anywhere, including over another app and from a cold process — the
+ * system binds this service on demand, which is what starts us.
+ *
+ * A tile click is one of the few user actions the platform accepts as
+ * permission to launch an activity, so [SwitchReceiverActivity] can be opened
+ * from here exactly as it is from the notification. It handles both cases: with
+ * a session live the pick retargets it, and without one it runs the full start
+ * flow.
+ */
+class SwitchTileService : TileService() {
+
+    /** Alive only while the shade is open and this tile is on screen. */
+    private var scope: CoroutineScope? = null
+
+    /**
+     * Reflects the session for as long as the tile is visible.
+     *
+     * Not an `ACTIVE_TILE`: the alternative is the app pushing an update on
+     * every state change, which would mean binding this service from the audio
+     * path to redraw something nobody is looking at. Listening while the shade
+     * is open costs nothing the rest of the time.
+     */
+    override fun onStartListening() {
+        super.onStartListening()
+        val listening = CoroutineScope(Dispatchers.Main.immediate)
+        scope = listening
+        listening.launch {
+            val streaming = (application as AirToneApplication).container.streaming
+            streaming.state.collectLatest { render(it) }
+        }
+    }
+
+    override fun onStopListening() {
+        scope?.cancel()
+        scope = null
+        super.onStopListening()
+    }
+
+    private fun render(state: SessionState) {
+        val tile = qsTile ?: return
+        tile.state = if (state.isActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        // The receiver's name is the one thing worth the two lines of space:
+        // it answers "where is this going" without opening anything.
+        tile.subtitle = state.activeReceiver?.displayName ?: NOT_STREAMING
+        tile.updateTile()
+    }
+
+    override fun onClick() {
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, SwitchReceiverActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        // Nothing here works behind the keyguard — the picker needs to be seen,
+        // and a cold start needs consent dialogs the lock screen will not show.
+        if (isLocked) {
+            unlockAndRun { startActivityAndCollapse(open) }
+        } else {
+            startActivityAndCollapse(open)
+        }
+    }
+
+    companion object {
+        private const val NOT_STREAMING = "Not streaming"
+
+        /**
+         * Asks the system to offer adding the tile, in one prompt.
+         *
+         * Worth an entry in Settings because the alternative is the user
+         * knowing to open the Quick Settings editor and scroll a list of every
+         * tile on the device to find this one. Declining is remembered by the
+         * platform; asking again from the same place is harmless.
+         */
+        fun requestAdd(context: Context) {
+            context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
+                ComponentName(context, SwitchTileService::class.java),
+                context.getString(R.string.tile_label),
+                Icon.createWithResource(context, R.drawable.ic_stat_stream),
+                context.mainExecutor,
+            ) { /* The outcome is the tile appearing or not; nothing to add. */ }
+        }
+    }
+}

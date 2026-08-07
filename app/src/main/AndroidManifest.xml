@@ -66,6 +66,26 @@
             android:theme="@style/Theme.AirTone.Dialog" />
 
         <!--
+          The Quick Settings tile. Exported and permission-guarded because the
+          system's own UI is what binds it; the BIND_ permission is what stops
+          anything else from doing so.
+
+          No TOGGLEABLE_TILE meta-data: this opens a picker rather than flipping
+          a setting, and declaring it toggleable would let the platform activate
+          it straight from the lock screen, where the picker cannot be seen.
+        -->
+        <service
+            android:name=".ui.switcher.SwitchTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_stream"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!--
           The mediaProjection foreground type is what keeps capture running with
           the screen off and during Doze. Not exported: it is driven only by
           StreamingController inside this process.

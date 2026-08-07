@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">AirTone</string>
+
+    <!-- Quick Settings tile. Kept short: the tile clips at roughly this width. -->
+    <string name="tile_label">Speaker</string>
 </resources>

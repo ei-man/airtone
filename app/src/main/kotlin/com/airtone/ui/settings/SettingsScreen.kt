@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
+import com.airtone.ui.switcher.SwitchTileService
 import com.airtone.ui.theme.ThemeColor
 import com.airtone.ui.theme.swatch
 import java.time.Instant
@@ -120,6 +121,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                 onCheckedChange = { enabled ->
                     scope.launch { settings.setSilenceThisPhone(enabled) }
                 },
+            )
+
+            HorizontalDivider()
+
+            ActionRow(
+                title = "Add the speaker tile to Quick Settings",
+                description = "Puts a tile in the shade that opens the speaker " +
+                    "picker from anywhere, without opening AirTone first. If you " +
+                    "already have it, nothing happens.",
+                onClick = { SwitchTileService.requestAdd(context) },
             )
 
             HorizontalDivider()
