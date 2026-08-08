@@ -9,6 +9,11 @@ captures/
 *.aab
 *.iml
 
+# Byproducts of the tools/ scripts. The probes write their JSON to the working
+# directory, which is the repo root whenever they are run as `tools/raop_probe.py`.
+__pycache__/
+raop_probe_*.json
+
 # Local machine config
 local.properties
 
