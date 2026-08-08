@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -118,7 +119,10 @@ fun LocalNetworkPermissionGate(content: @Composable () -> Unit) {
             )
             Spacer(Modifier.size(24.dp))
 
-            Button(onClick = { launcher.launch(LocalNetworkPermission.NAME) }) {
+            Button(
+                onClick = { launcher.launch(LocalNetworkPermission.NAME) },
+                modifier = Modifier.testTag("grant_local_network"),
+            ) {
                 Text("Allow access")
             }
 

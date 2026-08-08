@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -136,6 +137,7 @@ private fun ReceiverList(
     // the single strongest reason the list looked like a diagnostic tool. The
     // list updates itself; that is the feedback.
     LazyColumn(
+        modifier = Modifier.testTag("receiver_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -200,8 +202,12 @@ private fun ReceiverCard(
         // Without this a screen reader announces the speaker's name and
         // nothing about what tapping does: the play glyph is decorative now
         // that the whole card is the action, so the label has to live here.
+        // Every card carries the same tag: what distinguishes them is the name
+        // inside, and one tag that lists them all answers "which speakers are
+        // on screen" in a single query.
         modifier = Modifier
             .fillMaxWidth()
+            .testTag("receiver_card")
             .semantics {
                 if (playable) onClick(label = "Play to ${receiver.displayName}", action = null)
             },
@@ -416,6 +422,9 @@ private fun CenteredMessage(message: String, busy: Boolean) {
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // Covers looking, found nothing, and discovery failed: whichever
+            // of those the list is in, this is where it says so.
+            modifier = Modifier.testTag("discovery_message"),
         )
     }
 }

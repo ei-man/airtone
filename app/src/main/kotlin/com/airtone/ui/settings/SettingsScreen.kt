@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -117,6 +118,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 title = "Mute this phone while streaming",
                 description = "Stops the same audio coming out of the phone as well " +
                     "as the speaker. The phone's volume is put back when you stop.",
+                tag = "setting_mute_phone",
                 checked = silenceThisPhone,
                 onCheckedChange = { enabled ->
                     scope.launch { settings.setSilenceThisPhone(enabled) }
@@ -131,6 +133,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     "picker from anywhere, to start, move or add a speaker " +
                     "without opening AirTone first. If you already have it, " +
                     "nothing happens.",
+                tag = "setting_add_tile",
                 onClick = { SwitchTileService.requestAdd(context) },
             )
 
@@ -154,6 +157,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 description = "Adds the audio format and buffer figures, live " +
                     "statistics, a speaker capability inspector, and the settings " +
                     "below. Off by default — none of it is needed to play music.",
+                tag = "setting_technical_details",
                 checked = showTechnicalDetails,
                 onCheckedChange = { enabled ->
                     scope.launch { settings.setShowTechnicalDetails(enabled) }
@@ -183,13 +187,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
-            ChoiceRow("Automatic", codecOverride == null) {
+            ChoiceRow("Automatic", tag = "codec_automatic", codecOverride == null) {
                 scope.launch { settings.setCodecOverride(null) }
             }
-            ChoiceRow("Always ALAC", codecOverride == AudioCodec.ALAC) {
+            ChoiceRow("Always ALAC", tag = "codec_alac", codecOverride == AudioCodec.ALAC) {
                 scope.launch { settings.setCodecOverride(AudioCodec.ALAC) }
             }
-            ChoiceRow("Always PCM", codecOverride == AudioCodec.PCM) {
+            ChoiceRow("Always PCM", tag = "codec_pcm", codecOverride == AudioCodec.PCM) {
                 scope.launch { settings.setCodecOverride(AudioCodec.PCM) }
             }
 
@@ -213,7 +217,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
             BufferDepth.entries.forEach { depth ->
-                ChoiceRow(depth.label, bufferDepth == depth) {
+                // From the enum name, not the label: "2 seconds" is prose and
+                // may be reworded, `AUTOMATIC` is the thing itself.
+                ChoiceRow(
+                    depth.label,
+                    tag = "buffer_${depth.name.lowercase()}",
+                    selected = bufferDepth == depth,
+                ) {
                     scope.launch { settings.setBufferDepth(depth) }
                 }
             }
@@ -226,6 +236,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     "are being lost, and lets it go back afterwards. Costs battery " +
                     "only while it is engaged. Android only honours it with the " +
                     "screen on and AirTone in the foreground.",
+                tag = "setting_wifi_priority",
                 checked = adaptiveWifi,
                 onCheckedChange = { enabled ->
                     scope.launch { settings.setAdaptiveWifiLock(enabled) }
@@ -239,6 +250,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 description = "${protocolLog.sizeBytes / 1024} KB recorded. Handshake, " +
                     "timing and audio events with millisecond timing, enough to " +
                     "reconstruct a dropout. Credentials are redacted.",
+                tag = "setting_export_log",
                 onClick = { exportLauncher.launch(exportFileName()) },
             )
         }
@@ -328,8 +340,9 @@ private fun ColourPicker(current: ThemeColor, onSelect: (ThemeColor) -> Unit) {
 private fun contentColorOn(background: Color): Color =
     if (background.luminance() > 0.5f) Color.Black else Color.White
 
+/** [tag] goes on the radio for the same reason it goes on the switch above. */
 @Composable
-private fun ChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit) {
+private fun ChoiceRow(label: String, tag: String, selected: Boolean, onSelect: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -338,16 +351,17 @@ private fun ChoiceRow(label: String, selected: Boolean, onSelect: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        RadioButton(selected = selected, onClick = onSelect)
+        RadioButton(selected = selected, onClick = onSelect, modifier = Modifier.testTag(tag))
         Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
 @Composable
-private fun ActionRow(title: String, description: String, onClick: () -> Unit) {
+private fun ActionRow(title: String, description: String, tag: String, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag(tag)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
@@ -361,10 +375,17 @@ private fun ActionRow(title: String, description: String, onClick: () -> Unit) {
     }
 }
 
+/**
+ * [tag] lands on the switch and not on the row, even though both toggle the
+ * setting. The switch is the node that carries `checked` into the accessibility
+ * tree, so tagging it makes one query answer both "where do I tap this" and
+ * "what is it set to now"; a tag on the row answers only the first.
+ */
 @Composable
 private fun SwitchRow(
     title: String,
     description: String,
+    tag: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
@@ -384,6 +405,10 @@ private fun SwitchRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(tag),
+        )
     }
 }
