@@ -3,6 +3,9 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    // Renders the screens to PNGs on the JVM; see ScreenRenderTest. Only ever
+    // used by hand while working on the UI — it adds no assertion to `test`.
+    alias(libs.plugins.roborazzi)
 }
 
 android {
@@ -60,6 +63,24 @@ android {
         compose = true
     }
 
+    testOptions {
+        // Robolectric renders the real layout, so it needs the real resources.
+        unitTests.isIncludeAndroidResources = true
+
+        // Robolectric reaches into JDK internals to fake a FileDescriptor,
+        // which the module system has refused since JDK 16: without these the
+        // very first Android API call dies with "Failed to interact with raw
+        // FileDescriptor internals; perhaps JRE has changed?", which names
+        // neither the module nor the flag that fixes it.
+        unitTests.all { test ->
+            test.jvmArgs(
+                "--add-exports=java.base/jdk.internal.access=ALL-UNNAMED",
+                "--add-opens=java.base/java.io=ALL-UNNAMED",
+                "--add-opens=java.base/java.lang=ALL-UNNAMED",
+            )
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -91,4 +112,19 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
+
+    // The UI render loop: Robolectric draws the screen on the JVM and Roborazzi
+    // writes it out as a PNG, so a layout change can be looked at in a second
+    // or two instead of a build, an install and a screenshot. See
+    // ScreenRenderTest.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.androidx.test.junit)
+    // Supplies the ComponentActivity the Compose test rule hosts its content
+    // in. debug-only because that is the manifest the unit tests are built
+    // against, and it must not reach a release APK.
+    debugImplementation(libs.compose.ui.test.manifest)
 }
