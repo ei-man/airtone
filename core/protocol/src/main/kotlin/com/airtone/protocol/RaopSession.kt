@@ -481,13 +481,7 @@ class RaopSession(
 
     /**
      * The one metadata push there is: a fixed title sent during the handshake.
-     *
-     * **Not decoration — the Sonos emits no audio at all until it arrives.**
-     * Deleting this because "the app does not show track information" would
-     * produce a session that handshakes perfectly, reports itself playing,
-     * answers timing requests and is silent: the hardest failure in this
-     * project to diagnose. It is called only from [openWith], and the
-     * `progress` line sent just before it is required for the same reason.
+     * Called only from [openWith].
      *
      * There is deliberately no path for real track information. Reading what
      * another app is playing needs `MediaSessionManager`, which needs an
