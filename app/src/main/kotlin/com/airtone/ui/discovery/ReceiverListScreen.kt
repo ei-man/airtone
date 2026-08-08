@@ -1,37 +1,52 @@
 package com.airtone.ui.discovery
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,14 +54,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.airtone.R
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
+import com.airtone.ui.iconRes
+import com.airtone.volumekeys.VolumeKeyInterception
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,16 +83,17 @@ fun ReceiverListScreen(
     state: DiscoveryUiState,
     sessionState: SessionState,
     volumeLevels: Map<String, Int>,
-    /** Shows the protocol detail and the capability inspector. See settings. */
     showTechnicalDetails: Boolean,
     onVolumeChange: (String, Int) -> Unit,
+    onGroupVolumeChange: (Int, Boolean) -> Unit,
     onReceiverClick: (Receiver) -> Unit,
     onPlay: (Receiver) -> Unit,
     onAdd: (Receiver) -> Unit,
     onRemove: (String) -> Unit,
     onStop: () -> Unit,
-    onDismissError: () -> Unit,
     onEnterPassword: (Receiver) -> Unit,
+    scaleVolume: Boolean,
+    onScaleVolumeChange: (Boolean) -> Unit,
     onSettings: () -> Unit,
     onShowStats: () -> Unit,
 ) {
@@ -73,28 +102,24 @@ fun ReceiverListScreen(
             TopAppBar(
                 title = { Text("Speakers") },
                 actions = {
+                    if (showTechnicalDetails && sessionState.streamingReceivers.isNotEmpty()) {
+                        TextButton(
+                            onClick = onShowStats,
+                            modifier = Modifier.testTag("stats_button"),
+                        ) { Text("Stats") }
+                    }
                     IconButton(onClick = onSettings) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }
                 },
             )
         },
+        bottomBar = { VolumeKeyTip(visible = sessionState.streamingReceivers.isNotEmpty()) },
     ) { insets ->
         Column(Modifier.fillMaxSize().padding(insets)) {
-            SessionBanner(
-                state = sessionState,
-                volumeLevels = volumeLevels,
-                showTechnicalDetails = showTechnicalDetails,
-                onVolumeChange = onVolumeChange,
-                onRemove = onRemove,
-                // "Try again" on a failed row is an add: the service replaces
-                // a failed link with a fresh one for the same receiver.
-                onRetry = onAdd,
-                onStop = onStop,
-                onDismissError = onDismissError,
-                onEnterPassword = onEnterPassword,
-                onShowStats = onShowStats,
-            )
+            if (state is DiscoveryUiState.Receivers && state.receivers.isNotEmpty()) {
+                StatusLine(session = sessionState)
+            }
 
             Box(Modifier.fillMaxSize()) {
                 when (state) {
@@ -109,11 +134,18 @@ fun ReceiverListScreen(
                         ReceiverList(
                             receivers = state.receivers,
                             session = sessionState,
+                            volumeLevels = volumeLevels,
                             showTechnicalDetails = showTechnicalDetails,
+                            onVolumeChange = onVolumeChange,
+                            onGroupVolumeChange = onGroupVolumeChange,
+                            scaleVolume = scaleVolume,
+                            onScaleVolumeChange = onScaleVolumeChange,
                             onReceiverClick = onReceiverClick,
                             onPlay = onPlay,
                             onAdd = onAdd,
                             onRemove = onRemove,
+                            onStop = onStop,
+                            onEnterPassword = onEnterPassword,
                         )
                     }
                 }
@@ -123,157 +155,350 @@ fun ReceiverListScreen(
 }
 
 @Composable
+private fun StatusLine(session: SessionState) {
+    val failure = session as? SessionState.Failed
+    Text(
+        text = when {
+            failure != null -> failure.message
+            session.isActive -> "Tap + on another speaker to stream to several at once"
+            else -> "Select a speaker to stream to"
+        },
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (failure != null) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+            .testTag("list_instruction"),
+    )
+}
+
+@Composable
 private fun ReceiverList(
     receivers: List<Receiver>,
     session: SessionState,
+    volumeLevels: Map<String, Int>,
     showTechnicalDetails: Boolean,
+    onVolumeChange: (String, Int) -> Unit,
+    onGroupVolumeChange: (Int, Boolean) -> Unit,
+    scaleVolume: Boolean,
+    onScaleVolumeChange: (Boolean) -> Unit,
     onReceiverClick: (Receiver) -> Unit,
     onPlay: (Receiver) -> Unit,
     onAdd: (Receiver) -> Unit,
     onRemove: (String) -> Unit,
+    onStop: () -> Unit,
+    onEnterPassword: (Receiver) -> Unit,
 ) {
-    // No progress bar across the top. Discovery genuinely never stops, but a
-    // permanently animating indicator reads as "something is stuck", and it was
-    // the single strongest reason the list looked like a diagnostic tool. The
-    // list updates itself; that is the feedback.
+    val memberIds = session.receivers.mapTo(HashSet()) { it.receiver.id }
+    // From the session, not discovery: a speaker that stops advertising while
+    // it plays is still playing, and would otherwise lose its row and its ×.
+    val playing = session.activeReceivers.map { it.receiver }
+    val refused = session.failedReceivers.map { it.receiver }
+    val others = receivers.filter { it.id !in memberIds }
+
     LazyColumn(
         modifier = Modifier.testTag("receiver_list"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(receivers, key = { it.id }) { receiver ->
-            ReceiverCard(
+        val row: @Composable (Receiver) -> Unit = { receiver ->
+            val status = session.statusFor(receiver.id)
+            val intent = intentFor(receiver, status, session)
+            ReceiverRow(
                 receiver = receiver,
-                status = session.statusFor(receiver.id),
-                sessionLive = session.isActive,
-                // Null with nothing playing, which is what makes every card
-                // compatible when there is no group to be compatible with.
+                status = status,
+                intent = intent,
                 groupSampleRate = (session as? SessionState.Active)?.sampleRate,
+                level = volumeLevels[receiver.id],
                 showTechnicalDetails = showTechnicalDetails,
-                onClick = { onPlay(receiver) },
+                sessionLive = session.isActive,
+                onClick = {
+                    when (intent) {
+                        RowIntent.PASSWORD -> onEnterPassword(receiver)
+                        // Adding a failed receiver replaces its link, so a
+                        // retry needs no API of its own.
+                        RowIntent.RETRY -> if (session.isActive) onAdd(receiver) else onPlay(receiver)
+                        RowIntent.PLAY, RowIntent.MOVE -> onPlay(receiver)
+                        RowIntent.NONE -> Unit
+                    }
+                },
                 onAdd = { onAdd(receiver) },
+                onVolumeChange = { level -> onVolumeChange(receiver.id, level) },
                 onRemove = { onRemove(receiver.id) },
                 onInspect = { onReceiverClick(receiver) },
             )
         }
+
+        if (playing.isNotEmpty()) {
+            item(key = "playing") {
+                PlayingPanel(
+                    playing = playing,
+                    groupLevel = groupLevel(session, volumeLevels).takeIf { playing.size > 1 },
+                    scaleVolume = scaleVolume,
+                    onScaleVolumeChange = onScaleVolumeChange,
+                    onGroupVolumeChange = onGroupVolumeChange,
+                    onStop = onStop,
+                    row = row,
+                )
+            }
+        }
+
+        // A card each: one panel means one thing playing in step, and a
+        // speaker that is not in the session is not part of anything.
+        items(refused + others, key = { it.id }) { receiver ->
+            SpeakerCard(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = null,
+                modifier = Modifier.testTag("other_speaker"),
+            ) {
+                row(receiver)
+            }
+        }
     }
 }
 
-/**
- * One speaker.
- *
- * The whole card starts streaming, rather than a small play button doing it and
- * the card opening an inspector — playing to this speaker is the only thing
- * most people ever want here, so it gets the largest possible target. The
- * capability inspector moves to an explicit icon that only appears when
- * technical details are switched on.
- *
- * Tapping the card plays here, and that is one sentence whether or not
- * something is already playing: with a session live it moves the audio, which
- * costs no capture consent. The only additions while a session is live are the
- * trailing `+` — play here *as well* — and the `×` that takes a speaker back
- * out. With nothing playing neither exists and this is the card it has always
- * been, which is the whole of what a first-time user meets.
- */
 @Composable
-private fun ReceiverCard(
+private fun SpeakerCard(
+    color: Color,
+    border: BorderStroke?,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(SURFACE_CORNER),
+        color = color,
+        border = border,
+    ) {
+        Column(content = content)
+    }
+}
+
+private enum class RowIntent {
+    PLAY,
+    MOVE,
+    RETRY,
+    PASSWORD,
+    NONE,
+    ;
+
+    fun label(receiver: Receiver): String? = when (this) {
+        PLAY -> "Play to ${receiver.displayName}"
+        MOVE -> "Move the audio to ${receiver.displayName}"
+        RETRY -> "Try ${receiver.displayName} again"
+        PASSWORD -> "Enter the password for ${receiver.displayName}"
+        NONE -> null
+    }
+}
+
+private fun intentFor(
     receiver: Receiver,
-    /** This receiver's place in the live session, or null if it is not in it. */
     status: ReceiverStatus?,
+    session: SessionState,
+): RowIntent {
+    val caps = receiver.capabilities
+    val groupRate = (session as? SessionState.Active)?.sampleRate
+    if (!caps.isSupported || (groupRate != null && caps.sampleRate != groupRate)) return RowIntent.NONE
+
+    val failedLink = status?.stage as? ReceiverStatus.Stage.Failed
+    val failedSession = (session as? SessionState.Failed)?.takeIf { it.receiver?.id == receiver.id }
+    return when {
+        failedLink?.needsPassword == true || failedSession?.needsPassword == true ->
+            RowIntent.PASSWORD
+
+        failedLink != null || failedSession != null -> RowIntent.RETRY
+        status != null -> RowIntent.NONE
+        session.isActive -> RowIntent.MOVE
+        else -> RowIntent.PLAY
+    }
+}
+
+@Composable
+private fun PlayingPanel(
+    playing: List<Receiver>,
+    groupLevel: Int?,
+    scaleVolume: Boolean,
+    onScaleVolumeChange: (Boolean) -> Unit,
+    onGroupVolumeChange: (Int, Boolean) -> Unit,
+    onStop: () -> Unit,
+    row: @Composable (Receiver) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    SpeakerCard(
+        color = scheme.surfaceContainer,
+        border = BorderStroke(1.dp, scheme.primary),
+        modifier = Modifier.testTag("speaker_group"),
+    ) {
+        if (groupLevel != null) {
+            RowFrame(
+                name = "Active",
+                nameColor = scheme.primary,
+                leading = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_receiver_group),
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(GLYPH_WIDTH),
+                    )
+                },
+                nameBadge = {
+                    // selected is fixed: the label says which mode it is in,
+                    // so the chip must not also change colour under it.
+                    FilterChip(
+                        selected = true,
+                        onClick = { onScaleVolumeChange(!scaleVolume) },
+                        label = {
+                            Text(
+                                text = if (scaleVolume) {
+                                    "Scaling volume control"
+                                } else {
+                                    "Absolute volume control"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        modifier = Modifier.testTag("scale_volume"),
+                    )
+                },
+                slider = {
+                    VolumeSlider(
+                        level = groupLevel,
+                        description = "Volume for all speakers",
+                        onChange = { onGroupVolumeChange(it, scaleVolume) },
+                        modifier = Modifier.weight(1f).testTag("group_volume"),
+                    )
+                },
+                trailing = {
+                    FilledTonalIconButton(
+                        onClick = onStop,
+                        modifier = Modifier.size(BUTTON_SIZE).testTag("stop_all"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Stop playing to all speakers",
+                            modifier = Modifier.size(BUTTON_GLYPH),
+                        )
+                    }
+                },
+            )
+            Separator()
+        }
+        playing.forEachIndexed { index, receiver ->
+            if (index > 0) Separator()
+            row(receiver)
+        }
+    }
+}
+
+@Composable
+private fun Separator() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** The mean of the live levels; [StreamingController.setGroupVolume] moves them by the delta. */
+private fun groupLevel(session: SessionState, levels: Map<String, Int>): Int {
+    val live = session.activeReceivers.mapNotNull { levels[it.receiver.id] }
+    return if (live.isEmpty()) 0 else live.average().roundToInt()
+}
+
+@Composable
+private fun ReceiverRow(
+    receiver: Receiver,
+    status: ReceiverStatus?,
+    intent: RowIntent,
     sessionLive: Boolean,
     groupSampleRate: Int?,
+    level: Int?,
     showTechnicalDetails: Boolean,
     onClick: () -> Unit,
+    onVolumeChange: (Int) -> Unit,
     onAdd: () -> Unit,
     onRemove: () -> Unit,
     onInspect: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val caps = receiver.capabilities
-    // One rate for the whole group: there is one resampler and one packet, so
-    // a receiver at another rate cannot join this session. It is still
-    // perfectly playable on its own once this session has stopped, which is
-    // why it is disabled with a reason rather than hidden.
+    // One resampler and one packet for the group, so a receiver at another
+    // rate cannot join this session — playable on its own, though.
     val compatible = groupSampleRate == null || caps.sampleRate == groupSampleRate
-    val playable = caps.isSupported && status == null && compatible
+    val member = status?.isLive == true
 
-    Card(
-        onClick = onClick,
-        enabled = playable,
-        // Without this a screen reader announces the speaker's name and
-        // nothing about what tapping does: the play glyph is decorative now
-        // that the whole card is the action, so the label has to live here.
-        // Every card carries the same tag: what distinguishes them is the name
-        // inside, and one tag that lists them all answers "which speakers are
-        // on screen" in a single query.
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("receiver_card")
-            .semantics {
-                if (playable) onClick(label = "Play to ${receiver.displayName}", action = null)
-            },
-        // Tinted for a receiver that is in the session and has not failed. A
-        // failed one keeps the ordinary surface and says why in its subtitle;
-        // tinting it as though it were playing would be a lie, and tinting it
-        // red would make one refusal look like a broken session.
-        colors = if (status?.isLive == true) {
-            CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    val subtitle = subtitleFor(
+        receiver = receiver,
+        status = status,
+        intent = intent,
+        compatible = compatible,
+        showTechnicalDetails = showTechnicalDetails,
+    )
+
+    RowFrame(
+        leading = {
+            Icon(
+                painter = painterResource(receiver.kind.iconRes),
+                contentDescription = if (member) "Currently streaming here" else null,
+                tint = if (member) scheme.primary else scheme.onSurfaceVariant,
+                modifier = Modifier.size(GLYPH_WIDTH),
             )
-        } else {
-            CardDefaults.cardColors()
         },
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(receiver.displayName, style = MaterialTheme.typography.titleMedium)
-                subtitleFor(
-                    receiver = receiver,
-                    status = status,
-                    sessionLive = sessionLive,
-                    compatible = compatible,
-                    showTechnicalDetails = showTechnicalDetails,
-                )?.let { subtitle ->
-                    Spacer(Modifier.size(2.dp))
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = when {
-                            status?.isLive == true -> MaterialTheme.colorScheme.onPrimaryContainer
-                            // A failure reads the same way here as the
-                            // unsupported reason does below.
-                            status != null -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
-                }
-                if (!caps.isSupported) {
-                    Spacer(Modifier.size(4.dp))
-                    Text(
-                        text = caps.unsupportedReason.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
+        name = receiver.displayName,
+        nameColor = scheme.onSurface,
+        nameModifier = Modifier
+            .clickable(enabled = intent != RowIntent.NONE, onClick = onClick)
+            .semantics {
+                intent.label(receiver)?.let { onClick(label = it, action = null) }
+            },
+        supporting = subtitle?.let {
+            {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when {
+                        status != null && !member || !caps.isSupported -> scheme.error
+                        else -> scheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-
-            if (caps.requiresPassword) {
+        },
+        slider = if (caps.isSupported) {
+            {
+                VolumeSlider(
+                    level = level ?: UNKNOWN_LEVEL,
+                    description = "Volume for ${receiver.displayName}",
+                    onChange = onVolumeChange,
+                    active = member,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else {
+            null
+        },
+        nameBadge = if (caps.requiresPassword) {
+            {
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = "Password required",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
-                Spacer(Modifier.width(8.dp))
             }
+        } else {
+            null
+        },
+        trailing = {
             if (showTechnicalDetails) {
                 IconButton(onClick = onInspect) {
                     Icon(
                         imageVector = Icons.Outlined.Info,
                         contentDescription = "Details for ${receiver.displayName}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = scheme.onSurfaceVariant,
                     )
                 }
             }
@@ -281,14 +506,14 @@ private fun ReceiverCard(
                 !caps.isSupported -> Icon(
                     imageVector = Icons.Default.Warning,
                     contentDescription = "Cannot be used",
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(end = 8.dp),
+                    tint = scheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
 
-                // A button, not the tick this used to be: the tick said what
-                // the card's own tint and subtitle already said, and this says
-                // the one thing neither of them could.
-                status != null -> IconButton(onClick = onRemove) {
+                status != null -> FilledTonalIconButton(
+                    onClick = onRemove,
+                    modifier = Modifier.size(BUTTON_SIZE),
+                ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = if (status.isLive) {
@@ -296,91 +521,205 @@ private fun ReceiverCard(
                         } else {
                             "Remove ${receiver.displayName}"
                         },
+                        modifier = Modifier.size(BUTTON_GLYPH),
                     )
                 }
 
-                sessionLive && compatible -> IconButton(onClick = onAdd) {
+                intent != RowIntent.NONE -> FilledTonalIconButton(
+                    onClick = if (sessionLive) onAdd else onClick,
+                    modifier = Modifier.size(BUTTON_SIZE),
+                ) {
                     Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Also play on ${receiver.displayName}",
-                        tint = MaterialTheme.colorScheme.primary,
+                        imageVector = if (sessionLive) Icons.Default.Add else Icons.Default.PlayArrow,
+                        contentDescription = if (sessionLive) {
+                            "Also play on ${receiver.displayName}"
+                        } else {
+                            intent.label(receiver)
+                        },
+                        modifier = Modifier.size(BUTTON_GLYPH),
                     )
                 }
 
-                // A receiver that cannot join the live group gets no control
-                // at all. The subtitle says why; a button whose only possible
-                // outcome is a refusal is worse than no button.
-                sessionLive -> Unit
+                else -> Spacer(Modifier.width(BUTTON_SIZE))
+            }
+        },
+    )
+}
 
-                else -> Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = null, // The card itself carries the action.
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(end = 8.dp),
-                )
+@Composable
+private fun RowFrame(
+    name: String,
+    nameColor: Color,
+    nameModifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+    nameBadge: (@Composable () -> Unit)? = null,
+    supporting: (@Composable () -> Unit)? = null,
+    slider: (@Composable RowScope.() -> Unit)? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ROW_HEIGHT)
+            .padding(start = ROW_START, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            // The name and the line under it are one target, and the glyph
+            // stands against both of them rather than against the name alone.
+            Row(
+                modifier = nameModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Reserved even when empty, so a row without a glyph still
+                // starts its name where the others do.
+                Box(Modifier.size(GLYPH_WIDTH), contentAlignment = Alignment.Center) {
+                    leading?.invoke()
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = nameColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        nameBadge?.let {
+                            Spacer(Modifier.width(8.dp))
+                            // Weighted, so the badge is measured after the name
+                            // and gives way to it rather than the other way
+                            // round.
+                            Box(Modifier.weight(1f, fill = false)) { it() }
+                        }
+                    }
+                    Box(Modifier.heightIn(min = SUBTITLE_HEIGHT)) { supporting?.invoke() }
+                }
+            }
+            if (slider != null) {
+                Spacer(Modifier.height(2.dp))
+                // Stops short of the button, which the name line above it does
+                // not need to.
+                Row(
+                    modifier = Modifier.padding(end = SLIDER_END_GAP),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { slider() }
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (trailing == null) Spacer(Modifier.width(BUTTON_SIZE)) else trailing()
+        }
+    }
+}
+
+@Composable
+private fun VolumeSlider(
+    level: Int,
+    description: String,
+    onChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    // False for a speaker that is not connected, where the level is a request
+    // rather than a reading.
+    active: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Slider(
+        value = level.toFloat(),
+        onValueChange = { onChange(it.roundToInt()) },
+        valueRange = 0f..100f,
+        colors = if (active) {
+            SliderDefaults.colors()
+        } else {
+            SliderDefaults.colors(
+                thumbColor = scheme.outline,
+                activeTrackColor = scheme.outline,
+            )
+        },
+        modifier = modifier.semantics { contentDescription = description },
+    )
+}
+
+/** Compiles away in the Play build, taking the bottom bar with it. */
+@Composable
+private fun VolumeKeyTip(visible: Boolean) {
+    if (!VolumeKeyInterception.isSupported || !visible) return
+
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(VolumeKeyInterception.isEnabled(context)) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                enabled = VolumeKeyInterception.isEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    if (enabled) return
+
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+                .testTag("volume_key_tip"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Let the volume keys work from any app",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = { VolumeKeyInterception.settingsIntent()?.let(context::startActivity) },
+            ) {
+                Text("Set up")
             }
         }
     }
 }
 
-/**
- * What sits under the speaker's name.
- *
- * Nothing at all in the ordinary case: the codec and sample rate were on every
- * card and told a normal user nothing they could act on. Only states that
- * matter — playing here, or unusable — earn a line of their own.
- */
 private fun subtitleFor(
     receiver: Receiver,
     status: ReceiverStatus?,
-    sessionLive: Boolean,
+    intent: RowIntent,
     compatible: Boolean,
     showTechnicalDetails: Boolean,
 ): String? {
     val caps = receiver.capabilities
-    if (showTechnicalDetails) {
-        return buildString {
-            append(caps.preferredCodec?.displayName ?: "No lossless format")
-            append(" · ")
-            append("${caps.sampleRate / 1000f} kHz")
-            append(" · ")
-            append(if (caps.channels == 2) "Stereo" else "${caps.channels} ch")
-        }
-    }
-    return when {
+    val state = when {
+        !caps.isSupported -> caps.unsupportedReason
         status != null -> memberWord(status)
-        // Only ever said while a session is live, because it is only true of
-        // this session: on its own the speaker is perfectly playable.
-        sessionLive && !compatible -> "Cannot play at the same time as the others"
-        !caps.isSupported -> null // The reason is shown in full below.
+        intent == RowIntent.PASSWORD -> "Needs a password"
+        intent == RowIntent.RETRY -> "Did not answer. Tap to try again."
+        !compatible -> "Cannot play at the same time as the others"
         caps.requiresPassword -> "Needs a password"
         else -> null
     }
+    if (!showTechnicalDetails) return state
+
+    val format = buildString {
+        append(caps.preferredCodec?.displayName ?: "No lossless format")
+        append(" · ")
+        append("${caps.sampleRate / 1000f} kHz")
+        append(" · ")
+        append(if (caps.channels == 2) "Stereo" else "${caps.channels} ch")
+    }
+    return if (state == null) format else "$state · $format"
 }
 
-/**
- * What a receiver already in the session says here.
- *
- * The same words the banner uses, minus its attempt count: this is a list of
- * speakers rather than a report on one, and the banner is the place that
- * carries how many times a receiver has tried.
- */
-private fun memberWord(status: ReceiverStatus): String = when (val stage = status.stage) {
-    is ReceiverStatus.Stage.Streaming -> "Playing"
+private fun memberWord(status: ReceiverStatus): String? = when (val stage = status.stage) {
+    is ReceiverStatus.Stage.Streaming -> null
     is ReceiverStatus.Stage.Connecting -> "Connecting…"
     is ReceiverStatus.Stage.Reconnecting -> "Reconnecting…"
     is ReceiverStatus.Stage.Failed -> stage.message
 }
 
-/**
- * Nothing found yet.
- *
- * Spins for [SEARCH_PATIENCE_SECONDS] and then stops, because an indicator
- * that never stops is the same lie as the progress bar that used to sit across
- * the top of this list: it says "wait" long after waiting has stopped being
- * the answer. Discovery genuinely keeps running — a speaker appearing later
- * still shows up — so the message switches from "looking" to what to check.
- */
 @Composable
 private fun EmptyState() {
     var patient by remember { mutableStateOf(true) }
@@ -403,9 +742,6 @@ private fun EmptyState() {
     }
 }
 
-/** Long enough for mDNS on a slow network, short enough not to feel stuck. */
-private const val SEARCH_PATIENCE_SECONDS = 20
-
 @Composable
 private fun CenteredMessage(message: String, busy: Boolean) {
     Column(
@@ -422,9 +758,21 @@ private fun CenteredMessage(message: String, busy: Boolean) {
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            // Covers looking, found nothing, and discovery failed: whichever
-            // of those the list is in, this is where it says so.
             modifier = Modifier.testTag("discovery_message"),
         )
     }
 }
+
+private const val SEARCH_PATIENCE_SECONDS = 20
+
+/** RAOP cannot report a level without a session, so an unconnected speaker has none to show. */
+private const val UNKNOWN_LEVEL = 50
+
+private val ROW_HEIGHT = 96.dp
+private val SUBTITLE_HEIGHT = 18.dp
+private val SLIDER_END_GAP = 12.dp
+private val BUTTON_SIZE = 56.dp
+private val BUTTON_GLYPH = 28.dp
+private val ROW_START = 12.dp
+private val SURFACE_CORNER = 20.dp
+private val GLYPH_WIDTH = 40.dp

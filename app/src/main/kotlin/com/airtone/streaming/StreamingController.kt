@@ -9,6 +9,7 @@ import com.airtone.model.SessionHealth
 import com.airtone.model.SessionState
 import com.airtone.model.SessionStats
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,14 +29,34 @@ class StreamingController(private val context: Context) {
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
     /**
-     * Receiver volume as a 0-100 level, keyed by [Receiver.id], holding an
-     * entry for every receiver that has not failed.
+     * Receiver volume as a 0-100 level, keyed by [Receiver.id].
      *
      * Held here rather than in [SessionState] so a slider drag does not churn
      * the whole session state and everything observing it.
+     *
+     * It outlives the session on purpose: the list shows a slider for every
+     * speaker, including ones nothing is playing to, and a level that vanished
+     * when a speaker left the session would take the last thing anyone knew
+     * about it with it.
      */
     private val _volumeLevels = MutableStateFlow<Map<String, Int>>(emptyMap())
     val volumeLevels: StateFlow<Map<String, Int>> = _volumeLevels.asStateFlow()
+
+    /**
+     * Levels a user set on a speaker that was not connected at the time, which
+     * the service applies once it is.
+     *
+     * Kept apart from [_volumeLevels] because the two mean different things and
+     * only one of them may override a speaker. A level in there might be
+     * nothing more than the last thing that speaker reported, and starting a
+     * session by writing that number back would move the volume of a speaker
+     * somebody had since turned down at the speaker itself. An entry here was
+     * asked for, in the app, by a person who could see the slider.
+     *
+     * Cleared once applied, so it never becomes a stale preference that quietly
+     * overrides the speaker forever.
+     */
+    private val requestedVolumes = ConcurrentHashMap<String, Int>()
 
     /**
      * Receivers picked by the UI, waiting for the service to collect them.
@@ -47,17 +68,67 @@ class StreamingController(private val context: Context) {
      */
     private val handoff = ConcurrentHashMap<String, Receiver>()
 
-    /** Requests a receiver volume change, from the in-app slider. */
+    /**
+     * Requests a receiver volume change, from the in-app slider.
+     *
+     * A speaker that is not in the session has no RTSP connection to write to,
+     * and there is no way to ask RAOP for one either — so the level is held
+     * until the speaker joins, and the service applies it as part of joining.
+     * That is the whole of what "set the volume before you start" can mean.
+     */
     fun setVolume(receiverId: String, level: Int) {
         val clamped = level.coerceIn(0, 100)
         _volumeLevels.value = _volumeLevels.value + (receiverId to clamped)
-        context.startService(
-            serviceIntent(StreamingService.ACTION_SET_VOLUME).apply {
-                putExtra(StreamingService.EXTRA_RECEIVER_ID, receiverId)
-                putExtra(StreamingService.EXTRA_VOLUME_LEVEL, clamped)
-            },
-        )
+
+        if (_state.value.statusFor(receiverId)?.isLive == true) {
+            context.startService(
+                serviceIntent(StreamingService.ACTION_SET_VOLUME).apply {
+                    putExtra(StreamingService.EXTRA_RECEIVER_ID, receiverId)
+                    putExtra(StreamingService.EXTRA_VOLUME_LEVEL, clamped)
+                },
+            )
+        } else {
+            requestedVolumes[receiverId] = clamped
+        }
     }
+
+    /**
+     * Sets every live receiver from the group slider.
+     *
+     * [scale] moves them all by the delta from their current mean, so a kitchen
+     * deliberately set quieter than the living room stays quieter — the same
+     * arithmetic the volume keys do. Without it every speaker is written the
+     * same [level], which is the only way to flatten a spread once it exists.
+     * Scaling cannot do that, and clamping at 0 and 100 means it slowly loses
+     * the spread anyway, so both are offered rather than one being guessed at.
+     */
+    fun setGroupVolume(level: Int, scale: Boolean) {
+        val target = level.coerceIn(0, 100)
+        val live = _state.value.activeReceivers.map { it.receiver.id }
+        if (live.isEmpty()) return
+
+        if (!scale) {
+            live.forEach { id -> setVolume(id, target) }
+            return
+        }
+
+        val levels = _volumeLevels.value
+        val current = live.mapNotNull { levels[it] }
+        if (current.isEmpty()) return
+        val delta = target - current.average().roundToInt()
+        if (delta == 0) return
+        live.forEach { id -> levels[id]?.let { setVolume(id, it + delta) } }
+    }
+
+    /**
+     * The level a user asked for while this receiver was not connected, taken
+     * exactly once.
+     *
+     * Read by the service at the moment a link finishes its handshake, where
+     * the alternative is adopting whatever the speaker itself reports.
+     */
+    internal fun claimRequestedVolume(receiverId: String): Int? =
+        requestedVolumes.remove(receiverId)
 
     /**
      * Installed by [StreamingService] for as long as a remote volume session
@@ -105,9 +176,14 @@ class StreamingController(private val context: Context) {
 
     fun health(): SessionHealth? = healthSource?.invoke()
 
-    /** Reports the levels the service has actually applied. */
+    /**
+     * Reports the levels the service has actually applied.
+     *
+     * Merged rather than assigned: this map covers the live links, and the flow
+     * covers every speaker the list can draw a slider for.
+     */
     internal fun reportVolumes(levels: Map<String, Int>) {
-        _volumeLevels.value = levels
+        _volumeLevels.value = _volumeLevels.value + levels
     }
 
     /** Collected by the service once, when it acts on the intent for [id]. */
@@ -198,14 +274,11 @@ class StreamingController(private val context: Context) {
 
     internal fun update(state: SessionState) {
         _state.value = state
-        // Pruned to the *live* receivers, not the streaming ones: reconnecting
-        // counts as live, so a volume row does not vanish and reappear because
-        // one link blipped. A failed receiver has no volume to set.
-        val live = state.activeReceivers.mapTo(HashSet()) { it.receiver.id }
-        val levels = _volumeLevels.value
-        if (levels.keys.any { it !in live }) {
-            _volumeLevels.value = levels.filterKeys { it in live }
-        }
+        // Levels are deliberately not pruned to the session any more. Every row
+        // in the list carries a slider now, including the speakers nothing is
+        // playing to, so the last level a speaker reported stays worth keeping
+        // after it leaves — and it is the only honest thing to show when it is
+        // asked to come back.
     }
 
     private fun serviceIntent(action: String): Intent =

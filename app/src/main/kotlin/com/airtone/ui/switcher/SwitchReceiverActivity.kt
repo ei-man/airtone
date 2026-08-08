@@ -49,10 +49,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
 import com.airtone.MainActivity
-import com.airtone.R
 import com.airtone.model.Receiver
-import com.airtone.model.ReceiverKind
 import com.airtone.model.SessionState
+import com.airtone.ui.iconRes
 import com.airtone.ui.permission.LocalNetworkPermission
 import com.airtone.ui.session.StreamingLaunchHost
 import com.airtone.ui.theme.AirToneTheme
@@ -408,11 +407,3 @@ private fun ReceiverRow(
         }
     }
 }
-
-private val ReceiverKind.iconRes: Int
-    get() = when (this) {
-        ReceiverKind.SPEAKER -> R.drawable.ic_receiver_speaker
-        ReceiverKind.TELEVISION -> R.drawable.ic_receiver_tv
-        ReceiverKind.COMPUTER -> R.drawable.ic_receiver_laptop
-        ReceiverKind.AV_RECEIVER -> R.drawable.ic_receiver_amplifier
-    }

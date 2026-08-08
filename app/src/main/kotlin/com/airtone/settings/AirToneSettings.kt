@@ -87,6 +87,16 @@ class AirToneSettings(context: Context) {
     }
 
     /**
+     * Whether the group volume slider moves the speakers by a delta from their
+     * mean, keeping the balance between them, or writes one level to all.
+     */
+    val scaleGroupVolume: Flow<Boolean> = store.data.map { it[SCALE_GROUP_VOLUME] ?: true }
+
+    suspend fun setScaleGroupVolume(scale: Boolean) {
+        store.edit { it[SCALE_GROUP_VOLUME] = scale }
+    }
+
+    /**
      * Forces a codec instead of following what the receiver advertises. Null —
      * the default — means automatic.
      *
@@ -147,5 +157,6 @@ class AirToneSettings(context: Context) {
         val THEME_COLOR = stringPreferencesKey("theme_color")
         val BUFFER_DEPTH = stringPreferencesKey("buffer_depth")
         val ADAPTIVE_WIFI = booleanPreferencesKey("adaptive_wifi_lock")
+        val SCALE_GROUP_VOLUME = booleanPreferencesKey("scale_group_volume")
     }
 }

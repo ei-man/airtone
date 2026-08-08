@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -23,6 +24,7 @@ import com.airtone.ui.settings.SettingsScreen
 import com.airtone.ui.stats.StatsScreen
 import com.airtone.ui.theme.AirToneTheme
 import com.airtone.ui.theme.ThemeColor
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,6 +53,8 @@ private fun AirToneApp(
     val settings = container.settings
     val showTechnicalDetails by settings.showTechnicalDetails
         .collectAsStateWithLifecycle(initialValue = false)
+    val scaleGroupVolume by settings.scaleGroupVolume.collectAsStateWithLifecycle(initialValue = true)
+    val scope = rememberCoroutineScope()
 
     val discoveryState by viewModel.state.collectAsStateWithLifecycle()
     val sessionState by controller.state.collectAsStateWithLifecycle()
@@ -92,12 +96,14 @@ private fun AirToneApp(
                 volumeLevels = volumeLevels,
                 showTechnicalDetails = showTechnicalDetails,
                 onVolumeChange = controller::setVolume,
+                onGroupVolumeChange = controller::setGroupVolume,
+                scaleVolume = scaleGroupVolume,
+                onScaleVolumeChange = { scope.launch { settings.setScaleGroupVolume(it) } },
                 onReceiverClick = { selectedId = it.id },
                 onPlay = launch::play,
                 onAdd = launch::add,
                 onRemove = controller::remove,
                 onStop = controller::stop,
-                onDismissError = controller::dismissError,
                 // A password asked for while something is playing belongs to a
                 // receiver joining that session; one asked for from a
                 // whole-session failure has no session left to join.
