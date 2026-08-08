@@ -36,6 +36,44 @@ package com.airtone.model
  * the setpoint, since occupancy is the receiver's advertised depth plus this
  * error.
  *
+ * ### `AudioRecord.getTimestamp()` was measured, and does not help. Do not retry it.
+ *
+ * The standing objection to the error signal above is that the frame count is
+ * exact but *when it gets read* is not: descheduling moves the clock and not
+ * the count, so the reading dips and springs back with nothing physical having
+ * moved. `getTimestamp()` answers a different question — a coherent pair of
+ * frame position and the instant it was captured, reported from below the app —
+ * and the hope was that it would give a clean rate to feed forward and a lag
+ * term to subtract.
+ *
+ * Measured on a Pixel 8 Pro streaming ALAC, off charger, screen off, 99 samples
+ * at 1 Hz. It is available on a `MediaProjection` submix — every call returned
+ * `SUCCESS` — so the answer is not "it does not work". It is that neither
+ * benefit survives contact:
+ *
+ * - **There is no rate to feed forward.** The derived capture rate was
+ *   48000.007 Hz, +0.1 ppm from nominal. The hypothesis assumed something like
+ *   48002.3 Hz worth discovering; on this hardware the capture clock simply is
+ *   the nominal rate, and a feedforward term would carry no information.
+ * - **The lag is chunk-granular, not sample-granular.** `framePosition` minus
+ *   frames consumed took exactly two values, 3072 and 4096 frames — 21.3 ms
+ *   steps, one chunk apart. It is closer to a one-bit flag for "did an extra
+ *   chunk land this cycle" than to a measurement of scheduling lag.
+ * - **Subtracting it makes things worse.** It correlates with this controller's
+ *   error at r = −0.751 — *negative*, the opposite sign to the proposal — so
+ *   the plain subtraction the idea calls for takes the error's standard
+ *   deviation from 6.50 ms to 13.96 ms.
+ *
+ * A variance-minimising fit does reduce the spread, 6.50 ms to 4.30 ms, but the
+ * coefficient it wants is −0.581: not a physical constant, just the best scaling
+ * of a two-valued flag that happens to share a cause with the error. That is
+ * curve-fitting against one run on one device, and it would buy about 2 ms of
+ * jitter on a 2000 ms setpoint.
+ *
+ * So the design above is correct by default and this should not be revisited.
+ * If it ever is, the number to beat is an error standard deviation of 6.5 ms
+ * with the screen off.
+ *
  * ### Why a PI controller and not a step
  *
  * Proportional alone leaves a standing offset: a constant clock difference is a
