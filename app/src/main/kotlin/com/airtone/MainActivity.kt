@@ -98,7 +98,10 @@ private fun AirToneApp(
                 onVolumeChange = controller::setVolume,
                 onGroupVolumeChange = controller::setGroupVolume,
                 scaleVolume = scaleGroupVolume,
-                onScaleVolumeChange = { scope.launch { settings.setScaleGroupVolume(it) } },
+                onScaleVolumeChange = {
+                    controller.setGroupVolumeSpread(it)
+                    scope.launch { settings.setScaleGroupVolume(it) }
+                },
                 onReceiverClick = { selectedId = it.id },
                 onPlay = launch::play,
                 onAdd = launch::add,

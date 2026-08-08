@@ -121,6 +121,40 @@ class StreamingController(private val context: Context) {
     }
 
     /**
+     * How far each receiver sat from the mean when the levels were last
+     * flattened, which is what putting the spread back needs. Null whenever
+     * there is no flattening to undo.
+     */
+    private var flattenedSpread: Map<String, Int>? = null
+
+    /**
+     * Applies a change of group volume mode to the speakers themselves.
+     *
+     * A mode that only took effect on the next slider move would leave the
+     * spread it was chosen to remove standing, so switching to one level
+     * flattens them there and then. Offsets are kept rather than levels: an
+     * immediate switch back restores exactly what was there, and one made
+     * after the group slider has moved puts the same spread around the new
+     * level instead of dragging every speaker back to the old one.
+     */
+    fun setGroupVolumeSpread(scale: Boolean) {
+        val live = _state.value.activeReceivers.map { it.receiver.id }
+        val levels = _volumeLevels.value
+        val current = live.mapNotNull { levels[it] }
+        if (current.isEmpty()) return
+        val mean = current.average().roundToInt()
+
+        if (!scale) {
+            flattenedSpread = live.mapNotNull { id -> levels[id]?.let { id to it - mean } }.toMap()
+            live.forEach { id -> setVolume(id, mean) }
+        } else {
+            val offsets = flattenedSpread ?: return
+            live.forEach { id -> offsets[id]?.let { setVolume(id, mean + it) } }
+            flattenedSpread = null
+        }
+    }
+
+    /**
      * The level a user asked for while this receiver was not connected, taken
      * exactly once.
      *

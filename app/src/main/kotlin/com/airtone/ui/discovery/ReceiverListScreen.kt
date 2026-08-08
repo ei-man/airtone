@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,6 +60,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -350,13 +352,18 @@ private fun PlayingPanel(
     row: @Composable (Receiver) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    var explainVolumeModes by remember { mutableStateOf(false) }
+    if (explainVolumeModes) {
+        VolumeModeDialog(onDismiss = { explainVolumeModes = false })
+    }
+
     SpeakerCard(
         border = BorderStroke(1.dp, scheme.primary),
         modifier = Modifier.testTag("speaker_group"),
     ) {
         if (groupLevel != null) {
             SpeakerListItem(
-                name = "Active",
+                name = "Active speakers",
                 nameColor = scheme.primary,
                 leading = {
                     Icon(
@@ -366,34 +373,64 @@ private fun PlayingPanel(
                         modifier = Modifier.size(GLYPH_WIDTH),
                     )
                 },
+                // Beside the title rather than beside the chip it explains: on
+                // the slider row it cost the group slider a third of its length.
                 nameBadge = {
-                    // selected is fixed: the label says which mode it is in,
-                    // so the chip must not also change colour under it.
-                    FilterChip(
-                        selected = true,
-                        onClick = { onScaleVolumeChange(!scaleVolume) },
-                        label = {
-                            Text(
-                                text = if (scaleVolume) {
-                                    "Scaling volume control"
-                                } else {
-                                    "Absolute volume control"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        modifier = Modifier.testTag("scale_volume"),
-                    )
+                    IconButton(
+                        onClick = { explainVolumeModes = true },
+                        modifier = Modifier.testTag("explain_volume_modes"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "What Same and Different mean",
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
                 },
                 slider = {
-                    VolumeSlider(
-                        level = groupLevel,
-                        description = "Volume for all speakers",
-                        onChange = { onGroupVolumeChange(it, scaleVolume) },
-                        modifier = Modifier.fillMaxWidth().testTag("group_volume"),
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        VolumeSlider(
+                            level = groupLevel,
+                            description = "Volume for all speakers",
+                            onChange = { onGroupVolumeChange(it, scaleVolume) },
+                            modifier = Modifier.weight(1f).testTag("group_volume"),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        // selected is fixed: the label says which mode it is in,
+                        // so the chip must not also change colour under it.
+                        FilterChip(
+                            selected = true,
+                            onClick = { onScaleVolumeChange(!scaleVolume) },
+                            label = {
+                                // The wider label is laid out under both, so the
+                                // chip keeps one width and the slider beside it
+                                // does not resize when the mode is toggled.
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "Different",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        color = Color.Transparent,
+                                        modifier = Modifier.clearAndSetSemantics {},
+                                    )
+                                    Text(
+                                        text = if (scaleVolume) "Different" else "Same",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .testTag("scale_volume")
+                                .semantics {
+                                    contentDescription = if (scaleVolume) {
+                                        "Speakers keep different volumes. Tap to set them all the same."
+                                    } else {
+                                        "Speakers share one volume. Tap to give them different volumes."
+                                    }
+                                },
+                        )
+                    }
                 },
                 trailing = {
                     // On whenever the panel is on screen, since the panel only
@@ -417,6 +454,31 @@ private fun PlayingPanel(
             row(receiver)
         }
     }
+}
+
+/** Matched by its button label: a `testTag` does not reach into a Dialog's own window. */
+@Composable
+private fun VolumeModeDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
+        title = { Text("Volume for several speakers") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Same — every speaker plays at one level. Moving the " +
+                        "“Active speakers” slider writes that level to all " +
+                        "active speakers.",
+                )
+                Text(
+                    "Different — speakers keep the gaps between them, so a " +
+                        "kitchen set quieter than the living room stays " +
+                        "quieter. Moving the “Active speakers” slider shifts " +
+                        "all active speaker volumes by the same amount.",
+                )
+            }
+        },
+    )
 }
 
 @Composable
