@@ -21,6 +21,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -35,8 +36,11 @@ import com.airtone.model.Receiver
 @Composable
 fun ReceiverDetailsScreen(
     receiver: Receiver,
+    /** True while a session is running that this receiver is not already part of. */
+    canAdd: Boolean,
     onBack: () -> Unit,
     onStream: () -> Unit,
+    onAdd: () -> Unit,
 ) {
     val caps = receiver.capabilities
 
@@ -61,6 +65,16 @@ fun ReceiverDetailsScreen(
                 item {
                     Button(onClick = onStream, modifier = Modifier.fillMaxWidth()) {
                         Text("Stream system audio here")
+                    }
+                }
+                // Only while there is a session to join. The filled button above
+                // moves the audio here; this one leaves the others playing, so
+                // the weaker emphasis matches the smaller commitment.
+                if (canAdd) {
+                    item {
+                        OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth()) {
+                            Text("Also play here")
+                        }
                     }
                 }
             }

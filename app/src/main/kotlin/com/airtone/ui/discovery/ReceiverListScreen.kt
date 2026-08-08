@@ -15,10 +15,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.airtone.model.Receiver
+import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
 import kotlinx.coroutines.delay
 
@@ -51,15 +53,17 @@ import kotlinx.coroutines.delay
 fun ReceiverListScreen(
     state: DiscoveryUiState,
     sessionState: SessionState,
-    volumeLevel: Int?,
+    volumeLevels: Map<String, Int>,
     /** Shows the protocol detail and the capability inspector. See settings. */
     showTechnicalDetails: Boolean,
-    onVolumeChange: (Int) -> Unit,
+    onVolumeChange: (String, Int) -> Unit,
     onReceiverClick: (Receiver) -> Unit,
-    onStream: (Receiver) -> Unit,
+    onPlay: (Receiver) -> Unit,
+    onAdd: (Receiver) -> Unit,
+    onRemove: (String) -> Unit,
     onStop: () -> Unit,
     onDismissError: () -> Unit,
-    onEnterPassword: () -> Unit,
+    onEnterPassword: (Receiver) -> Unit,
     onSettings: () -> Unit,
     onShowStats: () -> Unit,
 ) {
@@ -78,9 +82,13 @@ fun ReceiverListScreen(
         Column(Modifier.fillMaxSize().padding(insets)) {
             SessionBanner(
                 state = sessionState,
-                volumeLevel = volumeLevel,
+                volumeLevels = volumeLevels,
                 showTechnicalDetails = showTechnicalDetails,
                 onVolumeChange = onVolumeChange,
+                onRemove = onRemove,
+                // "Try again" on a failed row is an add: the service replaces
+                // a failed link with a fresh one for the same receiver.
+                onRetry = onAdd,
                 onStop = onStop,
                 onDismissError = onDismissError,
                 onEnterPassword = onEnterPassword,
@@ -99,10 +107,12 @@ fun ReceiverListScreen(
                     } else {
                         ReceiverList(
                             receivers = state.receivers,
-                            activeReceiverId = sessionState.activeReceiver?.id,
+                            session = sessionState,
                             showTechnicalDetails = showTechnicalDetails,
                             onReceiverClick = onReceiverClick,
-                            onStream = onStream,
+                            onPlay = onPlay,
+                            onAdd = onAdd,
+                            onRemove = onRemove,
                         )
                     }
                 }
@@ -114,10 +124,12 @@ fun ReceiverListScreen(
 @Composable
 private fun ReceiverList(
     receivers: List<Receiver>,
-    activeReceiverId: String?,
+    session: SessionState,
     showTechnicalDetails: Boolean,
     onReceiverClick: (Receiver) -> Unit,
-    onStream: (Receiver) -> Unit,
+    onPlay: (Receiver) -> Unit,
+    onAdd: (Receiver) -> Unit,
+    onRemove: (String) -> Unit,
 ) {
     // No progress bar across the top. Discovery genuinely never stops, but a
     // permanently animating indicator reads as "something is stuck", and it was
@@ -130,9 +142,15 @@ private fun ReceiverList(
         items(receivers, key = { it.id }) { receiver ->
             ReceiverCard(
                 receiver = receiver,
-                isActive = receiver.id == activeReceiverId,
+                status = session.statusFor(receiver.id),
+                sessionLive = session.isActive,
+                // Null with nothing playing, which is what makes every card
+                // compatible when there is no group to be compatible with.
+                groupSampleRate = (session as? SessionState.Active)?.sampleRate,
                 showTechnicalDetails = showTechnicalDetails,
-                onClick = { onStream(receiver) },
+                onClick = { onPlay(receiver) },
+                onAdd = { onAdd(receiver) },
+                onRemove = { onRemove(receiver.id) },
                 onInspect = { onReceiverClick(receiver) },
             )
         }
@@ -147,17 +165,34 @@ private fun ReceiverList(
  * most people ever want here, so it gets the largest possible target. The
  * capability inspector moves to an explicit icon that only appears when
  * technical details are switched on.
+ *
+ * Tapping the card plays here, and that is one sentence whether or not
+ * something is already playing: with a session live it moves the audio, which
+ * costs no capture consent. The only additions while a session is live are the
+ * trailing `+` — play here *as well* — and the `×` that takes a speaker back
+ * out. With nothing playing neither exists and this is the card it has always
+ * been, which is the whole of what a first-time user meets.
  */
 @Composable
 private fun ReceiverCard(
     receiver: Receiver,
-    isActive: Boolean,
+    /** This receiver's place in the live session, or null if it is not in it. */
+    status: ReceiverStatus?,
+    sessionLive: Boolean,
+    groupSampleRate: Int?,
     showTechnicalDetails: Boolean,
     onClick: () -> Unit,
+    onAdd: () -> Unit,
+    onRemove: () -> Unit,
     onInspect: () -> Unit,
 ) {
     val caps = receiver.capabilities
-    val playable = caps.isSupported && !isActive
+    // One rate for the whole group: there is one resampler and one packet, so
+    // a receiver at another rate cannot join this session. It is still
+    // perfectly playable on its own once this session has stopped, which is
+    // why it is disabled with a reason rather than hidden.
+    val compatible = groupSampleRate == null || caps.sampleRate == groupSampleRate
+    val playable = caps.isSupported && status == null && compatible
 
     Card(
         onClick = onClick,
@@ -170,7 +205,11 @@ private fun ReceiverCard(
             .semantics {
                 if (playable) onClick(label = "Play to ${receiver.displayName}", action = null)
             },
-        colors = if (isActive) {
+        // Tinted for a receiver that is in the session and has not failed. A
+        // failed one keeps the ordinary surface and says why in its subtitle;
+        // tinting it as though it were playing would be a lie, and tinting it
+        // red would make one refusal look like a broken session.
+        colors = if (status?.isLive == true) {
             CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -185,15 +224,23 @@ private fun ReceiverCard(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(receiver.displayName, style = MaterialTheme.typography.titleMedium)
-                subtitleFor(receiver, isActive, showTechnicalDetails)?.let { subtitle ->
+                subtitleFor(
+                    receiver = receiver,
+                    status = status,
+                    sessionLive = sessionLive,
+                    compatible = compatible,
+                    showTechnicalDetails = showTechnicalDetails,
+                )?.let { subtitle ->
                     Spacer(Modifier.size(2.dp))
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (isActive) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                        color = when {
+                            status?.isLive == true -> MaterialTheme.colorScheme.onPrimaryContainer
+                            // A failure reads the same way here as the
+                            // unsupported reason does below.
+                            status != null -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
                 }
@@ -232,14 +279,32 @@ private fun ReceiverCard(
                     modifier = Modifier.padding(end = 8.dp),
                 )
 
-                // A tick, not a speaker glyph: the volume icons live only in
-                // material-icons-extended, and the switch dialog already marks
-                // the active receiver this way.
-                isActive -> Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = "Playing here",
-                    modifier = Modifier.padding(end = 8.dp),
-                )
+                // A button, not the tick this used to be: the tick said what
+                // the card's own tint and subtitle already said, and this says
+                // the one thing neither of them could.
+                status != null -> IconButton(onClick = onRemove) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = if (status.isLive) {
+                            "Stop playing to ${receiver.displayName}"
+                        } else {
+                            "Remove ${receiver.displayName}"
+                        },
+                    )
+                }
+
+                sessionLive && compatible -> IconButton(onClick = onAdd) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Also play on ${receiver.displayName}",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+
+                // A receiver that cannot join the live group gets no control
+                // at all. The subtitle says why; a button whose only possible
+                // outcome is a refusal is worse than no button.
+                sessionLive -> Unit
 
                 else -> Icon(
                     imageVector = Icons.Default.PlayArrow,
@@ -261,7 +326,9 @@ private fun ReceiverCard(
  */
 private fun subtitleFor(
     receiver: Receiver,
-    isActive: Boolean,
+    status: ReceiverStatus?,
+    sessionLive: Boolean,
+    compatible: Boolean,
     showTechnicalDetails: Boolean,
 ): String? {
     val caps = receiver.capabilities
@@ -275,11 +342,28 @@ private fun subtitleFor(
         }
     }
     return when {
-        isActive -> "Playing"
+        status != null -> memberWord(status)
+        // Only ever said while a session is live, because it is only true of
+        // this session: on its own the speaker is perfectly playable.
+        sessionLive && !compatible -> "Cannot play at the same time as the others"
         !caps.isSupported -> null // The reason is shown in full below.
         caps.requiresPassword -> "Needs a password"
         else -> null
     }
+}
+
+/**
+ * What a receiver already in the session says here.
+ *
+ * The same words the banner uses, minus its attempt count: this is a list of
+ * speakers rather than a report on one, and the banner is the place that
+ * carries how many times a receiver has tried.
+ */
+private fun memberWord(status: ReceiverStatus): String = when (val stage = status.stage) {
+    is ReceiverStatus.Stage.Streaming -> "Playing"
+    is ReceiverStatus.Stage.Connecting -> "Connecting…"
+    is ReceiverStatus.Stage.Reconnecting -> "Reconnecting…"
+    is ReceiverStatus.Stage.Failed -> stage.message
 }
 
 /**

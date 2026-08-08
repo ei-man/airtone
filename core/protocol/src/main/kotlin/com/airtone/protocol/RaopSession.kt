@@ -22,9 +22,17 @@ import kotlin.random.Random
  * `latencyFrames` behind the newest packet, so that gap is its buffer and
  * fills naturally at start-up without us having to burst.
  *
- * Threading: [sendFrames] is called only from the audio thread. RTSP calls can
- * also come from the UI (volume) and the keep-alive thread, so they are
- * serialised on [rtspLock]; the socket and its CSeq counter are not reentrant.
+ * A session does not own its RTP timeline. Every packet's timestamp is passed
+ * in by the caller, so several sessions can be driven from one counter and play
+ * the same frame at the same instant; [open] takes that counter, and
+ * [nextTimestamp] reports where this session has got to. A lone session is just
+ * the case where the group has one member.
+ *
+ * Threading: [sendFrames] is called only from the audio thread. [primeTo] is
+ * called from the thread that opened or joined the session, never the audio
+ * thread. RTSP calls can also come from the UI (volume) and the keep-alive
+ * thread, so they are serialised on [rtspLock]; the socket and its CSeq counter
+ * are not reentrant.
  */
 class RaopSession(
     private val receiver: Receiver,
@@ -61,9 +69,24 @@ class RaopSession(
 
     private val ssrc = Random.nextInt()
     private var sequence = Random.nextInt(0, 0xFFFF)
-    private var timestamp = Random.nextInt(0, Int.MAX_VALUE / 2)
     private var isFirstPacket = true
     private var isFirstSync = true
+
+    /**
+     * The RTP time of the next packet this session will send.
+     *
+     * Set by [open] — from the NTP clock for a first session, from the group's
+     * counter for a joiner — and advanced by every [sendFrames]. Read from
+     * another thread while a join catches up, hence volatile.
+     *
+     * Not seeded randomly: every path through [open] overwrites it before a
+     * packet goes out, and a random start would only mask a path that did not.
+     */
+    @Volatile var nextTimestamp: Int = 0
+        private set
+
+    /** The rate this session streams at. Everything in a group must agree on it. */
+    val sampleRate: Int get() = receiver.capabilities.sampleRate
 
     /**
      * The buffer depth the receiver reported at RECORD, or null if it reported
@@ -171,8 +194,23 @@ class RaopSession(
      * Runs the full handshake and starts the auxiliary channels. Throws
      * [ReceiverBusyException], [AuthenticationException] or
      * [RaopProtocolException] on failure.
+     *
+     * With no arguments this session anchors its own timeline: the counter
+     * starts from the NTP clock, the depth is negotiated from the buffer-depth
+     * setting, and priming lands it at `anchor + depth`.
+     *
+     * With both arguments it joins an existing one. [groupTimestamp] is the RTP
+     * time the group's next packet will carry and [groupLatencyFrames] the
+     * depth every member of the group holds; the counter starts
+     * [groupLatencyFrames] behind and primes forward, so it finishes standing
+     * exactly where the group is. Both or neither: a joiner that negotiated its
+     * own depth would be told to play the same frame at a different instant,
+     * which is an echo.
      */
-    fun open() {
+    fun open(groupTimestamp: Int? = null, groupLatencyFrames: Int? = null) {
+        require((groupTimestamp == null) == (groupLatencyFrames == null)) {
+            "a joiner needs both the group timestamp and the group's depth, or neither"
+        }
         val capabilities = receiver.capabilities
 
         // An advertised format is a candidate, not a promise: see
@@ -198,7 +236,7 @@ class RaopSession(
         var lastError: Exception? = null
         for ((index, candidate) in candidates.withIndex()) {
             try {
-                openWith(candidate)
+                openWith(candidate, groupTimestamp, groupLatencyFrames)
                 return
             } catch (e: ReceiverBusyException) {
                 throw e // Retrying with another codec cannot help.
@@ -214,7 +252,11 @@ class RaopSession(
         throw lastError ?: RaopProtocolException("Could not negotiate a format")
     }
 
-    private fun openWith(candidate: AudioCodec) {
+    private fun openWith(
+        candidate: AudioCodec,
+        groupTimestamp: Int?,
+        groupLatencyFrames: Int?,
+    ) {
         val capabilities = receiver.capabilities
         codec = candidate
 
@@ -226,11 +268,29 @@ class RaopSession(
         packetBuffer = ByteArray(RaopPackets.AUDIO_HEADER_BYTES + encoder.maxPayloadBytes)
         payloadScratch = ByteArray(encoder.maxPayloadBytes)
 
-        // Anchor the frame counter to the NTP clock rather than starting it at
-        // random, so both clocks describe the same instant. Receivers can then
-        // relate a packet's timestamp to wall time directly, without having to
-        // rely solely on the offset carried in SYNC.
-        timestamp = NtpTime.toRtpTimestamp(NtpTime.now(), capabilities.sampleRate)
+        // Two channels, not capabilities.channels: both encoders are
+        // constructed above without a channel argument, so both default to
+        // stereo (PayloadEncoder.kt) whatever the receiver advertised. Sizing
+        // this from `ch=1` would hand a mono receiver's encoder half the samples
+        // it is about to read.
+        silenceScratch = ShortArray(RaopPackets.FRAMES_PER_PACKET * 2)
+
+        if (groupLatencyFrames != null) {
+            // A joiner takes the group's depth as given, before RECORD rather
+            // than after it, because the counter it starts from is derived from
+            // the depth and RECORD has to be told where the stream starts.
+            require(groupLatencyFrames % RaopPackets.FRAMES_PER_PACKET == 0) {
+                "group depth $groupLatencyFrames is not a whole number of packets"
+            }
+            targetLatencyFrames = groupLatencyFrames
+            nextTimestamp = RtpClock.joinStart(groupTimestamp!!, targetLatencyFrames)
+        } else {
+            // Anchor the frame counter to the NTP clock rather than starting it at
+            // random, so both clocks describe the same instant. Receivers can then
+            // relate a packet's timestamp to wall time directly, without having to
+            // rely solely on the offset carried in SYNC.
+            nextTimestamp = NtpTime.toRtpTimestamp(NtpTime.now(), capabilities.sampleRate)
+        }
 
         client.connect()
         client.options()
@@ -254,8 +314,24 @@ class RaopSession(
         serverPorts = client.setup(controlSocket.localPort, timingSocket.localPort)
         log.log(LogCategory.RTSP, "server ports: audio=${serverPorts.audio} control=${serverPorts.control} timing=${serverPorts.timing}")
 
-        advertisedLatencyFrames = client.record(sequence, timestamp)
-        targetLatencyFrames = bufferDepth.framesFor(capabilities.sampleRate, advertisedLatencyFrames)
+        // For a joiner the reply is recorded and not consulted — the depth is
+        // already the group's. The field is still populated because it is what
+        // the UI shows as the receiver's own word, and "it did not say" has to
+        // stay distinguishable from "nobody asked".
+        advertisedLatencyFrames = client.record(sequence, nextTimestamp)
+        if (groupLatencyFrames == null) {
+            // Rounded down to a whole number of packets at the point of
+            // assignment, so the prime and every later join catch-up move the
+            // counter in packet-sized steps and a joiner priming from
+            // `group - depth` can land on the group's timestamp exactly. At the
+            // 2 s default this is 88000 frames, not 88200: the old code divided
+            // by 352 when counting the prime and quietly sent 200 frames less
+            // than it reported, which a real session's RECORD and metadata
+            // rtptimes were measured disagreeing by.
+            targetLatencyFrames = RtpClock.alignDown(
+                bufferDepth.framesFor(capabilities.sampleRate, advertisedLatencyFrames),
+            )
+        }
         log.log(
             LogCategory.RTSP,
             "negotiated $codec, receiver advertises " +
@@ -281,13 +357,16 @@ class RaopSession(
         // first packet is meant to play.
         sendSync()
 
-        primeBuffer()
+        // Both paths prime the same distance. For a joiner the target is the
+        // group's own counter — `joinStart` put us exactly that far behind it —
+        // so this lands the session standing where every other member already is.
+        primeTo(groupTimestamp ?: (nextTimestamp + targetLatencyFrames))
 
         // Order copied from a sender proven to work on this hardware:
         // progress first, then metadata, then volume. Receivers use progress to
         // decide there is anything to play at all, and one that never receives
         // it can accept the whole session and still stay silent.
-        client.setProgress(start = timestamp, current = timestamp, end = timestamp)
+        client.setProgress(start = nextTimestamp, current = nextTimestamp, end = nextTimestamp)
         sendMetadata(title = "AirTone", artist = "System audio", album = null)
 
         // Adopt whatever level the receiver is already at rather than forcing
@@ -305,14 +384,18 @@ class RaopSession(
     }
 
     /**
-     * Encodes and sends one packet worth of interleaved 16-bit frames.
-     * [frames] must be [RaopPackets.FRAMES_PER_PACKET].
+     * Encodes and sends one packet worth of interleaved 16-bit frames, stamped
+     * [rtpTimestamp]. [frames] must be [RaopPackets.FRAMES_PER_PACKET].
+     *
+     * The timestamp is the caller's to choose rather than this session's to
+     * count, so one counter can drive several sessions and every receiver plays
+     * the same frame at the same instant.
      */
-    fun sendFrames(pcm: ShortArray, frames: Int) {
+    fun sendFrames(pcm: ShortArray, frames: Int, rtpTimestamp: Int) {
         if (!running) return
 
         val payloadBytes = encoder.encode(pcm, frames, payloadScratch)
-        RaopPackets.writeAudioHeader(packetBuffer, sequence, timestamp, ssrc, isFirstPacket)
+        RaopPackets.writeAudioHeader(packetBuffer, sequence, rtpTimestamp, ssrc, isFirstPacket)
         System.arraycopy(payloadScratch, 0, packetBuffer, RaopPackets.AUDIO_HEADER_BYTES, payloadBytes)
 
         val total = RaopPackets.AUDIO_HEADER_BYTES + payloadBytes
@@ -320,6 +403,12 @@ class RaopSession(
         // Kept before the send rather than after, so a packet lost to a
         // transient send error is still available to retransmit.
         packetRing?.store(sequence, packetBuffer, total)
+
+        // Advanced before the send, not after it. This slot is spent either
+        // way, and a failed send that left the counter behind would anchor the
+        // next sendSync() one packet in the past -- and would stall primeTo,
+        // which advances only by watching this field.
+        nextTimestamp = rtpTimestamp + frames
 
         try {
             audioSocket.send(DatagramPacket(packetBuffer, total, address, serverPorts.audio))
@@ -334,7 +423,6 @@ class RaopSession(
 
         isFirstPacket = false
         sequence = (sequence + 1) and 0xFFFF
-        timestamp += frames
         packetsSent++
         bytesSent += total
 
@@ -393,7 +481,7 @@ class RaopSession(
                     body = body,
                     contentType = "application/x-dmap-tagged",
                     // Unsigned on the wire; a signed Int prints "rtptime=-123…".
-                    extraHeaders = mapOf("RTP-Info" to "rtptime=${timestamp.toUInt()}"),
+                    extraHeaders = mapOf("RTP-Info" to "rtptime=${nextTimestamp.toUInt()}"),
                 )
             }.onFailure { log.log(LogCategory.RTSP, "metadata rejected: ${it.message}") }
         }
@@ -426,7 +514,7 @@ class RaopSession(
     // -- internals -----------------------------------------------------------
 
     /**
-     * Fills the receiver's buffer with silence before live audio starts.
+     * Sends silence until [nextTimestamp] reaches [target].
      *
      * SYNC tells the receiver to play the frame from `latencyFrames` ago, but a
      * live capture has no audio that old: the first frame we can send is the
@@ -438,12 +526,39 @@ class RaopSession(
      * Sending exactly `latencyFrames` of silence up front puts real audio
      * `latencyFrames` ahead of the playback point, which is the buffer depth
      * the receiver asked for at RECORD.
+     *
+     * The same mechanism is what lets a receiver join a stream already running:
+     * silence is not only cheaper than real time, it is *free* of real time, so
+     * a session minutes behind the group can be walked forward to it in a
+     * burst. The gap must be a non-negative whole number of packets — which is
+     * why the depth is aligned where it is assigned.
+     *
+     * Called from the thread that opened or joined the session, never the audio
+     * thread: this blocks for as long as the burst takes.
      */
-    private fun primeBuffer() {
-        val silence = ShortArray(RaopPackets.FRAMES_PER_PACKET * receiver.capabilities.channels)
-        val packets = targetLatencyFrames / RaopPackets.FRAMES_PER_PACKET
-        repeat(packets) { sendFrames(silence, RaopPackets.FRAMES_PER_PACKET) }
-        log.log(LogCategory.RTP, "primed $packets silent packets ($targetLatencyFrames frames)")
+    fun primeTo(target: Int) {
+        val gap = RtpClock.framesBetween(nextTimestamp, target)
+        if (gap <= 0) return
+        require(gap % RaopPackets.FRAMES_PER_PACKET == 0) {
+            "priming gap of $gap frames is not a whole number of packets"
+        }
+
+        // Equality, not ordering: the counter wraps, so "have we gone past it"
+        // has no answer that survives the boundary while "are we exactly there"
+        // does. The running check is not belt-and-braces -- sendFrames is a
+        // no-op on a closed session, so without it a session closed mid-join
+        // would spin here forever.
+        var sent = 0
+        while (running && nextTimestamp != target) {
+            sendFrames(silenceScratch, RaopPackets.FRAMES_PER_PACKET, nextTimestamp)
+            sent++
+        }
+        if (sent > 0) {
+            log.log(
+                LogCategory.RTP,
+                "primed $sent silent packets (${sent * RaopPackets.FRAMES_PER_PACKET} frames)",
+            )
+        }
     }
 
     /**
@@ -462,6 +577,9 @@ class RaopSession(
 
     /** Scratch payload buffer; reused so the audio path never allocates. */
     private lateinit var payloadScratch: ByteArray
+
+    /** A packet of zeroes for [primeTo]; allocated once beside [payloadScratch]. */
+    private lateinit var silenceScratch: ShortArray
 
     private fun buildSdp(): String = buildString {
         val capabilities = receiver.capabilities
@@ -484,7 +602,7 @@ class RaopSession(
 
     private fun sendSync() {
         val packet = RaopPackets.sync(
-            timestamp = timestamp,
+            timestamp = nextTimestamp,
             latencyFrames = targetLatencyFrames,
             ntpNow = NtpTime.now(),
             isFirst = isFirstSync,
@@ -695,7 +813,11 @@ class RaopSession(
         if (linkFailureReported || !running) return
         linkFailureReported = true
         log.log(LogCategory.NET, "link to ${receiver.displayName} lost: ${cause.message}")
-        onLinkFailure(cause)
+        // Dispatched off-thread: this is reached from the audio thread on a
+        // failed send, and the handler reconnects, which must never stall
+        // capture. One receiver going away cannot be allowed to interrupt the
+        // packets still going to the others.
+        thread(name = "raop-link-failure", isDaemon = true) { onLinkFailure(cause) }
     }
 
     private companion object {

@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.airtone.model.SessionState
 import com.airtone.ui.discovery.DiscoveryUiState
 import com.airtone.ui.discovery.DiscoveryViewModel
 import com.airtone.ui.discovery.ReceiverDetailsScreen
@@ -55,7 +54,7 @@ private fun AirToneApp(
 
     val discoveryState by viewModel.state.collectAsStateWithLifecycle()
     val sessionState by controller.state.collectAsStateWithLifecycle()
-    val volumeLevel by controller.volumeLevel.collectAsStateWithLifecycle()
+    val volumeLevels by controller.volumeLevels.collectAsStateWithLifecycle()
 
     // Only the id is retained: the receiver itself is re-read from the live
     // list each recomposition, so the details view tracks capability and
@@ -80,25 +79,30 @@ private fun AirToneApp(
             BackHandler { selectedId = null }
             ReceiverDetailsScreen(
                 receiver = selected,
+                canAdd = sessionState.isActive && sessionState.statusFor(selected.id) == null,
                 onBack = { selectedId = null },
-                onStream = { launch.begin(selected) },
+                onStream = { launch.play(selected) },
+                onAdd = { launch.add(selected) },
             )
         } else {
             if (selectedId != null) selectedId = null
             ReceiverListScreen(
                 state = discoveryState,
                 sessionState = sessionState,
-                volumeLevel = volumeLevel,
+                volumeLevels = volumeLevels,
                 showTechnicalDetails = showTechnicalDetails,
                 onVolumeChange = controller::setVolume,
                 onReceiverClick = { selectedId = it.id },
-                onStream = launch::begin,
+                onPlay = launch::play,
+                onAdd = launch::add,
+                onRemove = controller::remove,
                 onStop = controller::stop,
                 onDismissError = controller::dismissError,
-                onEnterPassword = {
-                    val receiver = (sessionState as? SessionState.Failed)?.receiver
-                        ?: return@ReceiverListScreen
-                    launch.promptForPassword(receiver)
+                // A password asked for while something is playing belongs to a
+                // receiver joining that session; one asked for from a
+                // whole-session failure has no session left to join.
+                onEnterPassword = { receiver ->
+                    launch.promptForPassword(receiver, join = sessionState.isActive)
                 },
                 onSettings = { showSettings = true },
                 onShowStats = { showStats = true },

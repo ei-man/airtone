@@ -48,21 +48,24 @@ class WifiLockPolicy(
      * Reconsiders the lock from the loss seen since the last call.
      *
      * [resendsSinceLast] is resend *requests*, not packets: one request can
-     * cover a burst, and it is the number of separate times the receiver
-     * noticed a hole that says whether the link is struggling.
+     * cover a burst, and it is the number of separate times a receiver noticed
+     * a hole that says whether the link is struggling. Summed across the group,
+     * which is why [receivers] has to come with it — see [ESCALATE_PER_MINUTE].
      */
-    fun evaluate(resendsSinceLast: Long, intervalSeconds: Long) {
+    fun evaluate(resendsSinceLast: Long, intervalSeconds: Long, receivers: Int) {
         if (!adaptive || intervalSeconds <= 0) return
         val perMinute = resendsSinceLast * 60 / intervalSeconds
+        val group = receivers.coerceAtLeast(1)
+        val escalateAt = ESCALATE_PER_MINUTE * group
 
-        if (!escalated && perMinute >= ESCALATE_PER_MINUTE) {
+        if (!escalated && perMinute >= escalateAt) {
             cleanIntervals = 0
-            applyMode(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "$perMinute resend requests/min")
+            applyMode(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, describeRate(perMinute, group))
             return
         }
         if (!escalated) return
 
-        if (perMinute > DEESCALATE_PER_MINUTE) {
+        if (perMinute > DEESCALATE_PER_MINUTE * group) {
             cleanIntervals = 0
             return
         }
@@ -82,6 +85,14 @@ class WifiLockPolicy(
         lock = null
         escalated = false
     }
+
+    /** Keeps the single-receiver wording byte-identical to what it always was. */
+    private fun describeRate(perMinute: Long, group: Int): String =
+        if (group == 1) {
+            "$perMinute resend requests/min"
+        } else {
+            "$perMinute resend requests/min across $group receivers"
+        }
 
     /**
      * A lock's mode is fixed at creation, so a change means a new lock. The new
@@ -118,10 +129,22 @@ class WifiLockPolicy(
          * are already covering it and the radio change would not pay for
          * itself; above it, holes are arriving faster than one every six
          * seconds and the link is genuinely struggling.
+         *
+         * **Per receiver**, which is why [evaluate] multiplies it by their
+         * number. What was measured is a *ratio* — that share of the packets
+         * going out — and a group of N sends N × 125 packets/s. Held at the
+         * flat figure it would be a 0.3%/N threshold, escalating the radio for
+         * three healthy speakers on the loss any one of them would shrug off.
          */
         const val ESCALATE_PER_MINUTE = 20L
 
-        /** Hysteresis: relaxing at the escalation point would oscillate. */
+        /**
+         * Hysteresis: relaxing at the escalation point would oscillate. Scaled
+         * by the same factor as [ESCALATE_PER_MINUTE] and for the same reason —
+         * left flat, the dead band would widen with every speaker added and the
+         * radio would stay pinned long after the link recovered, which is the
+         * battery cost this whole class exists to avoid.
+         */
         const val DEESCALATE_PER_MINUTE = 4L
 
         /** At the 30 s health interval, four clean intervals is two minutes. */

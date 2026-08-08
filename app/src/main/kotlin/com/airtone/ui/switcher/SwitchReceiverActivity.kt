@@ -20,8 +20,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -48,6 +52,7 @@ import com.airtone.MainActivity
 import com.airtone.R
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverKind
+import com.airtone.model.SessionState
 import com.airtone.ui.permission.LocalNetworkPermission
 import com.airtone.ui.session.StreamingLaunchHost
 import com.airtone.ui.theme.AirToneTheme
@@ -73,6 +78,11 @@ import com.airtone.ui.theme.ThemeColor
  * grant. With nothing streaming there is no grant to reuse, so the pick runs
  * the full start flow instead — consent and all — and this is then the only
  * screen the user ever sees.
+ *
+ * The `+` beside a speaker adds it to what is already playing instead of
+ * moving the audio to it. It deliberately does not close the panel: adding is
+ * the one thing here that is plausibly done twice in a visit, which is what
+ * gives the Done button its job.
  */
 class SwitchReceiverActivity : ComponentActivity() {
 
@@ -104,7 +114,8 @@ class SwitchReceiverActivity : ComponentActivity() {
                     val receivers by container.discovery.receivers
                         .collectAsStateWithLifecycle(initialValue = emptyList())
                     val session by container.streaming.state.collectAsStateWithLifecycle()
-                    val active = session.activeReceiver
+                    val members = session.activeReceivers.mapTo(HashSet()) { it.receiver.id }
+                    val groupRate = (session as? SessionState.Active)?.sampleRate
 
                     // Hidden rather than finished once a cold start begins: the
                     // consent flow needs this activity alive to host it, but the
@@ -113,28 +124,34 @@ class SwitchReceiverActivity : ComponentActivity() {
                     if (!picking) return@StreamingLaunchHost
 
                     SwitchPanel(
-                        instruction = if (active == null) {
+                        instruction = if (members.isEmpty()) {
                             "Tap a speaker to stream to it"
                         } else {
                             "Tap a speaker to move the audio there"
                         },
-                        receivers = receivers.filter { it.capabilities.isSupported },
-                        activeReceiverId = active?.id,
+                        // A speaker at another rate cannot join this group, and
+                        // over the shade there is no room to say so — a row
+                        // with a subtitle explaining itself is a row that
+                        // belongs in the app. Dropped entirely instead.
+                        receivers = receivers.filter {
+                            it.capabilities.isSupported &&
+                                (groupRate == null || it.capabilities.sampleRate == groupRate)
+                        },
+                        memberIds = members,
                         // Null with nothing playing, which is what keeps Stop
                         // off the panel on a cold press.
                         onStop = if (session.isActive) ::stopAndFinish else null,
                         onDismiss = ::finish,
                         onPick = { receiver ->
-                            // Retargeting reuses the capture grant, so no
-                            // consent prompt and no interruption. It fails only
-                            // when there is no session to retarget.
-                            if (container.streaming.switchTo(receiver)) {
-                                finish()
-                            } else {
-                                picking = false
-                                launch.begin(receiver)
-                            }
+                            // Moving reuses the capture grant, so no consent
+                            // prompt and no interruption; the host closes this
+                            // panel for us once it has. Only a cold start needs
+                            // the activity to stay alive to host its dialogs.
+                            picking = false
+                            launch.play(receiver)
                         },
+                        onAdd = launch::add,
+                        onRemove = container.streaming::remove,
                     )
                 }
             }
@@ -175,11 +192,14 @@ class SwitchReceiverActivity : ComponentActivity() {
 private fun SwitchPanel(
     instruction: String,
     receivers: List<Receiver>,
-    activeReceiverId: String?,
+    /** Every receiver the session is playing to, by [Receiver.id]. */
+    memberIds: Set<String>,
     /** Null when there is no session, and then no Stop button is drawn. */
     onStop: (() -> Unit)?,
     onDismiss: () -> Unit,
     onPick: (Receiver) -> Unit,
+    onAdd: (Receiver) -> Unit,
+    onRemove: (String) -> Unit,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -234,10 +254,25 @@ private fun SwitchPanel(
                             .padding(horizontal = 12.dp),
                     ) {
                         receivers.forEach { receiver ->
+                            val isMember = receiver.id in memberIds
                             ReceiverRow(
                                 receiver = receiver,
-                                isActive = receiver.id == activeReceiverId,
+                                isMember = isMember,
                                 onClick = { onPick(receiver) },
+                                // Taking out the only member is Stop, which
+                                // has its own button; offering both would be
+                                // two ways to end the session, one of them
+                                // disguised as an edit.
+                                onRemove = if (isMember && memberIds.size > 1) {
+                                    { onRemove(receiver.id) }
+                                } else {
+                                    null
+                                },
+                                onAdd = if (!isMember && memberIds.isNotEmpty()) {
+                                    { onAdd(receiver) }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }
@@ -304,43 +339,73 @@ private fun ScanTrack(scanning: Boolean) {
  * genuinely worth knowing at a glance is which kind of thing each one is, and
  * that is a glyph rather than a word.
  *
- * The active receiver is marked the way the system marks the connected network:
- * the whole row becomes a tinted pill and the glyph and name tint with it. That
- * replaces the tick that used to sit on the right, which said the same thing
- * again with a second icon. The tint changes lightness as well as hue, so it
- * survives without colour vision; [Icon]'s description is what carries it to a
- * screen reader, since no text says it any more.
+ * A receiver the session is playing to is marked the way the system marks the
+ * connected network: the whole row becomes a tinted pill and the glyph and name
+ * tint with it. That replaces the tick that used to sit on the right, which said
+ * the same thing again with a second icon. The tint changes lightness as well as
+ * hue, so it survives without colour vision; [Icon]'s description is what carries
+ * it to a screen reader, since no text says it any more.
  *
  * The glyph sits bare rather than in a tonal circle, which is the one thing the
  * system panels are firm about — a circle behind every icon turns a list of
  * rooms into a list of avatars.
+ *
+ * [onAdd] and [onRemove] are null when there is nothing to add to or nothing
+ * left to remove, and a row with neither is exactly the row this has always
+ * been: the vertical padding moved onto the name so that a 48 dp button fits
+ * inside the height the pill already had, rather than growing it.
  */
 @Composable
-private fun ReceiverRow(receiver: Receiver, isActive: Boolean, onClick: () -> Unit) {
+private fun ReceiverRow(
+    receiver: Receiver,
+    isMember: Boolean,
+    onClick: () -> Unit,
+    onAdd: (() -> Unit)?,
+    onRemove: (() -> Unit)?,
+) {
     val colors = MaterialTheme.colorScheme
+    val trailing = onAdd ?: onRemove
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
-            .background(if (isActive) colors.primaryContainer else Color.Transparent)
-            .clickable(enabled = !isActive, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .background(if (isMember) colors.primaryContainer else Color.Transparent)
+            .clickable(enabled = !isMember, onClick = onClick)
+            .padding(start = 16.dp, end = if (trailing == null) 16.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painter = painterResource(receiver.kind.iconRes),
-            contentDescription = if (isActive) "Currently streaming here" else null,
-            tint = if (isActive) colors.onPrimaryContainer else colors.onSurfaceVariant,
+            contentDescription = if (isMember) "Currently streaming here" else null,
+            tint = if (isMember) colors.onPrimaryContainer else colors.onSurfaceVariant,
             modifier = Modifier.size(24.dp),
         )
         Spacer(Modifier.width(16.dp))
         Text(
             text = receiver.displayName,
             style = MaterialTheme.typography.bodyLarge,
-            color = if (isActive) colors.onPrimaryContainer else colors.onSurface,
+            color = if (isMember) colors.onPrimaryContainer else colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(vertical = 16.dp),
         )
+        if (onRemove != null) {
+            IconButton(onClick = onRemove) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Stop playing to ${receiver.displayName}",
+                    tint = colors.onPrimaryContainer,
+                )
+            }
+        } else if (onAdd != null) {
+            IconButton(onClick = onAdd) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Also play on ${receiver.displayName}",
+                    tint = colors.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

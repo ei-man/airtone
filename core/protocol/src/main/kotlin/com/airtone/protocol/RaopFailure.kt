@@ -17,9 +17,9 @@ import java.net.UnknownHostException
  * > (port 38926) after 5000ms: isConnected failed: ECONNREFUSED
  *
  * That says nothing anyone can act on. It is still kept — as
- * `SessionState.Failed.technicalDetail`, shown when technical details are
- * switched on, and in the protocol log either way — because it is exactly what
- * is needed when something really is wrong.
+ * `ReceiverStatus.Stage.Failed.technicalDetail`, shown when technical details
+ * are switched on, and in the protocol log either way — because it is exactly
+ * what is needed when something really is wrong.
  *
  * Pure, so the mapping is unit-tested without a receiver.
  */

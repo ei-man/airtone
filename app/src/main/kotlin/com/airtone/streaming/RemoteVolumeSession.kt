@@ -12,12 +12,17 @@ import kotlin.math.roundToInt
 
 /**
  * A `MediaSession` whose only job is to capture the hardware volume keys and
- * apply them to the receiver instead of the phone's own output.
+ * apply them to the receivers instead of the phone's own output.
  *
  * `setPlaybackToRemote` is what makes the system treat volume as belonging to
  * another device: the keys are delivered to [VolumeProvider] rather than
- * changing the local stream, and the system volume dialog shows the receiver's
+ * changing the local stream, and the system volume dialog shows the receivers'
  * level.
+ *
+ * One per **service**, not per receiver. The phone has one set of volume keys
+ * and the system shows one bar, so what the keys carry is a *delta* the whole
+ * group moves by; [label] and the level shown are the group's, and how each
+ * receiver ends up is the service's business.
  *
  * **We deliberately never request audio focus.** Focus would pause the very app
  * we are capturing from, which defeats the point. The cost is that when another
@@ -27,28 +32,49 @@ import kotlin.math.roundToInt
  */
 class RemoteVolumeSession(
     context: Context,
-    receiverName: String,
+    label: String,
     initialLevel: Int,
     private val onStopRequested: () -> Unit,
-    private val onVolumeChanged: (Int) -> Unit,
+    /** A signed 0-100 delta to apply to every receiver in the group. */
+    private val onGroupDelta: (Int) -> Unit,
 ) {
 
     private var currentSteps = levelToSteps(initialLevel)
+    private var currentLabel = label
 
     private val volumeProvider = object : VolumeProvider(
         VOLUME_CONTROL_ABSOLUTE,
         VOLUME_STEPS,
         levelToSteps(initialLevel),
     ) {
-        /** A slider drag in the system volume dialog. */
+        /**
+         * A slider drag in the system volume dialog.
+         *
+         * Turned into a delta against where the bar was, so a drag and a key
+         * press reach the group through exactly the same path and cannot end up
+         * meaning different things at the rails.
+         */
         override fun onSetVolumeTo(volume: Int) {
-            apply(volume)
+            val clamped = volume.coerceIn(0, VOLUME_STEPS)
+            val delta = (clamped - currentSteps) * LEVEL_PER_STEP
+            if (delta == 0) return
+            currentSteps = clamped
+            setCurrentVolume(clamped)
+            onGroupDelta(delta)
         }
 
-        /** A volume key press: direction is -1, 0 or +1. */
+        /**
+         * A volume key press: direction is -1, 0 or +1.
+         *
+         * The delta is emitted even when the bar is already at a rail, because
+         * the bar shows the group's *mean*: a mean that rounds to full can
+         * still sit above receivers that are not, and swallowing the press
+         * would leave them there. [updateLevel] reconciles the bar afterwards
+         * with whatever the group actually reached.
+         */
         override fun onAdjustVolume(direction: Int) {
             if (direction == 0) return
-            apply(currentSteps + direction)
+            onGroupDelta(direction * LEVEL_PER_STEP)
         }
     }
 
@@ -67,12 +93,7 @@ class RemoteVolumeSession(
         })
         // A session must look like it is playing something, or the system will
         // not consider it a candidate for the volume keys at all.
-        setMetadata(
-            MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, "System audio")
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, receiverName)
-                .build(),
-        )
+        setMetadata(metadataFor(label))
         setPlaybackState(playingState())
         isActive = true
     }
@@ -85,11 +106,11 @@ class RemoteVolumeSession(
      * changing the level directly. Two things fall out of that:
      *
      * - the step is whatever [volumeProvider] says it is, so both routes move
-     *   the receiver by exactly the same amount;
+     *   the receivers by exactly the same amount;
      * - `FLAG_SHOW_UI` makes the system show its own volume panel for this
      *   session, which is the only way to get the standard bar. An app cannot
      *   draw that panel itself, and showing the local music bar instead would
-     *   display the phone's volume, not the receiver's.
+     *   display the phone's volume, not the receivers'.
      */
     private val controller = MediaController(context, session.sessionToken)
 
@@ -99,12 +120,20 @@ class RemoteVolumeSession(
             .onFailure { Log.w(TAG, "volume key adjust failed", it) }
     }
 
-    /** Reflects a level set elsewhere (in-app slider, or the receiver itself). */
+    /** Reflects a level set elsewhere (in-app slider, or the receivers themselves). */
     fun updateLevel(level: Int) {
         val steps = levelToSteps(level)
         if (steps == currentSteps) return
         currentSteps = steps
         volumeProvider.setCurrentVolume(steps)
+    }
+
+    /** Renames the session, so the bar follows receivers joining and leaving. */
+    fun updateLabel(label: String) {
+        if (label == currentLabel) return
+        currentLabel = label
+        runCatching { session.setMetadata(metadataFor(label)) }
+            .onFailure { Log.w(TAG, "could not rename the media session", it) }
     }
 
     /**
@@ -128,12 +157,10 @@ class RemoteVolumeSession(
         }.onFailure { Log.w(TAG, "releasing media session", it) }
     }
 
-    private fun apply(steps: Int) {
-        val clamped = steps.coerceIn(0, VOLUME_STEPS)
-        currentSteps = clamped
-        volumeProvider.setCurrentVolume(clamped)
-        onVolumeChanged(stepsToLevel(clamped))
-    }
+    private fun metadataFor(label: String): MediaMetadata = MediaMetadata.Builder()
+        .putString(MediaMetadata.METADATA_KEY_TITLE, "System audio")
+        .putString(MediaMetadata.METADATA_KEY_ARTIST, label)
+        .build()
 
     private fun playingState(): PlaybackState = PlaybackState.Builder()
         .setActions(PlaybackState.ACTION_STOP or PlaybackState.ACTION_PAUSE)
@@ -151,13 +178,21 @@ class RemoteVolumeSession(
          * reconciles with whatever we report; if our step is larger, the bar
          * visibly jumps a second later. Moving exactly one step per press keeps
          * prediction and reality identical. 25 steps is 4% per press.
+         *
+         * With several receivers the bar shows their mean, and the reconciling
+         * can move it by less than the press asked for: each receiver clamps at
+         * its own rail, so once one of them is at 100 the mean climbs more
+         * slowly than the press and the bar visibly snaps back. That is
+         * truthful — the group really did compress — and the alternative,
+         * freezing the whole group as soon as its loudest member tops out, is
+         * worse.
          */
         const val VOLUME_STEPS = 25
 
+        /** One step on the 0-100 scale. Exactly 4, which is why 25 divides it. */
+        const val LEVEL_PER_STEP = 100 / VOLUME_STEPS
+
         fun levelToSteps(level: Int): Int =
             (level.coerceIn(0, 100) * VOLUME_STEPS / 100.0).roundToInt()
-
-        fun stepsToLevel(steps: Int): Int =
-            (steps.coerceIn(0, VOLUME_STEPS) * 100.0 / VOLUME_STEPS).roundToInt()
     }
 }

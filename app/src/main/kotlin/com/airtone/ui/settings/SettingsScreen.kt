@@ -128,8 +128,9 @@ fun SettingsScreen(onBack: () -> Unit) {
             ActionRow(
                 title = "Add the speaker tile to Quick Settings",
                 description = "Puts a tile in the shade that opens the speaker " +
-                    "picker from anywhere, without opening AirTone first. If you " +
-                    "already have it, nothing happens.",
+                    "picker from anywhere, to start, move or add a speaker " +
+                    "without opening AirTone first. If you already have it, " +
+                    "nothing happens.",
                 onClick = { SwitchTileService.requestAdd(context) },
             )
 

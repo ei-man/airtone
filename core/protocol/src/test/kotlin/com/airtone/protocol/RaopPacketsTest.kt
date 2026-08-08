@@ -137,4 +137,59 @@ class RaopPacketsTest {
         val short = ByteArray(8).also { it[1] = 0xD2.toByte() }
         assertFalse(RaopPackets.isTimingRequest(short, short.size))
     }
+
+    /**
+     * RTP timestamps are unsigned on the wire and signed in Kotlin, and the
+     * counter is anchored to the NTP clock, so half of all sessions start with
+     * a negative one. The writer must put the bit pattern out unchanged rather
+     * than sign-extending or clamping it.
+     */
+    @Test
+    fun audioHeaderWritesNegativeTimestampsAsUnsignedBits() {
+        val out = ByteArray(RaopPackets.AUDIO_HEADER_BYTES)
+        RaopPackets.writeAudioHeader(out, sequence = 0, timestamp = -1, ssrc = 0, isFirst = false)
+
+        assertEquals(0xFF, out.u8(4))
+        assertEquals(0xFF, out.u8(5))
+        assertEquals(0xFF, out.u8(6))
+        assertEquals(0xFF, out.u8(7))
+        assertEquals(0xFFFFFFFFL, out.be32(4))
+    }
+
+    /**
+     * `timestamp - latencyFrames` is meant to wrap. A session anchored within
+     * one buffer depth of zero — or a joiner started deliberately a depth
+     * *behind* the group — produces a playback point below zero, which on the
+     * wire is a large unsigned value and is what receivers expect. Widening
+     * before subtracting, or clamping at zero, would put the receiver's
+     * playback point 27 hours out.
+     */
+    @Test
+    fun syncPlaybackPointWrapsBelowZero() {
+        val packet = RaopPackets.sync(
+            timestamp = 100,
+            latencyFrames = 88_000,
+            ntpNow = 0,
+            isFirst = false,
+        )
+
+        assertEquals(4_294_879_396L, packet.be32(4)) // (100 - 88000) mod 2^32
+        assertEquals(100L, packet.be32(16))
+    }
+
+    /** The same across the signed boundary, which a 4-hour session has a real chance of crossing. */
+    @Test
+    fun syncPlaybackPointWrapsAcrossTheSignedBoundary() {
+        val timestamp = Int.MIN_VALUE + 176
+        val packet = RaopPackets.sync(
+            timestamp = timestamp,
+            latencyFrames = 88_000,
+            ntpNow = 0,
+            isFirst = false,
+        )
+
+        assertEquals(2_147_483_824L, packet.be32(16))
+        assertEquals(2_147_395_824L, packet.be32(4)) // exactly 88000 less
+        assertEquals(88_000L, packet.be32(16) - packet.be32(4))
+    }
 }

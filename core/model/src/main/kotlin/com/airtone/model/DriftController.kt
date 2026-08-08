@@ -183,8 +183,16 @@ class DriftController(
 
     /**
      * Drops the position reference without forgetting the learned clock
-     * difference. For a reconnect, where the RTP stream is re-anchored anyway
-     * but the two clocks are still the same two clocks.
+     * difference. For a *new stream*, whose RTP counter is anchored afresh,
+     * against the same two clocks as before.
+     *
+     * **Not for a reconnect**, though it used to be. The RTP timeline outlives
+     * any one receiver now — it is the first anchor plus every frame produced
+     * since, whoever happened to be listening — so the error this controller
+     * carries *is* that timeline's error against wall time. Forgiving it each
+     * time a link came back would leave the step behind permanently, which is
+     * exactly the drift this exists to remove, delivered one reconnect at a
+     * time.
      */
     fun reanchor() {
         anchored = false

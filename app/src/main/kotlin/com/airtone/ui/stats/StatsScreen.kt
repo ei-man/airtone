@@ -21,12 +21,15 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
+import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionHealth
 import com.airtone.model.SessionStats
 import com.airtone.model.bitrateBetween
@@ -46,6 +49,12 @@ private const val SAMPLE_INTERVAL_MILLIS = 500L
  * words rather than showing a zero, which would be indistinguishable from a real
  * reading — the round trip before the first keep-alive, the bitrate before there
  * are two samples to difference, the power figures on a charging phone.
+ *
+ * Laid out shared-first: the rate, the capture and the clock belong to the
+ * stream and are one set of figures however many speakers are listening, then a
+ * block per receiver for the counters that really are its own. Nothing is
+ * behind an expander — this is the screen for the person who wants the numbers,
+ * and hiding them is the opposite of its job.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,7 +75,10 @@ fun StatsScreen(onBack: () -> Unit) {
     }
 
     val current = samples?.second
-    val bitrate = current?.let { bitrateBetween(samples?.first, it) }
+
+    // Only for the stage word beside each receiver's heading: the counters
+    // themselves come from the poll above, which is the live reading.
+    val session by controller.state.collectAsStateWithLifecycle()
 
     // Sampled by the service once every half minute, so this only re-reads
     // whatever the last tick left behind.
@@ -105,10 +117,9 @@ fun StatsScreen(onBack: () -> Unit) {
                 return@Column
             }
 
-            Section("Stream")
-            Stat("Format", current.codec.displayName)
+            Section("Session")
             Stat("Sample rate", "${current.sampleRate / 1000f} kHz")
-            Stat("Bitrate", bitrate?.let { "${it / 1000} kbps" } ?: "measuring…")
+            Stat("Speakers", current.receivers.size.toString())
             Stat("Running for", formatDuration(current.elapsedMillis))
 
             Section("Capture")
@@ -121,48 +132,9 @@ fun StatsScreen(onBack: () -> Unit) {
                 },
             )
             Stat("Frames captured", current.framesCaptured.toString())
-
-            Section("Network")
-            Stat("Packets sent", current.packetsSent.toString())
-            Stat("Data sent", formatBytes(current.bytesSent))
-            Stat("Sync packets sent", current.syncsSent.toString())
-            Stat(
-                label = "Clock queries answered",
-                value = if (current.timingRequests == 0L) {
-                    "0 — the receiver never asked"
-                } else {
-                    current.timingRequests.toString()
-                },
-            )
-            Stat(
-                label = "Round-trip to receiver",
-                value = current.roundTripMillis?.let { "%.0f ms".format(it) }
-                    ?: if (current.controlChannelDegraded) {
-                        "no reply — control channel is down"
-                    } else {
-                        "waiting for the first keep-alive"
-                    },
-            )
-            if (current.controlChannelDegraded) {
-                Stat(
-                    label = "Control channel",
-                    value = "unresponsive — audio still sending",
-                )
-            }
-
-            Section("Loss")
-            Stat("Resend requests received", current.resendRequests.toString())
-            Stat("Packets resent", current.packetsResent.toString())
-            // The two are worth separating: a served request is a dropout that
-            // was avoided, a miss is one the listener heard.
-            Stat(
-                label = "Asked for too late",
-                value = if (current.resendMisses == 0L) {
-                    "0 — everything asked for was still buffered"
-                } else {
-                    "${current.resendMisses} — buffer depth may be too shallow"
-                },
-            )
+            // A capture figure, not a per-receiver one: it counts gaps in what
+            // came out of the phone, which every speaker gets a copy of. Under
+            // a per-receiver heading the same fault would read as several.
             Stat(
                 label = "Capture discontinuities",
                 value = if (current.discontinuities == 0) {
@@ -173,11 +145,6 @@ fun StatsScreen(onBack: () -> Unit) {
             )
 
             Section("Timing")
-            Stat(
-                label = "Receiver buffer (advertised)",
-                value = current.advertisedLatencyMillis?.let { "$it ms" }
-                    ?: "not reported — the depth below is our choice",
-            )
             Stat("Buffer depth held", "${current.targetLatencyMillis} ms")
             Stat(
                 label = "Buffer occupancy",
@@ -190,16 +157,71 @@ fun StatsScreen(onBack: () -> Unit) {
             Stat("Clock trim", "%+.1f ppm".format(current.driftPpm))
             Stat("Clock correction applied", "%+.0f ms".format(current.clockCorrectionMillis))
 
-            Section("Recovery")
-            Stat("Reconnects", current.reconnects.toString())
-            Stat(
-                label = "Audio lost while disconnected",
-                value = if (current.framesDropped == 0L) {
-                    "none"
-                } else {
-                    "%.1f s".format(current.framesDropped.toDouble() / current.sampleRate)
-                },
-            )
+            current.receivers.forEach { link ->
+                Section(
+                    title = link.receiver.displayName,
+                    note = stageWordFor(session.statusFor(link.receiver.id)),
+                )
+                Stat("Format", link.codec.displayName)
+                Stat(
+                    label = "Bitrate",
+                    value = bitrateBetween(samples?.first, current, link.receiver.id)
+                        ?.let { "${it / 1000} kbps" }
+                        ?: "measuring…",
+                )
+                Stat("Packets sent", link.packetsSent.toString())
+                Stat("Data sent", formatBytes(link.bytesSent))
+                Stat("Sync packets sent", link.syncsSent.toString())
+                Stat(
+                    label = "Clock queries answered",
+                    value = if (link.timingRequests == 0L) {
+                        "0 — the receiver never asked"
+                    } else {
+                        link.timingRequests.toString()
+                    },
+                )
+                Stat(
+                    label = "Round-trip to receiver",
+                    value = link.roundTripMillis?.let { "%.0f ms".format(it) }
+                        ?: if (link.controlChannelDegraded) {
+                            "no reply — control channel is down"
+                        } else {
+                            "waiting for the first keep-alive"
+                        },
+                )
+                if (link.controlChannelDegraded) {
+                    Stat(
+                        label = "Control channel",
+                        value = "unresponsive — audio still sending",
+                    )
+                }
+                Stat("Resend requests received", link.resendRequests.toString())
+                Stat("Packets resent", link.packetsResent.toString())
+                // The two are worth separating: a served request is a dropout that
+                // was avoided, a miss is one the listener heard.
+                Stat(
+                    label = "Asked for too late",
+                    value = if (link.resendMisses == 0L) {
+                        "0 — everything asked for was still buffered"
+                    } else {
+                        "${link.resendMisses} — buffer depth may be too shallow"
+                    },
+                )
+                Stat(
+                    label = "Receiver buffer (advertised)",
+                    value = link.advertisedLatencyMillisAt(current.sampleRate)?.let { "$it ms" }
+                        ?: "not reported — the depth above is our choice",
+                )
+                Stat("Reconnects", link.reconnects.toString())
+                Stat(
+                    label = "Audio lost while disconnected",
+                    value = if (link.framesDropped == 0L) {
+                        "none"
+                    } else {
+                        "%.1f s".format(link.framesDropped.toDouble() / current.sampleRate)
+                    },
+                )
+            }
 
             health?.let { reading ->
                 Section("Power")
@@ -244,15 +266,42 @@ fun StatsScreen(onBack: () -> Unit) {
     }
 }
 
+/**
+ * [note] carries a receiver's stage beside its name, and is absent when it is
+ * simply playing — the same "state the exception" rule the banner rows follow,
+ * so a healthy group of three reads as three headings and no commentary.
+ */
 @Composable
-private fun Section(title: String) {
+private fun Section(title: String, note: String? = null) {
     HorizontalDivider(Modifier.padding(top = 16.dp))
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        note?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+            )
+        }
+    }
+}
+
+private fun stageWordFor(status: ReceiverStatus?): String? = when (val stage = status?.stage) {
+    null, is ReceiverStatus.Stage.Streaming -> null
+    is ReceiverStatus.Stage.Connecting -> "Connecting…"
+    is ReceiverStatus.Stage.Reconnecting ->
+        if (stage.attempt > 1) "Reconnecting… (attempt ${stage.attempt})" else "Reconnecting…"
+    is ReceiverStatus.Stage.Failed -> stage.message
 }
 
 @Composable

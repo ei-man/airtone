@@ -10,6 +10,7 @@ import android.os.Process
 import android.os.SystemClock
 import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
+import com.airtone.model.ReceiverStats
 import com.airtone.model.SessionHealth
 import com.airtone.model.SessionStats
 import kotlin.concurrent.thread
@@ -64,8 +65,16 @@ class SessionHealthMonitor(
     private var powerBaselineMillis = 0L
     private var baselineWhileCharging = false
 
-    private var lastResendRequests = 0L
-    private var lastPacketsSent = 0L
+    /**
+     * Previous counter readings, **keyed by receiver id**.
+     *
+     * Per link rather than one running total for the session, because the
+     * interval delta has to be taken per link and only then summed. See
+     * [tick]: doing it the other way round turns one receiver's reconnect into
+     * a report of every other receiver's lifetime traffic.
+     */
+    private var lastResendRequests: Map<String, Long> = emptyMap()
+    private var lastPacketsSent: Map<String, Long> = emptyMap()
 
     /** The most recent reading, for the stats screen. Null before the first tick. */
     @Volatile
@@ -135,10 +144,21 @@ class SessionHealthMonitor(
                 "cpu=%.1f%%_of_one_core ".format(reading.cpuPercentOfOneCore) +
                 "thermal=${reading.thermalStatus} " +
                 (current?.let {
-                    "packets=${it.packetsSent} resend_req=${it.resendRequests} " +
-                        "resent=${it.packetsResent} unrecoverable=${it.resendMisses} " +
-                        "discontinuities=${it.discontinuities} reconnects=${it.reconnects} " +
-                        "audio_lost=%.1fs ".format(it.framesDropped.toDouble() / it.sampleRate) +
+                    // Summed across the group, except the audio lost, which is
+                    // the worst any one receiver saw; see the same figure in
+                    // tick() for why adding those up would overstate it.
+                    val receivers = it.receivers
+                    "packets=${receivers.sumOf { link -> link.packetsSent }} " +
+                        "resend_req=${receivers.sumOf { link -> link.resendRequests }} " +
+                        "resent=${receivers.sumOf { link -> link.packetsResent }} " +
+                        "unrecoverable=${receivers.sumOf { link -> link.resendMisses }} " +
+                        "discontinuities=${it.discontinuities} " +
+                        "reconnects=${receivers.sumOf { link -> link.reconnects }} " +
+                        "audio_lost=%.1fs ".format(
+                            (receivers.maxOfOrNull { link -> link.framesDropped } ?: 0L).toDouble() /
+                                it.sampleRate,
+                        ) +
+                        (if (receivers.size > 1) "speakers=${receivers.size} " else "") +
                         "clock_correction=%+.0fms".format(it.clockCorrectionMillis)
                 } ?: "no session counters"),
         )
@@ -150,17 +170,29 @@ class SessionHealthMonitor(
         latest = reading
 
         val current = stats()
-        // A reconnect replaces the session and its counters start again, so a
-        // raw subtraction produces a negative "delta". The interval's true
+        val receivers = current?.receivers.orEmpty()
+
+        // A reconnect replaces one link's session and its counters start again,
+        // so a raw subtraction produces a negative "delta". The interval's true
         // count is then whatever the new session has done so far.
-        val resendDelta = delta(current?.resendRequests ?: 0L, lastResendRequests)
-        val packetDelta = delta(current?.packetsSent ?: 0L, lastPacketsSent)
-        lastResendRequests = current?.resendRequests ?: 0L
-        lastPacketsSent = current?.packetsSent ?: 0L
+        //
+        // **Differenced per link and only then summed**, which is not cosmetic.
+        // The guard above returns the whole running total, and that is bounded
+        // only while the counter it guards belongs to a single link. Summed
+        // first, one receiver reconnecting makes the sum dip, the guard fires,
+        // and every *other* receiver's lifetime traffic is reported as this
+        // interval's — feeding a made-up loss figure straight into the Wi-Fi
+        // policy below, where a routine reconnect would escalate the radio.
+        val perLinkPackets = receivers.map { delta(it.packetsSent, lastPacketsSent[it.receiver.id] ?: 0L) }
+        val resendDelta = receivers.sumOf { delta(it.resendRequests, lastResendRequests[it.receiver.id] ?: 0L) }
+        val packetDelta = perLinkPackets.sum()
+        lastResendRequests = receivers.associate { it.receiver.id to it.resendRequests }
+        lastPacketsSent = receivers.associate { it.receiver.id to it.packetsSent }
 
         // Same tick, so the Wi-Fi decision and the evidence for it appear on
-        // adjacent lines in the log.
-        wifiPolicy?.evaluate(resendDelta, INTERVAL_SECONDS)
+        // adjacent lines in the log. The count goes with it because the
+        // threshold is per receiver; see WifiLockPolicy.ESCALATE_PER_MINUTE.
+        wifiPolicy?.evaluate(resendDelta, INTERVAL_SECONDS, receivers.size)
 
         log.log(
             LogCategory.HEALTH,
@@ -180,28 +212,62 @@ class SessionHealthMonitor(
                 if (current == null) {
                     append("no_session")
                 } else {
-                    append("packets=${current.packetsSent}(+$packetDelta) ")
-                    append("resend_req=${current.resendRequests}(+$resendDelta) ")
-                    append("resent=${current.packetsResent} ")
-                    append("unrecoverable=${current.resendMisses} ")
+                    append("packets=${receivers.sumOf { it.packetsSent }}(+$packetDelta) ")
+                    append("resend_req=${receivers.sumOf { it.resendRequests }}(+$resendDelta) ")
+                    append("resent=${receivers.sumOf { it.packetsResent }} ")
+                    append("unrecoverable=${receivers.sumOf { it.resendMisses }} ")
                     append("drift=%+.1fppm ".format(current.driftPpm))
                     append("correction=%+.0fms ".format(current.clockCorrectionMillis))
                     append("buffer=${current.bufferOccupancyMillis}/${current.targetLatencyMillis}ms ")
-                    append("rtt=${current.roundTripMillis?.let { "%.0fms".format(it) } ?: "unknown"} ")
-                    if (current.controlChannelDegraded) append("control=unresponsive ")
+                    // Worst, not mean: one struggling link is the thing worth
+                    // knowing about, and averaging it against three healthy
+                    // ones is exactly how it stops being visible.
+                    append("rtt=${worstRoundTrip(receivers)?.let { "%.0fms".format(it) } ?: "unknown"} ")
+                    appendDegraded(receivers)
                     append("discontinuities=${current.discontinuities} ")
-                    append("reconnects=${current.reconnects} ")
+                    append("reconnects=${receivers.sumOf { it.reconnects }} ")
                     // In seconds as well as frames: "880561" needs arithmetic
                     // before it means anything, and the point of this line is
                     // to be readable at a glance months later.
+                    //
+                    // The largest, not the total: two speakers each missing
+                    // three seconds is a three-second hole in the music, not a
+                    // six-second one.
                     append(
                         "audio_lost=%.1fs".format(
-                            current.framesDropped.toDouble() / current.sampleRate,
+                            (receivers.maxOfOrNull { it.framesDropped } ?: 0L).toDouble() /
+                                current.sampleRate,
                         ),
                     )
+                    // Only with a group, so a single-receiver line is what it
+                    // always was. Counted from the packet deltas rather than
+                    // from a stage word, because that is the thing this line
+                    // can actually measure: a link that sent nothing in the
+                    // last thirty seconds is not playing, whatever it says.
+                    if (receivers.size > 1) {
+                        append(" speakers=${perLinkPackets.count { it > 0 }}/${receivers.size}")
+                    }
                 }
             },
         )
+    }
+
+    private fun worstRoundTrip(receivers: List<ReceiverStats>): Double? =
+        receivers.mapNotNull { it.roundTripMillis }.maxOrNull()
+
+    /**
+     * Reports a wedged control channel, naming the receivers only when there is
+     * more than one to name. With a single receiver the token is exactly what
+     * it has always been, so old logs and new ones grep the same.
+     */
+    private fun StringBuilder.appendDegraded(receivers: List<ReceiverStats>) {
+        val degraded = receivers.filter { it.controlChannelDegraded }
+        if (degraded.isEmpty()) return
+        append("control=unresponsive")
+        if (receivers.size > 1) {
+            append("(${degraded.joinToString(",") { it.receiver.displayName }})")
+        }
+        append(" ")
     }
 
     private fun sample(elapsedSeconds: Long): SessionHealth {

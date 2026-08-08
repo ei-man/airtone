@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.airtone.model.Receiver
+import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionHealth
 import com.airtone.model.SessionState
 import com.airtone.model.SessionStats
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,21 +28,32 @@ class StreamingController(private val context: Context) {
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
     /**
-     * Receiver volume as a 0-100 level, or null when nothing is streaming.
+     * Receiver volume as a 0-100 level, keyed by [Receiver.id], holding an
+     * entry for every receiver that has not failed.
      *
      * Held here rather than in [SessionState] so a slider drag does not churn
      * the whole session state and everything observing it.
      */
-    private val _volumeLevel = MutableStateFlow<Int?>(null)
-    val volumeLevel: StateFlow<Int?> = _volumeLevel.asStateFlow()
+    private val _volumeLevels = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val volumeLevels: StateFlow<Map<String, Int>> = _volumeLevels.asStateFlow()
+
+    /**
+     * Receivers picked by the UI, waiting for the service to collect them.
+     *
+     * A single slot was safe while only one start could ever be in flight. It
+     * is not any more: two receivers picked in the same frame would both write
+     * it before either intent was delivered, and the second would win twice. A
+     * map keyed by id makes each pick its own handoff, drained by [claim].
+     */
+    private val handoff = ConcurrentHashMap<String, Receiver>()
 
     /** Requests a receiver volume change, from the in-app slider. */
-    fun setVolume(level: Int) {
+    fun setVolume(receiverId: String, level: Int) {
         val clamped = level.coerceIn(0, 100)
-        _volumeLevel.value = clamped
+        _volumeLevels.value = _volumeLevels.value + (receiverId to clamped)
         context.startService(
-            Intent(context, StreamingService::class.java).apply {
-                action = StreamingService.ACTION_SET_VOLUME
+            serviceIntent(StreamingService.ACTION_SET_VOLUME).apply {
+                putExtra(StreamingService.EXTRA_RECEIVER_ID, receiverId)
                 putExtra(StreamingService.EXTRA_VOLUME_LEVEL, clamped)
             },
         )
@@ -54,7 +67,7 @@ class StreamingController(private val context: Context) {
     internal var volumeKeyAdjust: ((Int) -> Unit)? = null
 
     /**
-     * Moves the receiver by one volume-key step, direction -1 or +1.
+     * Moves every receiver by one volume-key step, direction -1 or +1.
      *
      * Goes through the media session rather than [setVolume] so a key pressed
      * anywhere behaves identically to one the media-button route delivered:
@@ -92,22 +105,30 @@ class StreamingController(private val context: Context) {
 
     fun health(): SessionHealth? = healthSource?.invoke()
 
-    /** Reports a level the service already applied, e.g. from a volume key. */
-    internal fun reportVolume(level: Int?) {
-        _volumeLevel.value = level
+    /** Reports the levels the service has actually applied. */
+    internal fun reportVolumes(levels: Map<String, Int>) {
+        _volumeLevels.value = levels
     }
 
-    /** Set by the UI immediately before starting the service. */
-    @Volatile
-    var pendingReceiver: Receiver? = null
-        internal set
+    /** Collected by the service once, when it acts on the intent for [id]. */
+    internal fun claim(id: String): Receiver? = handoff.remove(id)
 
+    /** Starts a session, which needs a capture grant and so an activity. */
     fun start(receiver: Receiver, projectionResultCode: Int, projectionData: Intent) {
-        pendingReceiver = receiver
-        _state.value = SessionState.Connecting(receiver)
+        handoff[receiver.id] = receiver
+        // Active from the moment it is asked for, with no depth yet: the
+        // handshake has not answered, and a zero there would be indistinguishable
+        // from a real reading.
+        _state.value = SessionState.Active(
+            receivers = listOf(
+                ReceiverStatus(receiver, ReceiverStatus.Stage.Connecting, codec = null),
+            ),
+            bufferFrames = null,
+            sampleRate = receiver.capabilities.sampleRate,
+        )
 
-        val intent = Intent(context, StreamingService::class.java).apply {
-            action = StreamingService.ACTION_START
+        val intent = serviceIntent(StreamingService.ACTION_START).apply {
+            putExtra(StreamingService.EXTRA_RECEIVER_ID, receiver.id)
             putExtra(StreamingService.EXTRA_RESULT_CODE, projectionResultCode)
             putExtra(StreamingService.EXTRA_RESULT_DATA, projectionData)
         }
@@ -115,44 +136,80 @@ class StreamingController(private val context: Context) {
     }
 
     /**
-     * Moves an existing session to another receiver without re-asking for
-     * capture consent, which is only obtainable from an activity.
+     * Adds a receiver to what is already playing, reusing the capture grant.
      *
-     * Returns false when nothing is streaming, in which case the caller has to
-     * go through [start] and the consent flow instead.
+     * Returns false when there is no session to join, in which case the caller
+     * has to go through [start] and the consent flow instead. A receiver that
+     * is already playing is left alone; one whose row is showing a failure is
+     * replaced, which is all "Try again" needs to be.
      */
-    fun switchTo(receiver: Receiver): Boolean {
-        if (state.value !is SessionState.Streaming) return false
-        pendingReceiver = receiver
+    fun addReceiver(receiver: Receiver): Boolean {
+        if (!state.value.isActive) return false
+        handoff[receiver.id] = receiver
         context.startService(
-            Intent(context, StreamingService::class.java).apply {
-                action = StreamingService.ACTION_SWITCH
+            serviceIntent(StreamingService.ACTION_ADD).apply {
+                putExtra(StreamingService.EXTRA_RECEIVER_ID, receiver.id)
             },
         )
         return true
     }
 
-    fun stop() {
+    /**
+     * Moves the whole session to one receiver, reusing the capture grant.
+     *
+     * Returns false when nothing is active, in which case the caller has to go
+     * through [start] and the consent flow instead. The guard is `isActive` and
+     * not "already streaming" deliberately: a move asked for while the first
+     * receiver is still connecting is an ordinary move, and treating it as a
+     * cold start would cost the user a consent dialog for nothing.
+     */
+    fun moveTo(receiver: Receiver): Boolean {
+        if (!state.value.isActive) return false
+        handoff[receiver.id] = receiver
         context.startService(
-            Intent(context, StreamingService::class.java).apply {
-                action = StreamingService.ACTION_STOP
+            serviceIntent(StreamingService.ACTION_SWITCH).apply {
+                putExtra(StreamingService.EXTRA_RECEIVER_ID, receiver.id)
+            },
+        )
+        return true
+    }
+
+    /**
+     * Takes one receiver out of the session — whether it is playing or showing
+     * a failure. Both are the same gesture with the same outcome: this receiver
+     * leaves the list. The session ends when the last one does.
+     */
+    fun remove(receiverId: String) {
+        context.startService(
+            serviceIntent(StreamingService.ACTION_REMOVE).apply {
+                putExtra(StreamingService.EXTRA_RECEIVER_ID, receiverId)
             },
         )
     }
 
-    /** Clears a failure so the list stops showing it. */
+    fun stop() {
+        context.startService(serviceIntent(StreamingService.ACTION_STOP))
+    }
+
+    /** Clears a whole-session failure so the list stops showing it. */
     fun dismissError() {
         if (_state.value is SessionState.Failed) _state.value = SessionState.Idle
     }
 
     internal fun update(state: SessionState) {
         _state.value = state
-        // Reconnecting counts as active: the volume row should not vanish and
-        // reappear because the link blipped.
-        if (!state.isActive) {
-            _volumeLevel.value = null
+        // Pruned to the *live* receivers, not the streaming ones: reconnecting
+        // counts as live, so a volume row does not vanish and reappear because
+        // one link blipped. A failed receiver has no volume to set.
+        val live = state.activeReceivers.mapTo(HashSet()) { it.receiver.id }
+        val levels = _volumeLevels.value
+        if (levels.keys.any { it !in live }) {
+            _volumeLevels.value = levels.filterKeys { it in live }
         }
     }
+
+    private fun serviceIntent(action: String): Intent =
+        Intent(context, StreamingService::class.java).setAction(action)
 
     companion object {
         /** Android 14+ requires a fresh projection consent for every session. */

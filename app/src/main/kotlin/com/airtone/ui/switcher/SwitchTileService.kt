@@ -64,10 +64,28 @@ class SwitchTileService : TileService() {
     private fun render(state: SessionState) {
         val tile = qsTile ?: return
         tile.state = if (state.isActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        // The receiver's name is the one thing worth the two lines of space:
-        // it answers "where is this going" without opening anything.
-        tile.subtitle = state.activeReceiver?.displayName ?: NOT_STREAMING
+        tile.subtitle = subtitleFor(state)
         tile.updateTile()
+    }
+
+    /**
+     * Where the audio is going, in the two lines the tile has.
+     *
+     * The receiver's name is the one thing worth that space: it answers "where
+     * is this going" without opening anything. Several names do not fit, so
+     * they become a count — and the partial form only once some of them really
+     * are playing, since a group that is still connecting is still the
+     * destination, exactly as a single receiver is while it connects.
+     */
+    private fun subtitleFor(state: SessionState): String {
+        val alive = state.activeReceivers
+        val streaming = state.streamingReceivers.size
+        return when {
+            alive.isEmpty() -> NOT_STREAMING
+            alive.size == 1 -> alive[0].receiver.displayName
+            streaming in 1 until alive.size -> "$streaming of ${alive.size} speakers"
+            else -> "${alive.size} speakers"
+        }
     }
 
     override fun onClick() {
