@@ -8,53 +8,54 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -97,10 +98,13 @@ fun ReceiverListScreen(
     onSettings: () -> Unit,
     onShowStats: () -> Unit,
 ) {
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = { Text("Speakers") },
+                scrollBehavior = scrollBehavior,
                 actions = {
                     if (showTechnicalDetails && sessionState.streamingReceivers.isNotEmpty()) {
                         TextButton(
@@ -109,7 +113,7 @@ fun ReceiverListScreen(
                         ) { Text("Stats") }
                     }
                     IconButton(onClick = onSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Settings")
+                        Icon(Icons.Outlined.Settings, contentDescription = "Settings")
                     }
                 },
             )
@@ -160,7 +164,7 @@ private fun StatusLine(session: SessionState) {
     Text(
         text = when {
             failure != null -> failure.message
-            session.isActive -> "Tap + on another speaker to stream to several at once"
+            session.isActive -> "Turn on a speaker to add it, or tap one to move the audio"
             else -> "Select a speaker to stream to"
         },
         style = MaterialTheme.typography.bodyMedium,
@@ -199,6 +203,19 @@ private fun ReceiverList(
     val playing = session.activeReceivers.map { it.receiver }
     val refused = session.failedReceivers.map { it.receiver }
     val others = receivers.filter { it.id !in memberIds }
+
+    // A failure states itself for long enough to be read and switched back on,
+    // then clears itself: with no × there is nothing else to dismiss it. Keyed
+    // here rather than on the row so that scrolling one out of view, which
+    // disposes it, does not restart its clock.
+    refused.forEach { receiver ->
+        key(receiver.id) {
+            LaunchedEffect(Unit) {
+                delay(FAILURE_LINGER_SECONDS * 1000L)
+                onRemove(receiver.id)
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.testTag("receiver_list"),
@@ -251,7 +268,6 @@ private fun ReceiverList(
         // speaker that is not in the session is not part of anything.
         items(refused + others, key = { it.id }) { receiver ->
             SpeakerCard(
-                color = MaterialTheme.colorScheme.surfaceContainer,
                 border = null,
                 modifier = Modifier.testTag("other_speaker"),
             ) {
@@ -263,18 +279,24 @@ private fun ReceiverList(
 
 @Composable
 private fun SpeakerCard(
-    color: Color,
     border: BorderStroke?,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(SURFACE_CORNER),
-        color = color,
-        border = border,
-    ) {
-        Column(content = content)
+    val color = MaterialTheme.colorScheme.surfaceContainer
+    if (border == null) {
+        Card(
+            modifier = modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = color),
+            content = content,
+        )
+    } else {
+        OutlinedCard(
+            modifier = modifier.fillMaxWidth(),
+            colors = CardDefaults.outlinedCardColors(containerColor = color),
+            border = border,
+            content = content,
+        )
     }
 }
 
@@ -329,12 +351,11 @@ private fun PlayingPanel(
 ) {
     val scheme = MaterialTheme.colorScheme
     SpeakerCard(
-        color = scheme.surfaceContainer,
         border = BorderStroke(1.dp, scheme.primary),
         modifier = Modifier.testTag("speaker_group"),
     ) {
         if (groupLevel != null) {
-            RowFrame(
+            SpeakerListItem(
                 name = "Active",
                 nameColor = scheme.primary,
                 leading = {
@@ -371,20 +392,22 @@ private fun PlayingPanel(
                         level = groupLevel,
                         description = "Volume for all speakers",
                         onChange = { onGroupVolumeChange(it, scaleVolume) },
-                        modifier = Modifier.weight(1f).testTag("group_volume"),
+                        modifier = Modifier.fillMaxWidth().testTag("group_volume"),
                     )
                 },
                 trailing = {
-                    FilledTonalIconButton(
-                        onClick = onStop,
-                        modifier = Modifier.size(BUTTON_SIZE).testTag("stop_all"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Stop playing to all speakers",
-                            modifier = Modifier.size(BUTTON_GLYPH),
-                        )
-                    }
+                    // On whenever the panel is on screen, since the panel only
+                    // exists while something plays: it is the way to stop all
+                    // of them at once, not a state that is ever read as off.
+                    Switch(
+                        checked = true,
+                        onCheckedChange = { onStop() },
+                        modifier = Modifier
+                            .testTag("stop_all")
+                            .semantics {
+                                contentDescription = "Stop playing to all speakers"
+                            },
+                    )
                 },
             )
             Separator()
@@ -437,7 +460,12 @@ private fun ReceiverRow(
         showTechnicalDetails = showTechnicalDetails,
     )
 
-    RowFrame(
+    SpeakerListItem(
+        itemModifier = Modifier
+            .clickable(enabled = intent != RowIntent.NONE, onClick = onClick)
+            .semantics {
+                intent.label(receiver)?.let { onClick(label = it, action = null) }
+            },
         leading = {
             Icon(
                 painter = painterResource(receiver.kind.iconRes),
@@ -448,15 +476,12 @@ private fun ReceiverRow(
         },
         name = receiver.displayName,
         nameColor = scheme.onSurface,
-        nameModifier = Modifier
-            .clickable(enabled = intent != RowIntent.NONE, onClick = onClick)
-            .semantics {
-                intent.label(receiver)?.let { onClick(label = it, action = null) }
-            },
         supporting = subtitle?.let {
             {
                 Text(
                     text = it,
+                    // Denser than ListItem's bodyMedium, which truncates the
+                    // technical line before it reaches the sample rate.
                     style = MaterialTheme.typography.bodySmall,
                     color = when {
                         status != null && !member || !caps.isSupported -> scheme.error
@@ -474,7 +499,7 @@ private fun ReceiverRow(
                     description = "Volume for ${receiver.displayName}",
                     onChange = onVolumeChange,
                     active = member,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         } else {
@@ -483,7 +508,7 @@ private fun ReceiverRow(
         nameBadge = if (caps.requiresPassword) {
             {
                 Icon(
-                    imageVector = Icons.Default.Lock,
+                    imageVector = Icons.Outlined.Lock,
                     contentDescription = "Password required",
                     tint = scheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
@@ -493,123 +518,115 @@ private fun ReceiverRow(
             null
         },
         trailing = {
-            if (showTechnicalDetails) {
-                IconButton(onClick = onInspect) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = "Details for ${receiver.displayName}",
-                        tint = scheme.onSurfaceVariant,
-                    )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (showTechnicalDetails) {
+                    IconButton(onClick = onInspect) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Details for ${receiver.displayName}",
+                            tint = scheme.onSurfaceVariant,
+                        )
+                    }
                 }
-            }
-            when {
-                !caps.isSupported -> Icon(
-                    imageVector = Icons.Default.Warning,
-                    contentDescription = "Cannot be used",
-                    tint = scheme.error,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
+                when {
+                    !caps.isSupported -> Box(
+                        modifier = Modifier.size(BUTTON_SIZE),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Warning,
+                            contentDescription = "Cannot be used",
+                            tint = scheme.error,
+                        )
+                    }
 
-                status != null -> FilledTonalIconButton(
-                    onClick = onRemove,
-                    modifier = Modifier.size(BUTTON_SIZE),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = if (status.isLive) {
-                            "Stop playing to ${receiver.displayName}"
-                        } else {
-                            "Remove ${receiver.displayName}"
+                    sessionLive -> Switch(
+                        checked = member,
+                        onCheckedChange = {
+                            when {
+                                member -> onRemove()
+                                // A failed row switched back on is a retry, and
+                                // one that wants a password asks for it first.
+                                intent == RowIntent.RETRY ||
+                                    intent == RowIntent.PASSWORD -> onClick()
+
+                                else -> onAdd()
+                            }
                         },
-                        modifier = Modifier.size(BUTTON_GLYPH),
-                    )
-                }
-
-                intent != RowIntent.NONE -> FilledTonalIconButton(
-                    onClick = if (sessionLive) onAdd else onClick,
-                    modifier = Modifier.size(BUTTON_SIZE),
-                ) {
-                    Icon(
-                        imageVector = if (sessionLive) Icons.Default.Add else Icons.Default.PlayArrow,
-                        contentDescription = if (sessionLive) {
-                            "Also play on ${receiver.displayName}"
-                        } else {
-                            intent.label(receiver)
+                        enabled = member || intent != RowIntent.NONE,
+                        modifier = Modifier.semantics {
+                            contentDescription = if (member) {
+                                "Stop playing to ${receiver.displayName}"
+                            } else {
+                                "Also play on ${receiver.displayName}"
+                            }
                         },
-                        modifier = Modifier.size(BUTTON_GLYPH),
                     )
-                }
 
-                else -> Spacer(Modifier.width(BUTTON_SIZE))
+                    intent != RowIntent.NONE -> FilledTonalIconButton(onClick = onClick) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = intent.label(receiver),
+                        )
+                    }
+
+                    else -> Spacer(Modifier.width(BUTTON_SIZE))
+                }
             }
         },
     )
 }
 
 @Composable
-private fun RowFrame(
+private fun SpeakerListItem(
     name: String,
     nameColor: Color,
-    nameModifier: Modifier = Modifier,
+    // Lands on the item, not on the column: the slider below it is a sibling,
+    // and a click target over the slider would fight it.
+    itemModifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     nameBadge: (@Composable () -> Unit)? = null,
     supporting: (@Composable () -> Unit)? = null,
-    slider: (@Composable RowScope.() -> Unit)? = null,
-    trailing: (@Composable RowScope.() -> Unit)? = null,
+    slider: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = ROW_HEIGHT)
-            .padding(start = ROW_START, end = 8.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            // The name and the line under it are one target, and the glyph
-            // stands against both of them rather than against the name alone.
-            Row(
-                modifier = nameModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+    Column(Modifier.fillMaxWidth()) {
+        ListItem(
+            modifier = itemModifier.fillMaxWidth(),
+            // The card under it already carries the colour; an opaque list item
+            // would paint over the group's tint.
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            leadingContent = {
                 // Reserved even when empty, so a row without a glyph still
                 // starts its name where the others do.
                 Box(Modifier.size(GLYPH_WIDTH), contentAlignment = Alignment.Center) {
                     leading?.invoke()
                 }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = nameColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        nameBadge?.let {
-                            Spacer(Modifier.width(8.dp))
-                            // Weighted, so the badge is measured after the name
-                            // and gives way to it rather than the other way
-                            // round.
-                            Box(Modifier.weight(1f, fill = false)) { it() }
-                        }
+            },
+            headlineContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = name,
+                        color = nameColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    nameBadge?.let {
+                        Spacer(Modifier.width(8.dp))
+                        // Weighted, so the badge is measured after the name and
+                        // gives way to it rather than the other way round.
+                        Box(Modifier.weight(1f, fill = false)) { it() }
                     }
-                    Box(Modifier.heightIn(min = SUBTITLE_HEIGHT)) { supporting?.invoke() }
                 }
-            }
-            if (slider != null) {
-                Spacer(Modifier.height(2.dp))
-                // Stops short of the button, which the name line above it does
-                // not need to.
-                Row(
-                    modifier = Modifier.padding(end = SLIDER_END_GAP),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) { slider() }
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (trailing == null) Spacer(Modifier.width(BUTTON_SIZE)) else trailing()
+            },
+            supportingContent = supporting,
+            trailingContent = trailing ?: { Spacer(Modifier.width(BUTTON_SIZE)) },
+        )
+        // Below the item, not in its supporting slot: a slider is tall enough
+        // that ListItem would centre the glyph and the button against it
+        // instead of against the name.
+        slider?.let {
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) { it() }
         }
     }
 }
@@ -765,14 +782,14 @@ private fun CenteredMessage(message: String, busy: Boolean) {
 
 private const val SEARCH_PATIENCE_SECONDS = 20
 
+/** How long a failed receiver keeps its row before it clears itself. */
+private const val FAILURE_LINGER_SECONDS = 15
+
 /** RAOP cannot report a level without a session, so an unconnected speaker has none to show. */
 private const val UNKNOWN_LEVEL = 50
 
-private val ROW_HEIGHT = 96.dp
-private val SUBTITLE_HEIGHT = 18.dp
-private val SLIDER_END_GAP = 12.dp
-private val BUTTON_SIZE = 56.dp
-private val BUTTON_GLYPH = 28.dp
-private val ROW_START = 12.dp
-private val SURFACE_CORNER = 20.dp
-private val GLYPH_WIDTH = 40.dp
+/** The M3 icon-button container, for the rows that hold a placeholder instead. */
+private val BUTTON_SIZE = 40.dp
+
+/** The receiver drawables are drawn for a 24 box; anything larger upscales them. */
+private val GLYPH_WIDTH = 24.dp
