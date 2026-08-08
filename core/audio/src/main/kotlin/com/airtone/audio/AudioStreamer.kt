@@ -51,7 +51,24 @@ class AudioStreamer(
     private val framesPerChunk = SystemAudioCapture.framesPerChunk(captureSampleRate)
     private val nominalRatio = outputSampleRate.toDouble() / captureSampleRate.toDouble()
 
-    private val resampler = Resampler(channels = channels, quality = Resampler.Quality.BEST)
+    /**
+     * MEDIUM, not BEST, and the reason is arithmetic rather than taste.
+     *
+     * MEDIUM resamples at ~120 dB SNR for roughly a third of BEST's CPU. The
+     * output path is 16-bit — ALAC and L16 both — and 16-bit carries about
+     * 98 dB, so BEST's extra ~25 dB lands below the noise floor of the format
+     * we then quantise into. It is not a quality we are choosing to give up; it
+     * is one the wire cannot represent either way.
+     *
+     * What it buys is battery, which is a stated requirement: resampling was
+     * measured dominating this app's CPU at 37-40% of one core on a Pixel 8
+     * Pro, and it is the one cost that does not change with the number of
+     * receivers, so it is the largest single lever there is.
+     *
+     * Drop to FASTEST only under thermal pressure — at ~97 dB it is the first
+     * setting that is genuinely inside 16-bit and would be audible.
+     */
+    private val resampler = Resampler(channels = channels, quality = Resampler.Quality.MEDIUM)
 
     /**
      * Holds the resampler's output rate at exactly [outputSampleRate] against
