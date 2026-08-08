@@ -50,6 +50,11 @@ data class Capabilities(
     val encryptionTypes: Set<EncryptionType> = emptySet(),
     val sampleRate: Int = DEFAULT_SAMPLE_RATE,
     val sampleSize: Int = DEFAULT_SAMPLE_SIZE,
+    /**
+     * Informational. The stream is always stereo whatever this says; see the
+     * comment beside `silenceScratch` in `RaopSession.openWith` for why we
+     * neither honour nor refuse a receiver that advertises something else.
+     */
     val channels: Int = DEFAULT_CHANNELS,
     val requiresPassword: Boolean = false,
     val metadata: MetadataSupport = MetadataSupport.NONE,

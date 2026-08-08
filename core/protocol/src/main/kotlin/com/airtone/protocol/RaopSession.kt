@@ -268,12 +268,35 @@ class RaopSession(
         packetBuffer = ByteArray(RaopPackets.AUDIO_HEADER_BYTES + encoder.maxPayloadBytes)
         payloadScratch = ByteArray(encoder.maxPayloadBytes)
 
-        // Two channels, not capabilities.channels: both encoders are
-        // constructed above without a channel argument, so both default to
-        // stereo (PayloadEncoder.kt) whatever the receiver advertised. Sizing
-        // this from `ch=1` would hand a mono receiver's encoder half the samples
-        // it is about to read.
+        // Two channels, not capabilities.channels, and that is a decision
+        // rather than an oversight.
+        //
+        // We always send stereo: both encoders are constructed above without a
+        // channel argument and so default to two (PayloadEncoder.kt), the SDP
+        // advertises L16/../2, and the capture itself is stereo. `ch` is parsed
+        // and shown in the details view; it is deliberately not acted on.
+        //
+        // Refusing a receiver that advertises `ch=1` would be the tidy-looking
+        // move and is the wrong one. An advertised value is a candidate, not a
+        // promise -- exactly the lesson Capabilities.codecPreferenceOrder
+        // records for `cn`, where a receiver advertising PCM accepts the whole
+        // handshake and plays silence. A receiver claiming mono may well take
+        // stereo happily, and refusing on the strength of a TXT key would lock
+        // out working hardware to fix a fault nobody has observed. Downmixing
+        // instead would mean a mix step, single-channel encoders and a
+        // different SDP, for hardware that has never appeared on the network.
+        //
+        // So: send stereo, and say so in the log when the receiver asked for
+        // something else, so that if a mono receiver ever does misbehave the
+        // first clue points here instead of at another silent-receiver hunt.
         silenceScratch = ShortArray(RaopPackets.FRAMES_PER_PACKET * 2)
+        if (capabilities.channels != 2) {
+            log.log(
+                LogCategory.RTSP,
+                "${receiver.displayName} advertises ch=${capabilities.channels}; " +
+                    "sending stereo anyway",
+            )
+        }
 
         if (groupLatencyFrames != null) {
             // A joiner takes the group's depth as given, before RECORD rather
