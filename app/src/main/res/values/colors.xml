@@ -2,19 +2,18 @@
 <resources>
     <color name="ic_launcher_background">#FFFFFF</color>
     <!--
-      Orange on white inverts the tile, where the glyph is the light shape on
-      the shade's dark chrome. That is what makes the shade load-bearing here:
-      the 4dp strokes carry all the contrast themselves rather than being
-      light-on-dark, so a weak orange loses the wavefront arcs and the tweeter
-      ring at launcher size.
+      Dark on white inverts the tile, where the glyph is the light shape on the
+      shade's dark chrome. That is what makes the tone load-bearing here: the
+      4dp strokes carry all the contrast themselves rather than being
+      light-on-dark, so too pale a green loses the wavefront arcs and the
+      tweeter ring at launcher size.
 
-      #FF6D00 is 2.8:1 against white, under the 3:1 usually wanted for shapes
-      this thin, and chosen anyway - it was picked against #F4511E (3.5),
-      #C2410C (5.2) and three others rendered at true launcher size, for being
-      the one that still reads as orange rather than brick. So it is a known
-      trade, not an oversight. If it ever proves too faint on device, the fix is
-      a deeper orange from that set, not a heavier stroke: the weights are
-      shared with the tile.
+      This is FOREST_PALETTE's light `primary` verbatim, so the icon is the same
+      colour as the Forest swatch in settings rather than an approximation of
+      it. Re-read it from Palettes.kt if the palettes are ever regenerated -
+      nothing enforces the match. At 6.5:1 on white it clears the 3:1 wanted for
+      shapes this thin with room to spare, so if it ever needs adjusting the
+      constraint is hue, not contrast.
     -->
-    <color name="ic_launcher_foreground">#FF6D00</color>
+    <color name="ic_launcher_foreground">#216C2A</color>
 </resources>
