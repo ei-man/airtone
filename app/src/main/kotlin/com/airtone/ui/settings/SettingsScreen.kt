@@ -35,7 +35,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +55,7 @@ import com.airtone.AirToneApplication
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
 import com.airtone.ui.switcher.SwitchTileService
+import com.airtone.ui.switcher.TileAddedDialog
 import com.airtone.ui.theme.ThemeColor
 import com.airtone.ui.theme.swatch
 import java.time.Instant
@@ -82,6 +86,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         .collectAsStateWithLifecycle(initialValue = false)
     val themeColor by settings.themeColor
         .collectAsStateWithLifecycle(initialValue = ThemeColor.DEFAULT)
+    var tileAdded by remember { mutableStateOf(false) }
 
     // The user picks the destination, so the log leaves the app only where they
     // put it. Copying happens off the main thread: this reads megabytes of file.
@@ -131,11 +136,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                 title = "Add the speaker tile to Quick Settings",
                 description = "Puts a tile in the shade that opens the speaker " +
                     "picker from anywhere, to start, move or add a speaker " +
-                    "without opening AirTone first. If you already have it, " +
-                    "nothing happens.",
+                    "without opening AirTone first. It goes at the end of the " +
+                    "shade; you can drag it earlier from the shade's own editor.",
                 tag = "setting_add_tile",
-                onClick = { SwitchTileService.requestAdd(context) },
+                onClick = { SwitchTileService.requestAdd(context) { tileAdded = true } },
             )
+
+            if (tileAdded) TileAddedDialog(onDismiss = { tileAdded = false })
 
             HorizontalDivider()
 

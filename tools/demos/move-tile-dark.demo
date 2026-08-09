@@ -1,0 +1,96 @@
+# Moving the AirTone tile to the front of Quick Settings — dark theme.
+#
+# Played in the "Tile added" dialog, because Android appends the tile and gives
+# apps no way to place it or to open the editor — the gesture is the only thing
+# left to hand the user, and it is a drag-and-drop that prose does not carry.
+#
+# Recorded on the `airtone-demo` AVD: Pixel 8 Pro, API 37, wallpaper set to the
+# app's own splash and notifications snoozed, so the shade is clean and
+# on-brand. See AGENTS.md, "Recording a UI demo".
+#
+# `delay` and `linger` on the swipes are drawing-only. The shade opens as a
+# fling *after* the gesture rather than following it, so they hold the finger
+# at the top until the fling fires and then keep it moving through the shade's
+# own animation, which is the only way the two appear connected.
+#
+# Fixed coordinates are raw device pixels at 1344x2992, read off a screenshot.
+# Anything whose position is the point of the demo is found instead: `locate`
+# reads it out of the accessibility tree and `$NAME` expands to it. Those dumps
+# cost about three seconds each, so every one of them is in the setup half —
+# mid-recording it would be three seconds of frozen screen.
+
+serial   emulator-5556
+out      build/uidemo/move_tile_dark
+install  app/src/main/res/raw/move_tile_dark.mp4
+fps      24
+width    560
+finger   28
+offset   0.0
+tail     1.6
+hold     1.3
+fadeout  1.05
+fadecolor black
+
+# --- Setup: the starting state, un-recorded. ---
+#
+# The demo is what moves the tile, so it has to be put back each run. The size
+# has to come from the real prompt: `set-tiles` can place a tile but not size
+# one, and the clip wants the labelled tile rather than the bare icon.
+shell    cmd uimode night yes
+wait     2500
+shell    cmd statusbar remove-tile com.airtone.debug/com.airtone.ui.switcher.SwitchTileService
+wait     1200
+shell    am force-stop com.airtone.debug
+wait     500
+shell    am start -n com.airtone.debug/com.airtone.MainActivity
+wait     3000
+locate   GEAR Settings
+tap      $GEAR
+wait     1800
+locate   ROW setting_add_tile
+tap      $ROW
+wait     2200
+locate   LARGE Large format
+tap      $LARGE
+wait     900
+locate   ADD Add tile
+tap      $ADD
+wait     2800
+key      BACK                     # dismiss our own "Tile added" dialog
+wait     1200
+
+# An explicit tile list, so the clip is not a tour of whatever this AVD had:
+# four labelled tiles, four bare ones, and Speakers last where Android puts it.
+shell    cmd statusbar set-tiles 'wifi,bt,cell,dnd,flashlight,battery,alarm,cast,custom(com.airtone.debug/com.airtone.ui.switcher.SwitchTileService)'
+wait     3000
+
+# Open the editor once just to read the two positions the recording needs.
+home
+wait     900
+swipe    672 8 672 1400 400
+wait     700
+swipe    672 1000 672 2700 400
+wait     1200
+tap      1227 1683
+wait     2000
+locate   SPEAKERS Speakers
+locate   MODES Modes
+key      BACK
+wait     900
+home
+wait     1200
+
+record
+
+home
+wait     700
+swipe    672 8 672 1400 850 delay=600 linger=680   # pull the shade down
+wait     1300
+swipe    672 1000 672 2700 850 delay=600 linger=620  # again, for the whole grid
+wait     1900                      # Speakers is the last tile, at the bottom
+tap      1227 1683                 # the edit pencil
+wait     1900
+drag     $SPEAKERS $MODES 2000     # drop it in front of Modes
+wait     1600
+tap      129 270                   # back — leaving the editor is what saves it
+wait     1800                      # long enough to see the new first four

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.widget.Toast
 import com.airtone.AirToneApplication
 import com.airtone.R
 import com.airtone.model.SessionState
@@ -116,14 +117,28 @@ class SwitchTileService : TileService() {
          * knowing to open the Quick Settings editor and scroll a list of every
          * tile on the device to find this one. Declining is remembered by the
          * platform; asking again from the same place is harmless.
+         *
+         * A tile that was already there needs no more than the toast. One that
+         * has just arrived landed at the end of the shade, where the user did
+         * not ask for it and cannot be given it — so [onAdded] raises
+         * [TileAddedDialog], which shows the gesture that moves it.
          */
-        fun requestAdd(context: Context) {
+        fun requestAdd(context: Context, onAdded: () -> Unit) {
             context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
                 ComponentName(context, SwitchTileService::class.java),
                 context.getString(R.string.tile_label),
                 Icon.createWithResource(context, R.drawable.ic_tile_speaker),
                 context.mainExecutor,
-            ) { /* The outcome is the tile appearing or not; nothing to add. */ }
+            ) { result ->
+                when (result) {
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> onAdded()
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                        Toast.makeText(context, "Already in Quick Settings.", Toast.LENGTH_SHORT)
+                            .show()
+                    // Declined, or refused for a reason the user cannot act on.
+                    else -> Unit
+                }
+            }
         }
     }
 }
