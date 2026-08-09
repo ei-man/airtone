@@ -41,7 +41,9 @@ were handed the same RTP timeline. Every sink carries the same captured audio,
 so nothing else demonstrates a shared clock.
 """
 import argparse
+import ctypes
 import json
+import signal
 import socket
 import struct
 import subprocess
@@ -256,16 +258,29 @@ threading.Thread(target=audio_loop, daemon=True).start()
 threading.Thread(target=control_loop, daemon=True).start()
 threading.Thread(target=timing_loop, daemon=True).start()
 
+# A publisher that outlives this process advertises a receiver with nothing
+# listening behind it, for as long as the machine stays up. The `finally` below
+# cannot be relied on -- a SIGKILL or a closed terminal never runs it -- so the
+# kernel is asked to do it instead. libc is resolved before the fork because
+# preexec_fn runs in a threaded child, where only the bare syscall is safe.
+_libc = ctypes.CDLL("libc.so.6", use_errno=True)
+
+
+def _die_with_parent():
+    _libc.prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
+
+
 # Advertise. An explicit address record is required or avahi publishes the
 # docker bridge IPs, which the phone cannot reach.
 publishers = [
-    subprocess.Popen(["avahi-publish", "-a", "-R", ALIAS, HOST]),
+    subprocess.Popen(["avahi-publish", "-a", "-R", ALIAS, HOST],
+                     preexec_fn=_die_with_parent),
     subprocess.Popen([
         "avahi-publish", "-s", "-H", ALIAS,
         SERVICE_NAME, "_raop._tcp", str(RTSP_PORT),
         "txtvers=1", "ch=2", "cn=0,1", "et=0", "sr=44100", "ss=16", "pw=false",
         "vn=65537", "tp=UDP", "vs=130.14", "am=AirPort4,107", "md=0,1,2", "sf=0x4",
-    ]),
+    ], preexec_fn=_die_with_parent),
 ]
 note("advertising %s on %s:%d (audio %d, control %d, timing %d)"
      % (LABEL, HOST, RTSP_PORT, AUDIO_PORT, CONTROL_PORT, TIMING_PORT))
