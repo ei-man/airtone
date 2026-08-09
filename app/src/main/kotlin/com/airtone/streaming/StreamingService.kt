@@ -626,13 +626,6 @@ class StreamingService : Service() {
         link.linkEstablishedAtNanos = System.nanoTime()
         link.reconnecting = false
         link.stage = ReceiverStatus.Stage.Streaming
-
-        // A level set on the slider before this speaker was connected to. It
-        // has to be written here rather than by the caller of setVolume,
-        // because until this moment there was no session to write it to. Absent
-        // in the ordinary case, and then the speaker's own level stands — which
-        // is why this cannot simply replay the last level we remember.
-        controller.claimRequestedVolume(link.id)?.let(link::submitVolume)
     }
 
     /**
@@ -668,6 +661,7 @@ class StreamingService : Service() {
             it.open(
                 groupTimestamp = group?.groupTimestamp,
                 groupLatencyFrames = group?.groupLatencyFrames,
+                initialVolumeLevel = controller.levelFor(target.id),
             )
         }
     }

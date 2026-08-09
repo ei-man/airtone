@@ -3,6 +3,7 @@ package com.airtone.streaming
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.airtone.model.AirPlayVolume
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionHealth
@@ -43,20 +44,37 @@ class StreamingController(private val context: Context) {
     val volumeLevels: StateFlow<Map<String, Int>> = _volumeLevels.asStateFlow()
 
     /**
-     * Levels a user set on a speaker that was not connected at the time, which
-     * the service applies once it is.
-     *
-     * Kept apart from [_volumeLevels] because the two mean different things and
-     * only one of them may override a speaker. A level in there might be
-     * nothing more than the last thing that speaker reported, and starting a
-     * session by writing that number back would move the volume of a speaker
-     * somebody had since turned down at the speaker itself. An entry here was
-     * asked for, in the app, by a person who could see the slider.
-     *
-     * Cleared once applied, so it never becomes a stale preference that quietly
-     * overrides the speaker forever.
+     * Writes a level through to [com.airtone.settings.AirToneSettings], installed
+     * by `AppContainer`. Null in tests and until the graph is built.
      */
-    private val requestedVolumes = ConcurrentHashMap<String, Int>()
+    @Volatile
+    internal var persistVolume: ((String, Int) -> Unit)? = null
+
+    /**
+     * Fills in levels from a previous run, without disturbing any the user has
+     * already moved this time.
+     *
+     * Absent keys only, because loading the store is asynchronous and a slider
+     * dragged the moment the app opens must not be overwritten by the number it
+     * was showing before.
+     */
+    internal fun seedVolumes(saved: Map<String, Int>) {
+        _volumeLevels.value = saved + _volumeLevels.value
+    }
+
+    /**
+     * The level to open a session at, which is whatever the slider shows —
+     * remembered from this run or a previous one, or [AirPlayVolume.DEFAULT_LEVEL]
+     * for a speaker never streamed to.
+     *
+     * The single answer to "how loud is this speaker", resolved here so the
+     * slider and the handshake cannot disagree. Deliberately not a question
+     * asked of the speaker: RAOP can only report a level inside a session that
+     * has already started, so the remembered one is the only answer available
+     * before the handshake, and so is the only one worth having after it.
+     */
+    internal fun levelFor(receiverId: String): Int =
+        _volumeLevels.value[receiverId] ?: AirPlayVolume.DEFAULT_LEVEL
 
     /**
      * Receivers picked by the UI, waiting for the service to collect them.
@@ -72,13 +90,14 @@ class StreamingController(private val context: Context) {
      * Requests a receiver volume change, from the in-app slider.
      *
      * A speaker that is not in the session has no RTSP connection to write to,
-     * and there is no way to ask RAOP for one either — so the level is held
-     * until the speaker joins, and the service applies it as part of joining.
-     * That is the whole of what "set the volume before you start" can mean.
+     * so the level is only recorded; the session applies it as part of its
+     * handshake. That is the whole of what "set the volume before you start"
+     * can mean.
      */
     fun setVolume(receiverId: String, level: Int) {
         val clamped = level.coerceIn(0, 100)
         _volumeLevels.value = _volumeLevels.value + (receiverId to clamped)
+        persistVolume?.invoke(receiverId, clamped)
 
         if (_state.value.statusFor(receiverId)?.isLive == true) {
             context.startService(
@@ -87,8 +106,6 @@ class StreamingController(private val context: Context) {
                     putExtra(StreamingService.EXTRA_VOLUME_LEVEL, clamped)
                 },
             )
-        } else {
-            requestedVolumes[receiverId] = clamped
         }
     }
 
@@ -155,16 +172,6 @@ class StreamingController(private val context: Context) {
     }
 
     /**
-     * The level a user asked for while this receiver was not connected, taken
-     * exactly once.
-     *
-     * Read by the service at the moment a link finishes its handshake, where
-     * the alternative is adopting whatever the speaker itself reports.
-     */
-    internal fun claimRequestedVolume(receiverId: String): Int? =
-        requestedVolumes.remove(receiverId)
-
-    /**
      * Installed by [StreamingService] for as long as a remote volume session
      * exists, and null the rest of the time.
      */
@@ -217,7 +224,16 @@ class StreamingController(private val context: Context) {
      * covers every speaker the list can draw a slider for.
      */
     internal fun reportVolumes(levels: Map<String, Int>) {
-        _volumeLevels.value = _volumeLevels.value + levels
+        val previous = _volumeLevels.value
+        _volumeLevels.value = previous + levels
+
+        // The volume keys and the system volume panel move speakers without
+        // going through setVolume, so this is where those changes are made
+        // durable. Only the ones that moved: publish() runs on every stage
+        // change and would otherwise rewrite the whole store each time.
+        levels.forEach { (id, level) ->
+            if (previous[id] != level) persistVolume?.invoke(id, level)
+        }
     }
 
     /** Collected by the service once, when it acts on the intent for [id]. */

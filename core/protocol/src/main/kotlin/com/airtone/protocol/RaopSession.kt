@@ -206,8 +206,18 @@ class RaopSession(
      * exactly where the group is. Both or neither: a joiner that negotiated its
      * own depth would be told to play the same frame at a different instant,
      * which is an echo.
+     *
+     * [initialVolumeLevel] is written to the receiver during the handshake, in
+     * the order a working sender uses, so the speaker never plays a note at a
+     * level nobody chose. Required, and with no default of its own: what an
+     * unheard-of speaker should start at is the app's policy, not the
+     * protocol's.
      */
-    fun open(groupTimestamp: Int? = null, groupLatencyFrames: Int? = null) {
+    fun open(
+        groupTimestamp: Int? = null,
+        groupLatencyFrames: Int? = null,
+        initialVolumeLevel: Int,
+    ) {
         require((groupTimestamp == null) == (groupLatencyFrames == null)) {
             "a joiner needs both the group timestamp and the group's depth, or neither"
         }
@@ -236,7 +246,7 @@ class RaopSession(
         var lastError: Exception? = null
         for ((index, candidate) in candidates.withIndex()) {
             try {
-                openWith(candidate, groupTimestamp, groupLatencyFrames)
+                openWith(candidate, groupTimestamp, groupLatencyFrames, initialVolumeLevel)
                 return
             } catch (e: ReceiverBusyException) {
                 throw e // Retrying with another codec cannot help.
@@ -256,6 +266,7 @@ class RaopSession(
         candidate: AudioCodec,
         groupTimestamp: Int?,
         groupLatencyFrames: Int?,
+        initialVolumeLevel: Int,
     ) {
         val capabilities = receiver.capabilities
         codec = candidate
@@ -392,18 +403,14 @@ class RaopSession(
         client.setProgress(start = nextTimestamp, current = nextTimestamp, end = nextTimestamp)
         sendMetadata(title = "AirTone", artist = "System audio", album = null)
 
-        // Adopt whatever level the receiver is already at rather than forcing
-        // one: overriding it means every session starts by changing the volume
-        // of someone's speakers behind their back. Only fall back to a default
-        // if the receiver will not say, and keep that conservative.
-        val reported = runCatching { client.getVolume() }.getOrNull()
-        volumeLevel = if (reported != null) {
-            AirPlayVolume.decibelsToLevel(reported)
-        } else {
-            client.setVolume(AirPlayVolume.levelToDecibels(DEFAULT_VOLUME_LEVEL))
-            DEFAULT_VOLUME_LEVEL
-        }
-        log.log(LogCategory.RTSP, "initial volume level $volumeLevel (receiver reported ${reported ?: "nothing"})")
+        // Written, never read back. The sender owns the level: the app shows a
+        // slider for a speaker long before there is a session to ask, so the
+        // remembered level is the only one it can offer beforehand, and a
+        // session that adopted the speaker's instead would contradict the
+        // slider the user just set.
+        volumeLevel = initialVolumeLevel.coerceIn(0, 100)
+        client.setVolume(AirPlayVolume.levelToDecibels(volumeLevel))
+        log.log(LogCategory.RTSP, "initial volume level $volumeLevel")
     }
 
     /**
@@ -455,7 +462,7 @@ class RaopSession(
 
     /** Last known receiver level, 0-100. */
     @Volatile
-    var volumeLevel: Int = DEFAULT_VOLUME_LEVEL
+    var volumeLevel: Int = AirPlayVolume.DEFAULT_LEVEL
         private set
 
     /** Sets the receiver's volume from a 0-100 level. */
@@ -466,17 +473,6 @@ class RaopSession(
             runCatching { client.setVolume(AirPlayVolume.levelToDecibels(clamped)) }
                 .onFailure { log.log(LogCategory.RTSP, "volume change rejected: ${it.message}") }
         }
-    }
-
-    /**
-     * Asks the receiver what its volume actually is, since it can be changed
-     * from its own controls or another app. Returns null if it will not say.
-     */
-    fun readVolumeLevel(): Int? {
-        val decibels = synchronized(rtspLock) {
-            runCatching { client.getVolume() }.getOrNull()
-        } ?: return null
-        return AirPlayVolume.decibelsToLevel(decibels).also { volumeLevel = it }
     }
 
     /**
@@ -860,10 +856,5 @@ class RaopSession(
          */
         const val LINK_SILENCE_TIMEOUT_NANOS = 120_000_000_000L
 
-        /**
-         * Used only when a receiver will not report its current level. Kept
-         * conservative so a session cannot start at full volume.
-         */
-        const val DEFAULT_VOLUME_LEVEL = 35
     }
 }

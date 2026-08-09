@@ -72,6 +72,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.airtone.R
+import com.airtone.model.AirPlayVolume
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
@@ -163,11 +164,13 @@ fun ReceiverListScreen(
 @Composable
 private fun StatusLine(session: SessionState) {
     val failure = session as? SessionState.Failed
+    val volumeHint = "You can set the volume before starting the stream to a speaker."
     Text(
         text = when {
             failure != null -> failure.message
-            session.isActive -> "Turn on a speaker to add it, or tap one to move the audio"
-            else -> "Select a speaker to stream to"
+            session.isActive ->
+                "Turn on a speaker to add it, or tap one to move the audio. $volumeHint"
+            else -> "Tap a speaker to stream to it. $volumeHint"
         },
         style = MaterialTheme.typography.bodyMedium,
         color = if (failure != null) {
@@ -557,7 +560,7 @@ private fun ReceiverRow(
         slider = if (caps.isSupported) {
             {
                 VolumeSlider(
-                    level = level ?: UNKNOWN_LEVEL,
+                    level = level ?: AirPlayVolume.DEFAULT_LEVEL,
                     description = "Volume for ${receiver.displayName}",
                     onChange = onVolumeChange,
                     active = member,
@@ -688,7 +691,7 @@ private fun SpeakerListItem(
         // that ListItem would centre the glyph and the button against it
         // instead of against the name.
         slider?.let {
-            Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) { it() }
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) { it() }
         }
     }
 }
@@ -846,9 +849,6 @@ private const val SEARCH_PATIENCE_SECONDS = 20
 
 /** How long a failed receiver keeps its row before it clears itself. */
 private const val FAILURE_LINGER_SECONDS = 15
-
-/** RAOP cannot report a level without a session, so an unconnected speaker has none to show. */
-private const val UNKNOWN_LEVEL = 50
 
 /** The M3 icon-button container, for the rows that hold a placeholder instead. */
 private val BUTTON_SIZE = 40.dp

@@ -11,6 +11,11 @@ import com.airtone.settings.PasswordVault
 import com.airtone.streaming.LocalPlaybackSilencer
 import com.airtone.streaming.StreamingController
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Manual dependency container.
@@ -40,7 +45,23 @@ class AppContainer(context: Context) {
         NsdRaopDiscovery(appContext, log = protocolLog.sinkFor(LogCategory.MDNS))
     }
 
-    val streaming: StreamingController by lazy { StreamingController(appContext) }
+    /**
+     * Whatever has to outlive a screen but not the process. Never cancelled:
+     * the container lives as long as the app does.
+     */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val streaming: StreamingController by lazy {
+        StreamingController(appContext).also { controller ->
+            controller.persistVolume = { id, level ->
+                scope.launch { settings.setReceiverVolume(id, level) }
+            }
+            // Seeded after the hook is installed, and merged under whatever is
+            // already there, so a slider touched during this first disk read
+            // wins over the value it is being told about.
+            scope.launch { controller.seedVolumes(settings.receiverVolumes.first()) }
+        }
+    }
 
     val settings: AirToneSettings by lazy { AirToneSettings(appContext) }
 

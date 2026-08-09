@@ -95,7 +95,20 @@ private fun AirToneApp(
                 sessionState = sessionState,
                 volumeLevels = volumeLevels,
                 showTechnicalDetails = showTechnicalDetails,
-                onVolumeChange = controller::setVolume,
+                onVolumeChange = { id, level ->
+                    controller.setVolume(id, level)
+                    // Moving one of several playing speakers off the others is
+                    // what Different means, so the mode follows the gesture.
+                    // Only the setting is written, never setGroupVolumeSpread:
+                    // that would restore the offsets Same replaced and undo the
+                    // drag that got here.
+                    val playing = sessionState.activeReceivers
+                    if (!scaleGroupVolume && playing.size > 1 &&
+                        playing.any { it.receiver.id == id }
+                    ) {
+                        scope.launch { settings.setScaleGroupVolume(true) }
+                    }
+                },
                 onGroupVolumeChange = controller::setGroupVolume,
                 scaleVolume = scaleGroupVolume,
                 onScaleVolumeChange = {

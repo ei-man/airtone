@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.airtone.model.AudioCodec
@@ -142,6 +143,27 @@ class AirToneSettings(context: Context) {
     }
 
     /**
+     * The level last set on each speaker, keyed by [com.airtone.model.Receiver.id].
+     *
+     * One preference key per receiver rather than one encoded map: ids are mDNS
+     * service names and carry `@`, spaces and whatever else the owner typed, so
+     * there is no delimiter an encoded form could be trusted with.
+     */
+    val receiverVolumes: Flow<Map<String, Int>> = store.data.map { preferences ->
+        buildMap {
+            preferences.asMap().forEach { (key, value) ->
+                if (key.name.startsWith(VOLUME_PREFIX) && value is Int) {
+                    put(key.name.removePrefix(VOLUME_PREFIX), value)
+                }
+            }
+        }
+    }
+
+    suspend fun setReceiverVolume(receiverId: String, level: Int) {
+        store.edit { it[intPreferencesKey(VOLUME_PREFIX + receiverId)] = level }
+    }
+
+    /**
      * Reads a setting from a non-coroutine thread.
      *
      * Only for the audio/streaming path, which is plain threads by design. Never
@@ -158,5 +180,6 @@ class AirToneSettings(context: Context) {
         val BUFFER_DEPTH = stringPreferencesKey("buffer_depth")
         val ADAPTIVE_WIFI = booleanPreferencesKey("adaptive_wifi_lock")
         val SCALE_GROUP_VOLUME = booleanPreferencesKey("scale_group_volume")
+        const val VOLUME_PREFIX = "receiver_volume."
     }
 }

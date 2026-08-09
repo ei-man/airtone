@@ -25,6 +25,15 @@ object AirPlayVolume {
     /** Sentinel meaning muted; not a point on the usable scale. */
     const val MUTE_DB = -144f
 
+    /**
+     * Where a speaker the app has never streamed to starts.
+     *
+     * The one default there is: the slider shows it, and a session opens at
+     * whatever the slider shows. Kept conservative, because the first time a
+     * speaker plays is the worst time to discover it was set loud.
+     */
+    const val DEFAULT_LEVEL = 20
+
     /** Converts a 0-100 level to the dB value to send. 0 means mute. */
     fun levelToDecibels(level: Int): Float {
         val clamped = level.coerceIn(0, 100)
