@@ -16,4 +16,11 @@
       constraint is hue, not contrast.
     -->
     <color name="ic_launcher_foreground">#216C2A</color>
+
+    <!--
+      AMBER_PALETTE's `background`, verbatim: Amber is ThemeColor.DEFAULT, and
+      the splash cannot do better than the default - it is drawn before the
+      process exists, so the palette in DataStore is unreadable from here.
+    -->
+    <color name="window_background">#FFF8F4</color>
 </resources>

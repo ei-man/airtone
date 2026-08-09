@@ -1,9 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.AirTone" parent="android:Theme.Material.Light.NoActionBar" />
+    <!--
+      The platform parents are split out so `values-night` can swap them for the
+      dark ones without restating every item below.
+    -->
+    <style name="Base.Theme.AirTone" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Base.Theme.AirTone.Dialog" parent="android:Theme.Material.Light.Dialog.NoActionBar" />
+
+    <!--
+      The system splash screen paints windowSplashScreenBackground, falling back
+      to windowBackground - neither of which Compose can reach, since it is drawn
+      before the process starts. Without both, launching in dark mode flashes the
+      platform theme's white.
+    -->
+    <style name="Theme.AirTone" parent="Base.Theme.AirTone">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:windowSplashScreenBackground">@color/window_background</item>
+    </style>
 
     <!-- Floats the speaker picker over whatever is on screen. -->
-    <style name="Theme.AirTone.Dialog" parent="android:Theme.Material.Light.Dialog.NoActionBar">
+    <style name="Theme.AirTone.Dialog" parent="Base.Theme.AirTone.Dialog">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsFloating">true</item>
         <item name="android:backgroundDimEnabled">true</item>
