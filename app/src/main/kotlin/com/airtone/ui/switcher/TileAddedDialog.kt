@@ -173,6 +173,7 @@ private class LoopingVideoView(context: Context) :
  * The clip's own aspect. `TextureView` stretches to whatever box it is given,
  * and a squashed phone is the first thing anyone notices, so the box is shaped
  * to the video rather than the other way round. `tools/uidemo.py` sets this:
- * it is `width` over the height it derives from the device.
+ * it is `width` over the height it derives from that script's `frame`, which is
+ * the part of the display worth showing rather than all of it.
  */
-private const val CLIP_ASPECT = 560f / 1246f
+private const val CLIP_ASPECT = 720f / 1018f

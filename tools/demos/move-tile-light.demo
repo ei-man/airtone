@@ -8,14 +8,9 @@
 # app's own splash and notifications snoozed, so the shade is clean and
 # on-brand. See AGENTS.md, "Recording a UI demo".
 #
-# Identical to move-tile-dark.demo but for the uimode and fade colour. The
-# dialog that plays this follows the system theme, and a dark shade inside a
-# light dialog reads as a screenshot of somebody else's phone.
-#
-# `delay` and `linger` on the swipes are drawing-only. The shade opens as a
-# fling *after* the gesture rather than following it, so they hold the finger
-# at the top until the fling fires and then keep it moving through the shade's
-# own animation, which is the only way the two appear connected.
+# The ring is dark and the dim is lighter than the dark script's: a white
+# ring on a white shade is not a ring, and black at 0.5 over a light surface
+# reads as a fault rather than as emphasis.
 #
 # Fixed coordinates are raw device pixels at 1344x2992, read off a screenshot.
 # Anything whose position is the point of the demo is found instead: `locate`
@@ -27,21 +22,52 @@ serial   emulator-5556
 out      build/uidemo/move_tile_light
 install  app/src/main/res/raw/move_tile_light.mp4
 fps      24
-width    560
-finger   28
+width    720
+
+# The tiles live in the top two thirds; the rest is wallpaper. The dialog fits
+# the clip to a box, so dropping the empty part is what makes the tiles bigger.
+frame    0 0 1344 1900
+
+finger   36
 offset   0.0
-tail     1.6
-hold     1.3
-fadeout  1.05
+tail     0.4
+hold     2.6
+# Fading out is what marks the end. The clip loops, and a cross-dissolve back
+# to the beginning reads as a jump rather than as a repeat.
+loopfade 0
+fadein   0.35
+fadeout  0.8
 fadecolor white
+spotcolor 28,30,34
+spotdim   255,255,255
+spotscrim 0.55
 
 # --- Setup: the starting state, un-recorded. ---
 #
 # The demo is what moves the tile, so it has to be put back each run. The size
 # has to come from the real prompt: `set-tiles` can place a tile but not size
 # one, and the clip wants the labelled tile rather than the bare icon.
+# Whatever the last run left open — the shade sits over `am start`, and then
+# every `locate` below matches the scrim instead of the app.
+shell    cmd statusbar collapse
+home
+wait     800
+
 shell    cmd uimode night no
 wait     2500
+
+# The status bar is the tell that separates a product shot from a screen
+# recording: a carrier name, somebody's battery, whatever time it happened to
+# be. Demo mode fixes all three, and survives until `exit`.
+shell    settings put global sysui_demo_allowed 1
+shell    am broadcast -a com.android.systemui.demo -e command enter
+shell    am broadcast -a com.android.systemui.demo -e command clock -e hhmm 1000
+shell    am broadcast -a com.android.systemui.demo -e command network -e wifi show -e level 4
+shell    am broadcast -a com.android.systemui.demo -e command network -e mobile show -e datatype 5g -e level 4
+shell    am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false
+shell    am broadcast -a com.android.systemui.demo -e command notifications -e visible false
+wait     900
+
 shell    cmd statusbar remove-tile com.airtone.debug/com.airtone.ui.switcher.SwitchTileService
 wait     1200
 shell    am force-stop com.airtone.debug
@@ -65,36 +91,62 @@ wait     1200
 
 # An explicit tile list, so the clip is not a tour of whatever this AVD had:
 # four labelled tiles, four bare ones, and Speakers last where Android puts it.
+# The four are the ones a Pixel ships with, and Modes is the fourth because the
+# tile is dropped on it — that is what puts Speakers at four and Modes at five.
+# Demo mode leaves the carrier name in the status bar as the price of a Mobile
+# data tile that is not greyed out and "Unavailable": hiding the radio is the
+# only thing that removes the name, and it breaks the tile.
 shell    cmd statusbar set-tiles 'wifi,bt,cell,dnd,flashlight,battery,alarm,cast,custom(com.airtone.debug/com.airtone.ui.switcher.SwitchTileService)'
 wait     3000
 
-# Open the editor once just to read the two positions the recording needs.
+# Read every position the recording needs. `AFTER` is where Modes sits now,
+# which is the slot the tile lands in — the shade reflows so that the thing
+# being displaced ends up one along, and that is cheaper to read here than to
+# work out from a layout that does not exist yet.
 home
 wait     900
-swipe    672 8 672 1400 400
-wait     700
-swipe    672 1000 672 2700 400
-wait     1200
-tap      1227 1683
+shell    cmd statusbar expand-settings
 wait     2000
+locate   AFTER Modes
+locate   PENCIL qs_edit_mode_button
+tap      $PENCIL
+wait     2200
 locate   SPEAKERS Speakers
 locate   MODES Modes
+locate   LEAVE Navigate up
 key      BACK
 wait     900
 home
 wait     1200
 
+# Open the shade for the clip to start on. It used to open with two swipes on
+# camera, which cost four and a half seconds to teach a gesture nobody needs
+# taught — the subject is the editor, and the clip now starts at it.
+shell    cmd statusbar expand-settings
+wait     2000
+
 record
 
-home
-wait     700
-swipe    672 8 672 1400 850 delay=600 linger=680   # pull the shade down
-wait     1300
-swipe    672 1000 672 2700 850 delay=600 linger=620  # again, for the whole grid
-wait     1900                      # Speakers is the last tile, at the bottom
-tap      1227 1683                 # the edit pencil
-wait     1900
-drag     $SPEAKERS $MODES 2000     # drop it in front of Modes
-wait     1600
-tap      129 270                   # back — leaving the editor is what saves it
-wait     1800                      # long enough to see the new first four
+# Every control is ringed before it is touched, and held long enough to be
+# found. The gesture is three controls most people have never used, and a hand
+# that arrives somewhere already moving is a hand that has to be watched twice.
+#
+# The rings go in the order the hand does. Ringing the tile first, before the
+# pencil that has to be pressed to reach it, is showing someone the destination
+# before the door.
+wait      700
+highlight $PENCIL 1200           # the edit pencil, which is the first thing
+wait      250
+tap       $PENCIL
+wait      1500
+camera    1.13 672 1120 750      # close on the grid while the editor settles
+highlight $SPEAKERS 1200         # which of nine tiles is theirs, at the end
+wait      250
+drag      $SPEAKERS $MODES 2400  # carry it to the front
+wait      900
+camera    1.0 600
+highlight $LEAVE 1200            # leaving the editor is what saves it
+wait      250
+tap       $LEAVE
+wait      1100
+highlight $AFTER 1400            # and there it is, near the front
