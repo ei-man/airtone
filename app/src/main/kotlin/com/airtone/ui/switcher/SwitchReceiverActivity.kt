@@ -5,30 +5,21 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,10 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -50,10 +38,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
 import com.airtone.MainActivity
 import com.airtone.model.Receiver
-import com.airtone.model.SessionState
-import com.airtone.ui.iconRes
 import com.airtone.ui.permission.LocalNetworkPermission
 import com.airtone.ui.session.StreamingLaunchHost
+import com.airtone.ui.speakers.SpeakerControls
+import com.airtone.ui.speakers.SpeakerList
+import com.airtone.ui.speakers.speakerControls
 import com.airtone.ui.theme.AirToneTheme
 import com.airtone.ui.theme.ThemeColor
 
@@ -78,10 +67,8 @@ import com.airtone.ui.theme.ThemeColor
  * the full start flow instead — consent and all — and this is then the only
  * screen the user ever sees.
  *
- * The `+` beside a speaker adds it to what is already playing instead of
- * moving the audio to it. It deliberately does not close the panel: adding is
- * the one thing here that is plausibly done twice in a visit, which is what
- * gives the Done button its job.
+ * The list inside it is the app's own [SpeakerList], so a speaker is switched
+ * on, off and turned up here exactly as it is in the app.
  */
 class SwitchReceiverActivity : ComponentActivity() {
 
@@ -107,65 +94,42 @@ class SwitchReceiverActivity : ComponentActivity() {
             val themeColor by container.settings.themeColor
                 .collectAsStateWithLifecycle(initialValue = ThemeColor.DEFAULT)
             AirToneTheme(themeColor = themeColor) {
-                StreamingLaunchHost(onStarted = ::finish, onCancelled = ::finish) { launch ->
-                    // Discovery runs only while this is collected, so opening the
-                    // dialog is what starts the scan and closing it stops it.
-                    val receivers by container.discovery.receivers
-                        .collectAsStateWithLifecycle(initialValue = emptyList())
-                    val session by container.streaming.state.collectAsStateWithLifecycle()
-                    val members = session.activeReceivers.mapTo(HashSet()) { it.receiver.id }
-                    val groupRate = (session as? SessionState.Active)?.sampleRate
+                // Discovery runs only while this is collected, so opening the
+                // dialog is what starts the scan and closing it stops it.
+                val receivers by container.discovery.receivers
+                    .collectAsStateWithLifecycle(initialValue = emptyList())
 
-                    // Hidden rather than finished once a cold start begins: the
-                    // consent flow needs this activity alive to host it, but the
-                    // list underneath it has already served its purpose.
-                    var picking by remember { mutableStateOf(true) }
-                    if (!picking) return@StreamingLaunchHost
+                // Hidden rather than finished while a cold start runs: the
+                // consent flow needs this activity alive to host its dialogs,
+                // and stacking the panel under them reads as two screens.
+                var picking by remember { mutableStateOf(true) }
 
-                    SwitchPanel(
-                        instruction = if (members.isEmpty()) {
-                            "Tap a speaker to stream to it"
-                        } else {
-                            "Tap a speaker to move the audio there"
-                        },
-                        // A speaker at another rate cannot join this group, and
-                        // over the shade there is no room to say so — a row
-                        // with a subtitle explaining itself is a row that
-                        // belongs in the app. Dropped entirely instead.
-                        receivers = receivers.filter {
-                            it.capabilities.isSupported &&
-                                (groupRate == null || it.capabilities.sampleRate == groupRate)
-                        },
-                        memberIds = members,
-                        // Null with nothing playing, which is what keeps Stop
-                        // off the panel on a cold press.
-                        onStop = if (session.isActive) ::stopAndFinish else null,
-                        onDismiss = ::finish,
-                        onPick = { receiver ->
-                            // Moving reuses the capture grant, so no consent
-                            // prompt and no interruption; the host closes this
-                            // panel for us once it has. Only a cold start needs
-                            // the activity to stay alive to host its dialogs.
+                // With one speaker on the network there is nothing left to do
+                // here once it is on, so the switch ends the visit. With more,
+                // switching one on is rarely the last thing anybody wants.
+                fun settled() {
+                    if (receivers.size <= 1) finish() else picking = true
+                }
+
+                StreamingLaunchHost(onStarted = ::settled, onCancelled = ::settled) { launch ->
+                    val controls = speakerControls(
+                        launch = launch,
+                        onPlay = { receiver ->
                             picking = false
                             launch.play(receiver)
                         },
-                        onAdd = launch::add,
-                        onRemove = container.streaming::remove,
                     )
+
+                    if (picking) {
+                        SwitchPanel(
+                            receivers = receivers,
+                            controls = controls,
+                            onDismiss = ::finish,
+                        )
+                    }
                 }
             }
         }
-    }
-
-    /**
-     * Ends the session from the panel.
-     *
-     * A method rather than a lambda at the call site only so that passing it
-     * conditionally stays readable there.
-     */
-    private fun stopAndFinish() {
-        (application as AirToneApplication).container.streaming.stop()
-        finish()
     }
 }
 
@@ -176,123 +140,106 @@ class SwitchReceiverActivity : ComponentActivity() {
  * Looking like anything else was the only reason it felt like it came from
  * somewhere else.
  *
- * That shape is specific, and every part of it below is copied deliberately: a
- * wide rounded sheet, a centred noun for a title with the instruction under it,
- * a short progress track, full-width rows carrying their own tinted background,
- * and a filled Done in the bottom corner.
+ * The frame is that shape — a wide rounded sheet, a centred noun for a title
+ * with the instruction under it, a short progress track, and a filled Done in
+ * the bottom corner. What sits between them is the app's own list, cards and
+ * sliders and all: a panel that could only move the audio, while the app could
+ * group speakers and set their levels, was a second, worse app for the same job.
+ * There is no Stop button any more for the same reason — the switch on a
+ * speaker's row is what turns it off, and the last one off ends the session.
  *
  * Built on a bare [Dialog] rather than `AlertDialog`, whose content padding is
- * fixed — rows that stop short of the sheet's edge cannot carry a background
- * that reads as a tap target, and that is most of the effect.
+ * fixed and would inset the cards from the sheet's edge.
  * `usePlatformDefaultWidth` is off for the same reason: the platform's dialog
  * width is sized for a *message*, and this is a list of things to tap.
  */
 @Composable
 private fun SwitchPanel(
-    instruction: String,
     receivers: List<Receiver>,
-    /** Every receiver the session is playing to, by [Receiver.id]. */
-    memberIds: Set<String>,
-    /** Null when there is no session, and then no Stop button is drawn. */
-    onStop: (() -> Unit)?,
+    controls: SpeakerControls,
     onDismiss: () -> Unit,
-    onPick: (Receiver) -> Unit,
-    onAdd: (Receiver) -> Unit,
-    onRemove: (String) -> Unit,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .widthIn(max = 420.dp),
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            Column(Modifier.padding(vertical = 24.dp)) {
+        SwitchPanelContent(receivers, controls, onDismiss)
+    }
+}
+
+/**
+ * The sheet itself, outside its window.
+ *
+ * Split from [SwitchPanel] so the preview samples can draw it: a [Dialog] is a
+ * window of its own, which neither the IDE's preview pane nor the JVM render
+ * test can reach.
+ */
+@Composable
+internal fun SwitchPanelContent(
+    receivers: List<Receiver>,
+    controls: SpeakerControls,
+    onDismiss: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            // Vertical padding, not only horizontal: a list long enough to fill
+            // the window would otherwise square the sheet off against the top
+            // and bottom of the screen, and it has to read as a sheet over the
+            // shade rather than as a screen of its own.
+            .padding(horizontal = 16.dp, vertical = 24.dp)
+            .widthIn(max = 420.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Column(Modifier.padding(vertical = 24.dp)) {
+            Text(
+                text = "Speakers",
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Turn on a speaker to start streaming to it.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            )
+            Spacer(Modifier.height(16.dp))
+            ScanTrack(scanning = receivers.isEmpty())
+
+            if (receivers.isEmpty()) {
                 Text(
-                    text = "Speakers",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = instruction,
+                    text = "Looking for speakers…",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 20.dp),
                 )
-                Spacer(Modifier.height(16.dp))
-                ScanTrack(scanning = receivers.isEmpty())
-                Spacer(Modifier.height(16.dp))
+            } else {
+                // fill = false so a short list keeps the sheet short; the
+                // weight only matters once the list would outgrow the
+                // screen, and then it is what keeps Done reachable.
+                SpeakerList(
+                    receivers = receivers,
+                    controls = controls,
+                    modifier = Modifier.weight(1f, fill = false),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                )
+            }
 
-                if (receivers.isEmpty()) {
-                    Text(
-                        text = "Looking for speakers…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 20.dp),
-                    )
-                } else {
-                    // fill = false so a short list keeps the sheet short; the
-                    // weight only matters once the list would outgrow the
-                    // screen, and then it is what keeps Done reachable.
-                    Column(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp),
-                    ) {
-                        receivers.forEach { receiver ->
-                            val isMember = receiver.id in memberIds
-                            ReceiverRow(
-                                receiver = receiver,
-                                isMember = isMember,
-                                onClick = { onPick(receiver) },
-                                // Taking out the only member is Stop, which
-                                // has its own button; offering both would be
-                                // two ways to end the session, one of them
-                                // disguised as an edit.
-                                onRemove = if (isMember && memberIds.size > 1) {
-                                    { onRemove(receiver.id) }
-                                } else {
-                                    null
-                                },
-                                onAdd = if (!isMember && memberIds.isNotEmpty()) {
-                                    { onAdd(receiver) }
-                                } else {
-                                    null
-                                },
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Outlined, so Done stays the filled one. Stop is the only
-                    // thing on this panel that destroys something, and a
-                    // destructive action should not also be the shape a thumb
-                    // lands on by default — the same reason the system panels
-                    // fill Done and outline what sits beside it.
-                    if (onStop != null) {
-                        OutlinedButton(onClick = onStop) { Text("Stop") }
-                    }
-                    Button(onClick = onDismiss) { Text("Done") }
-                }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(onClick = onDismiss) { Text("Done") }
             }
         }
     }
@@ -325,85 +272,6 @@ private fun ScanTrack(scanning: Boolean) {
                     // and the rule disappears.
                     .background(MaterialTheme.colorScheme.outlineVariant),
             )
-        }
-    }
-}
-
-/**
- * One speaker: a glyph and its name.
- *
- * Nothing else. The codec used to sit under the name and was the last of the
- * protocol detail left anywhere a normal user lands — the same argument that
- * emptied the subtitle in the main list, applied one screen later. What is
- * genuinely worth knowing at a glance is which kind of thing each one is, and
- * that is a glyph rather than a word.
- *
- * A receiver the session is playing to is marked the way the system marks the
- * connected network: the whole row becomes a tinted pill and the glyph and name
- * tint with it. That replaces the tick that used to sit on the right, which said
- * the same thing again with a second icon. The tint changes lightness as well as
- * hue, so it survives without colour vision; [Icon]'s description is what carries
- * it to a screen reader, since no text says it any more.
- *
- * The glyph sits bare rather than in a tonal circle, which is the one thing the
- * system panels are firm about — a circle behind every icon turns a list of
- * rooms into a list of avatars.
- *
- * [onAdd] and [onRemove] are null when there is nothing to add to or nothing
- * left to remove, and a row with neither is exactly the row this has always
- * been: the vertical padding moved onto the name so that a 48 dp button fits
- * inside the height the pill already had, rather than growing it.
- */
-@Composable
-private fun ReceiverRow(
-    receiver: Receiver,
-    isMember: Boolean,
-    onClick: () -> Unit,
-    onAdd: (() -> Unit)?,
-    onRemove: (() -> Unit)?,
-) {
-    val colors = MaterialTheme.colorScheme
-    val trailing = onAdd ?: onRemove
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(if (isMember) colors.primaryContainer else Color.Transparent)
-            .clickable(enabled = !isMember, onClick = onClick)
-            .padding(start = 16.dp, end = if (trailing == null) 16.dp else 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = painterResource(receiver.kind.iconRes),
-            contentDescription = if (isMember) "Currently streaming here" else null,
-            tint = if (isMember) colors.onPrimaryContainer else colors.onSurfaceVariant,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.width(16.dp))
-        Text(
-            text = receiver.displayName,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (isMember) colors.onPrimaryContainer else colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(vertical = 16.dp),
-        )
-        if (onRemove != null) {
-            IconButton(onClick = onRemove) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Stop playing to ${receiver.displayName}",
-                    tint = colors.onPrimaryContainer,
-                )
-            }
-        } else if (onAdd != null) {
-            IconButton(onClick = onAdd) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Also play on ${receiver.displayName}",
-                    tint = colors.onSurfaceVariant,
-                )
-            }
         }
     }
 }

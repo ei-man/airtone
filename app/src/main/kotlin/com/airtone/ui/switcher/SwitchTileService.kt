@@ -11,6 +11,7 @@ import android.service.quicksettings.TileService
 import android.widget.Toast
 import com.airtone.AirToneApplication
 import com.airtone.R
+import com.airtone.model.Receiver
 import com.airtone.model.SessionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,13 +47,33 @@ class SwitchTileService : TileService() {
      * path to redraw something nobody is looking at. Listening while the shade
      * is open costs nothing the rest of the time.
      */
+    /**
+     * The session and the network as they were when the shade was last drawn.
+     *
+     * [onClick] needs both to answer "is this phone's whole world one speaker",
+     * and it is not a question that can be asked at the moment of the tap:
+     * discovery is a flow, and mDNS takes longer to answer than a tile press
+     * does. Both are stale by definition and both fail safe — an unexpected
+     * value only opens the picker, which is what the tile did before.
+     */
+    private var session: SessionState = SessionState.Idle
+    private var receivers: List<Receiver> = emptyList()
+
     override fun onStartListening() {
         super.onStartListening()
         val listening = CoroutineScope(Dispatchers.Main.immediate)
         scope = listening
+        val container = (application as AirToneApplication).container
         listening.launch {
-            val streaming = (application as AirToneApplication).container.streaming
-            streaming.state.collectLatest { render(it) }
+            container.streaming.state.collectLatest {
+                session = it
+                render(it)
+            }
+        }
+        // Discovery costs an mDNS listener for as long as the shade is open,
+        // which is the same bargain the picker itself makes.
+        listening.launch {
+            container.discovery.receivers.collectLatest { receivers = it }
         }
     }
 
@@ -89,7 +110,25 @@ class SwitchTileService : TileService() {
         }
     }
 
+    /**
+     * True when the only speaker this phone can see is the only speaker it is
+     * playing to — the case where a picker would offer a single row and one
+     * switch that is already on.
+     */
+    private fun playingToTheOnlySpeaker(): Boolean {
+        val only = receivers.singleOrNull() ?: return false
+        return session.activeReceivers.singleOrNull()?.receiver?.id == only.id
+    }
+
     override fun onClick() {
+        // One speaker, and it is playing: the tile is a plain off switch, and
+        // opening a panel to flip the one control it would contain is a screen
+        // nobody needed. Stopping needs no activity, so this works locked too.
+        if (playingToTheOnlySpeaker()) {
+            (application as AirToneApplication).container.streaming.stop()
+            return
+        }
+
         val open = PendingIntent.getActivity(
             this,
             0,

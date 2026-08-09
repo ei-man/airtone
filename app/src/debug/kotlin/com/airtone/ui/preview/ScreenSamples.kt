@@ -1,7 +1,13 @@
 package com.airtone.ui.preview
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import com.airtone.model.AudioCodec
 import com.airtone.model.Capabilities
@@ -11,12 +17,15 @@ import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
 import com.airtone.ui.discovery.DiscoveryUiState
 import com.airtone.ui.discovery.ReceiverListScreen
+import com.airtone.ui.speakers.SpeakerControls
+import com.airtone.ui.switcher.SwitchPanelContent
 import com.airtone.ui.theme.AirToneTheme
 import com.airtone.ui.theme.ThemeColor
 
 /**
- * The main screen in each of the states worth looking at, with fixtures instead
- * of a network.
+ * The two screens that show the speaker list — the app's own and the Quick
+ * Settings panel — in each of the states worth looking at, with fixtures
+ * instead of a network.
  *
  * Two things read this, and that is the point of it being here rather than in
  * either of them:
@@ -41,14 +50,14 @@ import com.airtone.ui.theme.ThemeColor
  * **Debug source set**, so none of it reaches a release build. It costs the
  * debug APK a few kilobytes and buys the whole loop.
  */
-enum class ReceiverListCase {
+enum class SpeakerListCase {
     /** Nothing playing: the list as a first-time user meets it. */
     IDLE,
 
     /** One speaker playing. */
     PLAYING,
 
-    /** Two speakers playing, which is what the `+` on a row leads to. */
+    /** Two speakers playing, which is what a second switch leads to. */
     GROUP,
 
     /** The same, with the diagnostic surfaces switched on in settings. */
@@ -71,57 +80,84 @@ enum class ReceiverListCase {
  * look at the light scheme or one of the fixed palettes.
  */
 @Composable
-fun ReceiverListSample(case: ReceiverListCase) {
+fun ReceiverListSample(case: SpeakerListCase) {
     AirToneTheme(themeColor = ThemeColor.MATCH_WALLPAPER, darkTheme = true) {
         ReceiverListScreen(
-            state = when (case) {
-                ReceiverListCase.EMPTY -> DiscoveryUiState.Receivers(emptyList())
-                ReceiverListCase.TROUBLE -> DiscoveryUiState.Receivers(EVERYTHING + TROUBLE)
-                else -> DiscoveryUiState.Receivers(EVERYTHING)
-            },
-            sessionState = when (case) {
-                ReceiverListCase.IDLE, ReceiverListCase.EMPTY -> SessionState.Idle
-                ReceiverListCase.PLAYING -> active(streaming(KITCHEN))
-                ReceiverListCase.GROUP, ReceiverListCase.TECHNICAL ->
-                    active(streaming(KITCHEN), streaming(GYM))
-
-                ReceiverListCase.TROUBLE -> active(
-                    streaming(KITCHEN),
-                    ReceiverStatus(
-                        receiver = GYM,
-                        stage = ReceiverStatus.Stage.Reconnecting(attempt = 2),
-                        codec = AudioCodec.ALAC,
-                    ),
-                    ReceiverStatus(
-                        receiver = LIVING_ROOM,
-                        stage = ReceiverStatus.Stage.Failed(
-                            message = "Already playing to another device",
-                            isBusy = true,
-                        ),
-                        codec = null,
-                    ),
-                )
-            },
-            // Living Room is deliberately absent: a speaker nobody has ever
-            // connected to has no level to show, and that is a state the row
-            // has to draw.
-            volumeLevels = mapOf(KITCHEN.id to 34, GYM.id to 21, STUDY_MAC.id to 72),
-            showTechnicalDetails = case == ReceiverListCase.TECHNICAL,
-            // Nothing here does anything. These samples are for looking at.
-            onVolumeChange = { _, _ -> },
-            onGroupVolumeChange = { _, _ -> },
-            scaleVolume = true,
-            onScaleVolumeChange = {},
-            onReceiverClick = {},
-            onPlay = {},
-            onAdd = {},
-            onRemove = {},
-            onStop = {},
-            onEnterPassword = {},
+            state = DiscoveryUiState.Receivers(receiversFor(case)),
+            controls = sampleControls(case),
             onSettings = {},
             onShowStats = {},
         )
     }
+}
+
+/**
+ * The same list as the Quick Settings tile opens it, over a scrim standing in
+ * for the shade behind it.
+ */
+@Composable
+fun SwitchPanelSample(case: SpeakerListCase) {
+    AirToneTheme(themeColor = ThemeColor.MATCH_WALLPAPER, darkTheme = true) {
+        Box(
+            modifier = Modifier.fillMaxSize().background(Color(0xCC000000)),
+            contentAlignment = Alignment.Center,
+        ) {
+            SwitchPanelContent(
+                receivers = receiversFor(case),
+                controls = sampleControls(case),
+                onDismiss = {},
+            )
+        }
+    }
+}
+
+/** Nothing here does anything. These samples are for looking at. */
+private fun sampleControls(case: SpeakerListCase) = SpeakerControls(
+    session = sessionFor(case),
+    // Living Room is deliberately absent: a speaker nobody has ever connected
+    // to has no level to show, and that is a state the row has to draw.
+    volumeLevels = mapOf(KITCHEN.id to 34, GYM.id to 21, STUDY_MAC.id to 72),
+    scaleVolume = true,
+    showTechnicalDetails = case == SpeakerListCase.TECHNICAL,
+    onVolumeChange = { _, _ -> },
+    onGroupVolumeChange = { _, _ -> },
+    onScaleVolumeChange = {},
+    onPlay = {},
+    onAdd = {},
+    onRemove = {},
+    onStop = {},
+    onEnterPassword = {},
+    onInspect = {},
+)
+
+private fun receiversFor(case: SpeakerListCase) = when (case) {
+    SpeakerListCase.EMPTY -> emptyList()
+    SpeakerListCase.TROUBLE -> EVERYTHING + TROUBLE
+    else -> EVERYTHING
+}
+
+private fun sessionFor(case: SpeakerListCase) = when (case) {
+    SpeakerListCase.IDLE, SpeakerListCase.EMPTY -> SessionState.Idle
+    SpeakerListCase.PLAYING -> active(streaming(KITCHEN))
+    SpeakerListCase.GROUP, SpeakerListCase.TECHNICAL ->
+        active(streaming(KITCHEN), streaming(GYM))
+
+    SpeakerListCase.TROUBLE -> active(
+        streaming(KITCHEN),
+        ReceiverStatus(
+            receiver = GYM,
+            stage = ReceiverStatus.Stage.Reconnecting(attempt = 2),
+            codec = AudioCodec.ALAC,
+        ),
+        ReceiverStatus(
+            receiver = LIVING_ROOM,
+            stage = ReceiverStatus.Stage.Failed(
+                message = "Already playing to another device",
+                isBusy = true,
+            ),
+            codec = null,
+        ),
+    )
 }
 
 private fun receiver(
@@ -176,24 +212,32 @@ private const val PHONE = "spec:width=411dp,height=914dp,dpi=420"
 
 @Preview(name = "Idle", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun IdlePreview() = ReceiverListSample(ReceiverListCase.IDLE)
+private fun IdlePreview() = ReceiverListSample(SpeakerListCase.IDLE)
 
 @Preview(name = "Playing", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun PlayingPreview() = ReceiverListSample(ReceiverListCase.PLAYING)
+private fun PlayingPreview() = ReceiverListSample(SpeakerListCase.PLAYING)
 
 @Preview(name = "Group", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun GroupPreview() = ReceiverListSample(ReceiverListCase.GROUP)
+private fun GroupPreview() = ReceiverListSample(SpeakerListCase.GROUP)
 
 @Preview(name = "Technical", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun TechnicalPreview() = ReceiverListSample(ReceiverListCase.TECHNICAL)
+private fun TechnicalPreview() = ReceiverListSample(SpeakerListCase.TECHNICAL)
 
 @Preview(name = "Trouble", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun TroublePreview() = ReceiverListSample(ReceiverListCase.TROUBLE)
+private fun TroublePreview() = ReceiverListSample(SpeakerListCase.TROUBLE)
 
 @Preview(name = "Empty", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun EmptyPreview() = ReceiverListSample(ReceiverListCase.EMPTY)
+private fun EmptyPreview() = ReceiverListSample(SpeakerListCase.EMPTY)
+
+@Preview(name = "Panel idle", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PanelIdlePreview() = SwitchPanelSample(SpeakerListCase.IDLE)
+
+@Preview(name = "Panel group", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PanelGroupPreview() = SwitchPanelSample(SpeakerListCase.GROUP)

@@ -4,8 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.airtone.ui.preview.ReceiverListCase
 import com.airtone.ui.preview.ReceiverListSample
+import com.airtone.ui.preview.SpeakerListCase
+import com.airtone.ui.preview.SwitchPanelSample
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
@@ -49,19 +50,19 @@ class ScreenRenderTest {
     val compose = createComposeRule()
 
     @Test
-    fun idle() = render("01-idle", ReceiverListCase.IDLE)
+    fun idle() = render("01-idle", SpeakerListCase.IDLE)
 
     @Test
-    fun playing() = render("02-playing", ReceiverListCase.PLAYING)
+    fun playing() = render("02-playing", SpeakerListCase.PLAYING)
 
     @Test
-    fun group() = render("03-group", ReceiverListCase.GROUP)
+    fun group() = render("03-group", SpeakerListCase.GROUP)
 
     @Test
-    fun technical() = render("04-technical", ReceiverListCase.TECHNICAL)
+    fun technical() = render("04-technical", SpeakerListCase.TECHNICAL)
 
     @Test
-    fun trouble() = render("05-trouble", ReceiverListCase.TROUBLE)
+    fun trouble() = render("05-trouble", SpeakerListCase.TROUBLE)
 
     /**
      * Nothing found yet, and then nothing found for long enough that the
@@ -74,7 +75,7 @@ class ScreenRenderTest {
     @Test
     fun searching() {
         compose.mainClock.autoAdvance = false
-        setScreen { ReceiverListSample(ReceiverListCase.EMPTY) }
+        setScreen { ReceiverListSample(SpeakerListCase.EMPTY) }
         compose.mainClock.advanceTimeBy(400)
         capture("06-searching")
 
@@ -84,8 +85,22 @@ class ScreenRenderTest {
         capture("07-nothing-found")
     }
 
-    private fun render(name: String, case: ReceiverListCase) {
+    @Test
+    fun panelIdle() = renderPanel("08-panel-idle", SpeakerListCase.IDLE)
+
+    @Test
+    fun panelGroup() = renderPanel("09-panel-group", SpeakerListCase.GROUP)
+
+    @Test
+    fun panelTrouble() = renderPanel("10-panel-trouble", SpeakerListCase.TROUBLE)
+
+    private fun render(name: String, case: SpeakerListCase) {
         setScreen { ReceiverListSample(case) }
+        capture(name)
+    }
+
+    private fun renderPanel(name: String, case: SpeakerListCase) {
+        setScreen { SwitchPanelSample(case) }
         capture(name)
     }
 
