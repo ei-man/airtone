@@ -119,6 +119,19 @@ fun SettingsScreen(onBack: () -> Unit) {
                 .padding(insets)
                 .verticalScroll(rememberScrollState()),
         ) {
+            Text(
+                text = "Colour",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
+            )
+            ColourPicker(
+                current = themeColor,
+                onSelect = { colour -> scope.launch { settings.setThemeColor(colour) } },
+            )
+
+            HorizontalDivider(Modifier.padding(top = 16.dp))
+
             SwitchRow(
                 title = "Mute this phone while streaming",
                 description = "Stops the same audio coming out of the phone as well " +
@@ -134,10 +147,8 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             ActionRow(
                 title = "Add the speaker tile to Quick Settings",
-                description = "Puts a tile in the shade that opens the speaker " +
-                    "picker from anywhere, to start, move or add a speaker " +
-                    "without opening AirTone first. It goes at the end of the " +
-                    "shade; you can drag it earlier from the shade's own editor.",
+                description = "Stream to your speakers with 2 taps without even " +
+                    "opening the app",
                 tag = "setting_add_tile",
                 onClick = { SwitchTileService.requestAdd(context) { tileAdded = true } },
             )
@@ -146,24 +157,10 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             HorizontalDivider()
 
-            Text(
-                text = "Colour",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
-            )
-            ColourPicker(
-                current = themeColor,
-                onSelect = { colour -> scope.launch { settings.setThemeColor(colour) } },
-            )
-
-            HorizontalDivider(Modifier.padding(top = 16.dp))
-
             SwitchRow(
-                title = "Show technical details",
-                description = "Adds the audio format and buffer figures, live " +
-                    "statistics, a speaker capability inspector, and the settings " +
-                    "below. Off by default — none of it is needed to play music.",
+                title = "Advanced mode",
+                description = "Shows technical details and unlocks advanced settings " +
+                    "as well. None of it is needed for streaming to the speakers",
                 tag = "setting_technical_details",
                 checked = showTechnicalDetails,
                 onCheckedChange = { enabled ->

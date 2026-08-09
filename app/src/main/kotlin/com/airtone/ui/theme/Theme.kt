@@ -23,37 +23,35 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
  * flat or muddy. Six hues spread around the wheel cover what anyone actually
  * wants, and every one of them has been looked at in both light and dark.
  *
- * [MATCH_WALLPAPER] is the Material You behaviour and is *not* the default.
- * It was the default until this was added, and it is what made the app look
- * like a developer tool: the scheme came from whatever wallpaper happened to
- * be set, so AirTone had no identity of its own. Kept as an option because
- * some people do want everything on their phone to match.
+ * [MATCH_WALLPAPER] is the Material You behaviour and is the default, so the
+ * app arrives looking like the rest of the phone; the fixed hues are there for
+ * anyone who wants it to look like itself instead.
  *
  * Palettes live in the generated `Palettes.kt`; see `tools/gen_palette.py`.
  */
 enum class ThemeColor(val label: String) {
+    MATCH_WALLPAPER("Match phone's theme"),
     AMBER("Amber"),
     ROSE("Rose"),
     PLUM("Plum"),
     INDIGO("Indigo"),
     TEAL("Teal"),
     FOREST("Forest"),
-    MATCH_WALLPAPER("Match my wallpaper"),
     ;
 
     internal val palette: Palette?
         get() = when (this) {
+            MATCH_WALLPAPER -> null
             AMBER -> AMBER_PALETTE
             ROSE -> ROSE_PALETTE
             PLUM -> PLUM_PALETTE
             INDIGO -> INDIGO_PALETTE
             TEAL -> TEAL_PALETTE
             FOREST -> FOREST_PALETTE
-            MATCH_WALLPAPER -> null
         }
 
     companion object {
-        val DEFAULT = AMBER
+        val DEFAULT = MATCH_WALLPAPER
 
         fun fromName(name: String?): ThemeColor =
             entries.firstOrNull { it.name == name } ?: DEFAULT
