@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.airtone.capture.CaptureChoice
+import com.airtone.capture.CaptureSource
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
 import com.airtone.ui.theme.ThemeColor
@@ -67,6 +69,40 @@ class AirToneSettings(context: Context) {
 
     suspend fun setCaptureExplained(explained: Boolean) {
         store.edit { it[CAPTURE_EXPLAINED] = explained }
+    }
+
+    /**
+     * Only the package name is kept: the label is the launcher's to change and
+     * would go stale on a rename or a change of phone language.
+     */
+    val captureChoice: Flow<CaptureChoice> = store.data.map { preferences ->
+        val app = preferences[CAPTURE_APP]
+        val source = when (preferences[CAPTURE_SOURCE]) {
+            SOURCE_SYSTEM -> CaptureSource.SystemAudio
+            SOURCE_APP -> app?.let { CaptureSource.App(it) }
+            else -> null
+        }
+        CaptureChoice(source, app)
+    }
+
+    suspend fun setCaptureSource(source: CaptureSource) {
+        store.edit { preferences ->
+            when (source) {
+                CaptureSource.SystemAudio -> preferences[CAPTURE_SOURCE] = SOURCE_SYSTEM
+                is CaptureSource.App -> {
+                    preferences[CAPTURE_SOURCE] = SOURCE_APP
+                    preferences[CAPTURE_APP] = source.packageName
+                }
+            }
+        }
+    }
+
+    /** Drops an app that is no longer installed, so the picker stops offering it. */
+    suspend fun forgetCaptureApp() {
+        store.edit { preferences ->
+            preferences.remove(CAPTURE_APP)
+            if (preferences[CAPTURE_SOURCE] == SOURCE_APP) preferences.remove(CAPTURE_SOURCE)
+        }
     }
 
     /**
@@ -180,6 +216,10 @@ class AirToneSettings(context: Context) {
         val BUFFER_DEPTH = stringPreferencesKey("buffer_depth")
         val ADAPTIVE_WIFI = booleanPreferencesKey("adaptive_wifi_lock")
         val SCALE_GROUP_VOLUME = booleanPreferencesKey("scale_group_volume")
+        val CAPTURE_SOURCE = stringPreferencesKey("capture_source")
+        val CAPTURE_APP = stringPreferencesKey("capture_app")
         const val VOLUME_PREFIX = "receiver_volume."
+        const val SOURCE_SYSTEM = "system"
+        const val SOURCE_APP = "app"
     }
 }

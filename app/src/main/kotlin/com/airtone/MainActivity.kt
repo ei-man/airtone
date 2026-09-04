@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.airtone.ui.capture.captureSourceControls
 import com.airtone.ui.discovery.DiscoveryUiState
 import com.airtone.ui.discovery.DiscoveryViewModel
 import com.airtone.ui.discovery.ReceiverDetailsScreen
@@ -58,6 +59,8 @@ private fun AirToneApp(
     StreamingLaunchHost { launch ->
         val controls = speakerControls(launch, onInspect = { selectedId = it.id })
         val session = controls.session
+        // Above the branches, so the stored choice survives other screens.
+        val capture = captureSourceControls(launch, streaming = session.isActive)
         val selected = (discoveryState as? DiscoveryUiState.Receivers)
             ?.receivers
             ?.firstOrNull { it.id == selectedId }
@@ -82,6 +85,7 @@ private fun AirToneApp(
             ReceiverListScreen(
                 state = discoveryState,
                 controls = controls,
+                capture = capture,
                 onSettings = { showSettings = true },
                 onShowStats = { showStats = true },
             )

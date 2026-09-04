@@ -32,6 +32,15 @@
     -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
+    <!-- The app picker lists launcher entries; without this, package visibility
+         reduces that list to AirTone itself. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:name=".AirToneApplication"
         android:allowBackup="true"

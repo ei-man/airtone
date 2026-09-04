@@ -3,6 +3,7 @@ package com.airtone.streaming
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.airtone.capture.CaptureSource
 import com.airtone.model.AirPlayVolume
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
@@ -239,8 +240,19 @@ class StreamingController(private val context: Context) {
     /** Collected by the service once, when it acts on the intent for [id]. */
     internal fun claim(id: String): Receiver? = handoff.remove(id)
 
-    /** Starts a session, which needs a capture grant and so an activity. */
-    fun start(receiver: Receiver, projectionResultCode: Int, projectionData: Intent) {
+    /**
+     * Starts a session, which needs a capture grant and so an activity.
+     *
+     * [source] rides in the intent rather than being read from settings by the
+     * service, so a preference write racing the consent dialog cannot send a
+     * different app than the one on screen when the user tapped.
+     */
+    fun start(
+        receiver: Receiver,
+        projectionResultCode: Int,
+        projectionData: Intent,
+        source: CaptureSource,
+    ) {
         handoff[receiver.id] = receiver
         // Active from the moment it is asked for, with no depth yet: the
         // handshake has not answered, and a zero there would be indistinguishable
@@ -257,6 +269,10 @@ class StreamingController(private val context: Context) {
             putExtra(StreamingService.EXTRA_RECEIVER_ID, receiver.id)
             putExtra(StreamingService.EXTRA_RESULT_CODE, projectionResultCode)
             putExtra(StreamingService.EXTRA_RESULT_DATA, projectionData)
+            putExtra(
+                StreamingService.EXTRA_CAPTURE_PACKAGE,
+                (source as? CaptureSource.App)?.packageName,
+            )
         }
         context.startForegroundService(intent)
     }

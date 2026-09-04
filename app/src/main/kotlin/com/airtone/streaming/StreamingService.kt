@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -247,11 +248,19 @@ class StreamingService : Service() {
             return
         }
 
+        val capturePackage = intent.getStringExtra(EXTRA_CAPTURE_PACKAGE)
+        val captureUid = capturePackage?.let { name ->
+            uidOf(name) ?: run {
+                failSession(receiver, "The app you chose to stream is no longer installed")
+                return
+            }
+        }
+
         acquireWakeLock()
 
         // Networking and the RTSP handshake must not touch the main thread.
         thread(name = connectThreadName(link)) {
-            startSession(link, resultCode, resultData, epoch)
+            startSession(link, resultCode, resultData, epoch, captureUid)
         }
     }
 
@@ -418,6 +427,7 @@ class StreamingService : Service() {
         resultCode: Int,
         resultData: Intent,
         epoch: Int,
+        captureUid: Int?,
     ) {
         var opened: RaopSession? = null
         try {
@@ -454,7 +464,7 @@ class StreamingService : Service() {
             sessionStartedAtNanos = System.nanoTime()
 
             val captureRate = deviceMixSampleRate()
-            val record = SystemAudioCapture.create(mediaProjection, captureRate)
+            val record = SystemAudioCapture.create(mediaProjection, captureRate, captureUid)
             if (record.state != AudioRecord.STATE_INITIALIZED) {
                 throw IllegalStateException("Could not initialise audio capture")
             }
@@ -1322,6 +1332,13 @@ class StreamingService : Service() {
             ?: 48_000
     }
 
+    /** The uid to scope capture to, or null if that app has gone. */
+    private fun uidOf(packageName: String): Int? = try {
+        packageManager.getApplicationInfo(packageName, 0).uid
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
+
     private fun acquireWakeLock() {
         val power = getSystemService(PowerManager::class.java)
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
@@ -1477,6 +1494,9 @@ class StreamingService : Service() {
         const val EXTRA_VOLUME_LEVEL = "volume_level"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
+
+        /** The app to capture, or absent for the whole mix. */
+        const val EXTRA_CAPTURE_PACKAGE = "capture_package"
 
         private const val TAG = "AirTone/service"
         private const val CHANNEL_ID = "streaming"

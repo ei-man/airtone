@@ -61,6 +61,9 @@ android {
 
     buildFeatures {
         compose = true
+        // Off by default since AGP 8; `foss` declares one interface, for the
+        // Shizuku user service.
+        aidl = true
     }
 
     testOptions {
@@ -101,6 +104,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
+
+    // foss only, for the same reason the accessibility service is: Play policy
+    // reads setting the capture app op as circumventing the permission framework.
+    "fossImplementation"(libs.shizuku.api)
+    "fossImplementation"(libs.shizuku.provider)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

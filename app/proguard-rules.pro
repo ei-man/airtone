@@ -3,3 +3,8 @@
 -keepclasseswithmembernames,includedescriptorclasses class com.airtone.dsp.** {
     native <methods>;
 }
+
+# The Shizuku user service is instantiated by name in another process, so R8
+# sees no reference to it. `foss` only; a no-op in `play`.
+-keep class com.airtone.shizuku.ConsentOpsService { *; }
+-keep interface com.airtone.shizuku.IConsentOps { *; }

@@ -39,12 +39,23 @@ object SystemAudioCapture {
 
     const val CHANNELS = 2
 
+    /**
+     * [matchUid] scopes the capture to one app, on uid alone: "stream this app"
+     * means everything it plays, and the platform excludes what may not be
+     * captured either way. Null takes the whole mix.
+     */
     @SuppressLint("MissingPermission") // RECORD_AUDIO is checked before the service starts.
-    fun create(projection: MediaProjection, sampleRate: Int): AudioRecord {
+    fun create(projection: MediaProjection, sampleRate: Int, matchUid: Int? = null): AudioRecord {
         val captureConfig = AudioPlaybackCaptureConfiguration.Builder(projection)
-            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-            .addMatchingUsage(AudioAttributes.USAGE_GAME)
-            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+            .apply {
+                if (matchUid == null) {
+                    addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                } else {
+                    addMatchingUid(matchUid)
+                }
+            }
             .build()
 
         val format = AudioFormat.Builder()

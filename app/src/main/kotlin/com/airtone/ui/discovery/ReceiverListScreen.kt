@@ -23,7 +23,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,10 +41,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.airtone.model.SessionState
+import com.airtone.ui.capture.CaptureSourceControls
+import com.airtone.ui.capture.CaptureSourceRow
+import com.airtone.ui.rememberOnResume
 import com.airtone.ui.speakers.SpeakerControls
 import com.airtone.ui.speakers.SpeakerList
 import com.airtone.volumekeys.VolumeKeyInterception
@@ -56,6 +55,7 @@ import kotlinx.coroutines.delay
 fun ReceiverListScreen(
     state: DiscoveryUiState,
     controls: SpeakerControls,
+    capture: CaptureSourceControls,
     onSettings: () -> Unit,
     onShowStats: () -> Unit,
 ) {
@@ -85,6 +85,8 @@ fun ReceiverListScreen(
         bottomBar = { VolumeKeyTip(visible = sessionState.streamingReceivers.isNotEmpty()) },
     ) { insets ->
         Column(Modifier.fillMaxSize().padding(insets)) {
+            CaptureSourceRow(controls = capture)
+
             if (state is DiscoveryUiState.Receivers && state.receivers.isNotEmpty()) {
                 StatusLine(session = sessionState)
             }
@@ -132,21 +134,8 @@ private fun VolumeKeyTip(visible: Boolean) {
     if (!visible) return
 
     val context = LocalContext.current
-    // Re-read on resume: the grant is given in system settings, so the answer
-    // changes while this screen is stopped and never while it is running.
-    var enabled by remember { mutableStateOf(VolumeKeyInterception.isEnabled(context)) }
+    val enabled = rememberOnResume { VolumeKeyInterception.isEnabled(context) }
     var explaining by remember { mutableStateOf(false) }
-
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                enabled = VolumeKeyInterception.isEnabled(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     if (explaining) {
         VolumeKeyHelpDialog(enabled = enabled, onDismiss = { explaining = false })

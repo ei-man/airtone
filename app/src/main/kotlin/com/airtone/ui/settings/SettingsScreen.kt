@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
+import com.airtone.capture.ConsentShortcut
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
 import com.airtone.ui.switcher.SwitchTileService
@@ -156,6 +157,12 @@ fun SettingsScreen(onBack: () -> Unit) {
             if (tileAdded) TileAddedDialog(onDismiss = { tileAdded = false })
 
             HorizontalDivider()
+
+            if (ConsentShortcut.isSupported) {
+                ConsentShortcutRow()
+
+                HorizontalDivider()
+            }
 
             SwitchRow(
                 title = "Advanced mode",
@@ -361,7 +368,7 @@ private fun ChoiceRow(label: String, tag: String, selected: Boolean, onSelect: (
 }
 
 @Composable
-private fun ActionRow(title: String, description: String, tag: String, onClick: () -> Unit) {
+internal fun ActionRow(title: String, description: String, tag: String, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()

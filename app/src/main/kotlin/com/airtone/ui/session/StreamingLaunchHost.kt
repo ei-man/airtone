@@ -3,8 +3,11 @@ package com.airtone.ui.session
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -17,7 +20,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.airtone.AirToneApplication
+import com.airtone.capture.CaptureSource
+import com.airtone.capture.ConsentShortcut
 import com.airtone.model.Receiver
+import com.airtone.ui.capture.AppPickerDialog
 import com.airtone.ui.permission.CaptureExplanationDialog
 import com.airtone.ui.permission.PasswordPromptDialog
 import kotlinx.coroutines.flow.first
@@ -31,6 +37,7 @@ class StreamingLaunch internal constructor(
     private val onPlay: (Receiver) -> Unit,
     private val onAdd: (Receiver) -> Unit,
     private val onPasswordRetry: (Receiver, Boolean) -> Unit,
+    private val onChooseApp: () -> Unit,
 ) {
     /**
      * Plays to this receiver, moving a live session there rather than starting
@@ -50,6 +57,9 @@ class StreamingLaunch internal constructor(
      * what follows the password is an add rather than a start.
      */
     fun promptForPassword(receiver: Receiver, join: Boolean) = onPasswordRetry(receiver, join)
+
+    /** Opens the app picker; hosted here because it also gates a first-ever start. */
+    fun chooseCaptureApp() = onChooseApp()
 }
 
 /**
@@ -87,6 +97,11 @@ fun StreamingLaunchHost(
     // The receiver awaiting permission grants and capture consent.
     var pendingTarget by remember { mutableStateOf<Receiver?>(null) }
 
+    /** What that start will capture, resolved before the consent dialog. */
+    var pendingSource by remember { mutableStateOf<CaptureSource>(CaptureSource.SystemAudio) }
+
+    var appPickFor by remember { mutableStateOf<AppPickRequest?>(null) }
+
     /** The receiver awaiting a password, and what to do once it has one. */
     var passwordFor by remember { mutableStateOf<PasswordRequest?>(null) }
 
@@ -104,7 +119,7 @@ fun StreamingLaunchHost(
         val target = pendingTarget
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null && target != null) {
-            controller.start(target, result.resultCode, data)
+            controller.start(target, result.resultCode, data, pendingSource)
             pendingTarget = null
             started()
         } else {
@@ -114,7 +129,7 @@ fun StreamingLaunchHost(
 
     fun requestCaptureConsent() {
         val manager = context.getSystemService(MediaProjectionManager::class.java)
-        projectionLauncher.launch(manager.createScreenCaptureIntent())
+        projectionLauncher.launch(captureIntent(manager))
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -173,7 +188,21 @@ fun StreamingLaunchHost(
      */
     suspend fun continueAfterPassword(receiver: Receiver, add: Boolean) {
         if (joinLiveSession(receiver, add)) return
+
+        // No picker is drawn where Android still asks on every start (see
+        // CaptureSourceControls.visible), so a remembered app must not be honoured.
+        val source = if (!ConsentShortcut.isActive(context)) {
+            CaptureSource.SystemAudio
+        } else {
+            // Nothing chosen yet is a first-ever start: ask before asking Android.
+            settings.captureChoice.first().source ?: run {
+                appPickFor = AppPickRequest(receiver, add)
+                return
+            }
+        }
+
         pendingTarget = receiver
+        pendingSource = source
         if (settings.captureExplained.first()) {
             requestRuntimePermissions()
         } else {
@@ -198,6 +227,22 @@ fun StreamingLaunchHost(
             passwords.put(request.receiver.id, password)
             continueAfterPassword(request.receiver, request.add)
         }
+    }
+
+    appPickFor?.let { request ->
+        AppPickerDialog(
+            onPick = { app ->
+                appPickFor = null
+                scope.launch {
+                    settings.setCaptureSource(CaptureSource.App(app.packageName))
+                    request.receiver?.let { continueAfterPassword(it, request.add) }
+                }
+            },
+            onDismiss = {
+                appPickFor = null
+                if (request.receiver != null) abandon()
+            },
+        )
     }
 
     passwordFor?.let { request ->
@@ -239,9 +284,41 @@ fun StreamingLaunchHost(
                 controller.dismissError()
                 passwordFor = PasswordRequest(receiver, wasRejected = true, add = join)
             },
+            onChooseApp = { appPickFor = AppPickRequest(receiver = null, add = false) },
         ),
     )
 }
+
+/**
+ * `setAudioRequested` only asks the consent UI to offer audio *alongside* the
+ * screen; nothing declares an audio-only request or rewords the screen-capture
+ * warning, which is why `CaptureExplanationDialog` still exists.
+ *
+ * The dialog's single-app choice does not reach the audio: the capture mix is
+ * built from usages, capture policy and manifest opt-in, and the projection's
+ * chosen app is not among its inputs, nor does the result Intent name it.
+ * It is offered anyway — a greyed-out entry reads worse than one that works
+ * for the screen and is ignored for the sound — and opened on, because a
+ * display-wide projection makes the system treat the shade as shared for the
+ * hours a session runs, though no VirtualDisplay is ever created here. Scoping
+ * the audio to an app for real is AirTone's own picker, by uid.
+ */
+private fun captureIntent(manager: MediaProjectionManager): Intent {
+    val config = if (Build.VERSION.SDK_INT >= 37) {
+        MediaProjectionConfig.Builder()
+            .setAudioRequested(true)
+            .setSourceEnabled(MediaProjectionConfig.PROJECTION_SOURCE_DISPLAY, true)
+            .setSourceEnabled(MediaProjectionConfig.PROJECTION_SOURCE_APP, true)
+            .setInitiallySelectedSource(MediaProjectionConfig.PROJECTION_SOURCE_APP)
+            .build()
+    } else {
+        MediaProjectionConfig.createConfigForUserChoice()
+    }
+    return manager.createScreenCaptureIntent(config)
+}
+
+/** A receiver waiting on an app to stream, or none when only the choice is being made. */
+private data class AppPickRequest(val receiver: Receiver?, val add: Boolean)
 
 /**
  * A receiver waiting on a password.

@@ -9,12 +9,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
+import com.airtone.capture.CaptureSource
 import com.airtone.model.AudioCodec
 import com.airtone.model.Capabilities
 import com.airtone.model.EncryptionType
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
+import com.airtone.ui.capture.CaptureSourceControls
 import com.airtone.ui.discovery.DiscoveryUiState
 import com.airtone.ui.discovery.ReceiverListScreen
 import com.airtone.ui.speakers.SpeakerControls
@@ -85,6 +87,7 @@ fun ReceiverListSample(case: SpeakerListCase) {
         ReceiverListScreen(
             state = DiscoveryUiState.Receivers(receiversFor(case)),
             controls = sampleControls(case),
+            capture = sampleCaptureSource(case),
             onSettings = {},
             onShowStats = {},
         )
@@ -128,6 +131,17 @@ private fun sampleControls(case: SpeakerListCase) = SpeakerControls(
     onStop = {},
     onEnterPassword = {},
     onInspect = {},
+)
+
+/** Drawn as the consent-shortcut build shows it; EMPTY stands in for a first run. */
+private fun sampleCaptureSource(case: SpeakerListCase) = CaptureSourceControls(
+    visible = true,
+    selected = if (case == SpeakerListCase.EMPTY) null else CaptureSource.App(MUSIC_APP),
+    lastAppPackage = if (case == SpeakerListCase.EMPTY) null else MUSIC_APP,
+    lastAppLabel = if (case == SpeakerListCase.EMPTY) null else "Music",
+    locked = sessionFor(case).isActive,
+    onSelect = {},
+    onChooseApp = {},
 )
 
 private fun receiversFor(case: SpeakerListCase) = when (case) {
@@ -191,6 +205,8 @@ private fun active(vararg statuses: ReceiverStatus) = SessionState.Active(
     bufferFrames = 88000,
     sampleRate = 44100,
 )
+
+private const val MUSIC_APP = "com.example.music"
 
 private val GYM = receiver("Gym", model = "One")
 private val KITCHEN = receiver("Kitchen", model = "One")
