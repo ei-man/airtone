@@ -11,19 +11,41 @@ package com.airtone.model
  * it is the default; the longer options are for a phone that leaves the house
  * and comes back.
  */
-enum class ReconnectWindow(
+data class ReconnectWindow(
     /** Null means never give up. */
     val seconds: Long?,
-    val label: String,
 ) {
-    MINUTE_1(60, "1 minute"),
-    MINUTES_5(300, "5 minutes"),
-    MINUTES_30(1_800, "30 minutes"),
-    UNTIL_STOPPED(null, "Until you stop it"),
-    ;
+    init {
+        require(seconds == null || seconds > 0) { "a window of $seconds seconds" }
+    }
+
+    /** "2 minutes 30 seconds", for the settings row and the log. */
+    val label: String
+        get() {
+            val total = seconds ?: return "Until you stop it"
+            val minutes = total / 60
+            val rest = total % 60
+            return listOfNotNull(
+                minutes.takeIf { it > 0 }?.let { count(it, "minute") },
+                rest.takeIf { it > 0 || minutes == 0L }?.let { count(it, "second") },
+            ).joinToString(" ")
+        }
+
+    /** Zero stands for no limit: a window of nothing is not a choice on offer. */
+    val stored: Long get() = seconds ?: 0L
 
     companion object {
-        fun fromName(name: String?): ReconnectWindow =
-            entries.firstOrNull { it.name == name } ?: MINUTES_5
+        val DEFAULT = ReconnectWindow(300)
+
+        /** Offered as they are; anything else is typed in. */
+        val PRESETS = listOf(ReconnectWindow(60), DEFAULT, ReconnectWindow(1_800), ReconnectWindow(null))
+
+        fun fromStored(seconds: Long?): ReconnectWindow = when {
+            seconds == null || seconds < 0 -> DEFAULT
+            seconds == 0L -> ReconnectWindow(null)
+            else -> ReconnectWindow(seconds)
+        }
+
+        private fun count(n: Long, unit: String) = "$n $unit${if (n == 1L) "" else "s"}"
     }
 }

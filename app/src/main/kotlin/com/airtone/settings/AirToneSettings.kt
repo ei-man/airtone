@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.airtone.capture.CaptureChoice
@@ -167,10 +168,10 @@ class AirToneSettings(context: Context) {
 
     /** How long a receiver that dropped off is retried before it is given up on. */
     val reconnectWindow: Flow<ReconnectWindow> =
-        store.data.map { ReconnectWindow.fromName(it[RECONNECT_WINDOW]) }
+        store.data.map { ReconnectWindow.fromStored(it[RECONNECT_WINDOW]) }
 
     suspend fun setReconnectWindow(window: ReconnectWindow) {
-        store.edit { it[RECONNECT_WINDOW] = window.name }
+        store.edit { it[RECONNECT_WINDOW] = window.stored }
     }
 
     /**
@@ -224,7 +225,7 @@ class AirToneSettings(context: Context) {
         val THEME_COLOR = stringPreferencesKey("theme_color")
         val BUFFER_DEPTH = stringPreferencesKey("buffer_depth")
         val ADAPTIVE_WIFI = booleanPreferencesKey("adaptive_wifi_lock")
-        val RECONNECT_WINDOW = stringPreferencesKey("reconnect_window")
+        val RECONNECT_WINDOW = longPreferencesKey("reconnect_window_seconds")
         val SCALE_GROUP_VOLUME = booleanPreferencesKey("scale_group_volume")
         val CAPTURE_SOURCE = stringPreferencesKey("capture_source")
         val CAPTURE_APP = stringPreferencesKey("capture_app")

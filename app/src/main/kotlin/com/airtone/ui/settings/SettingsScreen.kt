@@ -85,7 +85,8 @@ fun SettingsScreen(onBack: () -> Unit) {
         .collectAsStateWithLifecycle(initialValue = BufferDepth.AUTOMATIC)
     val adaptiveWifi by settings.adaptiveWifiLock.collectAsStateWithLifecycle(initialValue = true)
     val reconnectWindow by settings.reconnectWindow
-        .collectAsStateWithLifecycle(initialValue = ReconnectWindow.MINUTES_5)
+        .collectAsStateWithLifecycle(initialValue = ReconnectWindow.DEFAULT)
+    var editingReconnectWindow by remember { mutableStateOf(false) }
     val showTechnicalDetails by settings.showTechnicalDetails
         .collectAsStateWithLifecycle(initialValue = false)
     val themeColor by settings.themeColor
@@ -182,14 +183,33 @@ fun SettingsScreen(onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
-            ReconnectWindow.entries.forEach { window ->
+            ReconnectWindow.PRESETS.forEach { window ->
                 ChoiceRow(
                     window.label,
-                    tag = "reconnect_${window.name.lowercase()}",
+                    tag = "reconnect_${window.seconds ?: "until_stopped"}",
                     selected = reconnectWindow == window,
                 ) {
                     scope.launch { settings.setReconnectWindow(window) }
                 }
+            }
+            val custom = reconnectWindow !in ReconnectWindow.PRESETS
+            ChoiceRow(
+                "Custom",
+                tag = "reconnect_custom",
+                selected = custom,
+                description = if (custom) reconnectWindow.label else "Minutes and seconds of your own",
+            ) {
+                editingReconnectWindow = true
+            }
+            if (editingReconnectWindow) {
+                ReconnectWindowDialog(
+                    current = reconnectWindow,
+                    onConfirm = { window ->
+                        editingReconnectWindow = false
+                        scope.launch { settings.setReconnectWindow(window) }
+                    },
+                    onDismiss = { editingReconnectWindow = false },
+                )
             }
 
             HorizontalDivider(Modifier.padding(top = 8.dp))
@@ -383,7 +403,13 @@ private fun contentColorOn(background: Color): Color =
 
 /** [tag] goes on the radio for the same reason it goes on the switch above. */
 @Composable
-private fun ChoiceRow(label: String, tag: String, selected: Boolean, onSelect: () -> Unit) {
+private fun ChoiceRow(
+    label: String,
+    tag: String,
+    selected: Boolean,
+    description: String? = null,
+    onSelect: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -393,7 +419,16 @@ private fun ChoiceRow(label: String, tag: String, selected: Boolean, onSelect: (
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         RadioButton(selected = selected, onClick = onSelect, modifier = Modifier.testTag(tag))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Column {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            if (description != null) {
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
