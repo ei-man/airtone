@@ -385,8 +385,6 @@ class RaopSession(
         RaopPackets.writeRetransmitHeader(retransmitBuffer)
         log.log(LogCategory.RETX, "retransmit ring holds ${packetRing!!.capacity} packets")
 
-        keepAliveThread = startKeepAlive()
-
         // Anchor the clock before any audio, so the receiver knows when the
         // first packet is meant to play.
         sendSync()
@@ -411,6 +409,11 @@ class RaopSession(
         volumeLevel = initialVolumeLevel.coerceIn(0, 100)
         client.setVolume(AirPlayVolume.levelToDecibels(volumeLevel))
         log.log(LogCategory.RTSP, "initial volume level $volumeLevel")
+
+        // Last, once nothing else will use the control connection from this
+        // thread: it shares the socket, and a handshake slower than one
+        // interval would otherwise have two threads reading the same stream.
+        keepAliveThread = startKeepAlive()
     }
 
     /**
@@ -423,7 +426,19 @@ class RaopSession(
      */
     fun sendFrames(pcm: ShortArray, frames: Int, rtpTimestamp: Int) {
         if (!running) return
+        try {
+            emit(pcm, frames, rtpTimestamp)
+        } catch (e: java.io.IOException) {
+            // UDP normally fails silently, so a send that actually throws means
+            // the route is gone -- Wi-Fi dropped, or the interface changed under
+            // an access-point roam. Worth a reconnect, not worth killing the
+            // capture over.
+            reportLinkFailure(e)
+        }
+    }
 
+    /** One packet, and a failed send is the caller's to deal with. */
+    private fun emit(pcm: ShortArray, frames: Int, rtpTimestamp: Int) {
         val payloadBytes = encoder.encode(pcm, frames, payloadScratch)
         RaopPackets.writeAudioHeader(packetBuffer, sequence, rtpTimestamp, ssrc, isFirstPacket)
         System.arraycopy(payloadScratch, 0, packetBuffer, RaopPackets.AUDIO_HEADER_BYTES, payloadBytes)
@@ -440,16 +455,7 @@ class RaopSession(
         // which advances only by watching this field.
         nextTimestamp = rtpTimestamp + frames
 
-        try {
-            audioSocket.send(DatagramPacket(packetBuffer, total, address, serverPorts.audio))
-        } catch (e: java.io.IOException) {
-            // UDP normally fails silently, so a send that actually throws means
-            // the route is gone -- Wi-Fi dropped, or the interface changed under
-            // an access-point roam. Worth a reconnect, not worth killing the
-            // capture over.
-            reportLinkFailure(e)
-            return
-        }
+        audioSocket.send(DatagramPacket(packetBuffer, total, address, serverPorts.audio))
 
         isFirstPacket = false
         sequence = (sequence + 1) and 0xFFFF
@@ -558,12 +564,16 @@ class RaopSession(
 
         // Equality, not ordering: the counter wraps, so "have we gone past it"
         // has no answer that survives the boundary while "are we exactly there"
-        // does. The running check is not belt-and-braces -- sendFrames is a
-        // no-op on a closed session, so without it a session closed mid-join
-        // would spin here forever.
+        // does.
+        //
+        // A send that fails here fails the handshake or the join, and the
+        // caller deals with it. Reporting it as a link failure instead would
+        // send a session nobody has adopted yet down the reconnect path -- and
+        // since a session reports once, the adopted one could never report
+        // again: silent forever, and shown as streaming.
         var sent = 0
         while (running && nextTimestamp != target) {
-            sendFrames(silenceScratch, RaopPackets.FRAMES_PER_PACKET, nextTimestamp)
+            emit(silenceScratch, RaopPackets.FRAMES_PER_PACKET, nextTimestamp)
             sent++
         }
         if (sent > 0) {

@@ -253,7 +253,14 @@ class RtspClient(
         request("OPTIONS", "*")
     }
 
+    /**
+     * Waits only briefly for the reply. A receiver that answers at all does so
+     * in milliseconds; the one that does not is usually the reason for the
+     * teardown -- a dead link -- and every reconnect would otherwise start with
+     * a full read timeout of nothing.
+     */
     fun teardown() {
+        runCatching { socket.soTimeout = TEARDOWN_TIMEOUT_MILLIS }
         runCatching { request("TEARDOWN", announceUrl) }
     }
 
@@ -443,6 +450,8 @@ class RtspClient(
          * catch up.
          */
         const val REPLY_MATCH_BUDGET_NANOS = 10_000_000_000L
+
+        const val TEARDOWN_TIMEOUT_MILLIS = 2_000
     }
 }
 

@@ -24,6 +24,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import com.airtone.AirToneApplication
 import com.airtone.AppContainer
@@ -48,6 +49,7 @@ import com.airtone.ui.switcher.SwitchReceiverActivity
 import com.airtone.settings.AirToneSettings
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.locks.LockSupport
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
@@ -391,7 +393,7 @@ class StreamingService : Service() {
         links.remove(link.id)
         link.closed = true
         link.reconnecting = false
-        link.reconnectThread?.interrupt()
+        link.wakeReconnect()
         // Out of the fan-out before the session closes. A removed sink can be
         // handed at most the one packet already in flight and ignores it,
         // whereas a closed session left in the array takes a send error per
@@ -697,6 +699,11 @@ class StreamingService : Service() {
         synchronized(this) {
             if (!isCurrent(link) || link.reconnecting) return
             val active = streamer ?: return
+            // A link still in its handshake has nothing to rebuild: the
+            // handshake fails or succeeds on its own, and a session that comes
+            // up on a dead address reports itself. Starting a loop here would
+            // race the connect thread to adopt a session.
+            val session = link.session ?: return
 
             tolerating = link.noteControlSilenceFailure(cause)
             link.reconnecting = true
@@ -704,7 +711,7 @@ class StreamingService : Service() {
             // until it rejoins are counted against it and dropped; buffering
             // them to replay later would only put it permanently out of step
             // with the phone and with the speakers that stayed up.
-            link.session?.let { link.noteDetached(active.removeSink(it)) }
+            link.noteDetached(active.removeSink(session))
             link.stage = ReceiverStatus.Stage.Reconnecting(attempt = link.reconnects + 1)
             link.reconnectThread = thread(name = "airtone-reconnect-${link.id.takeLast(8)}") {
                 reconnectLoop(link)
@@ -728,6 +735,11 @@ class StreamingService : Service() {
     }
 
     private fun reconnectLoop(link: ReceiverLink) {
+        // Measured from the moment the link died, not from the first attempt:
+        // closing the dead session below can take a TEARDOWN timeout.
+        val window = settings.blockingRead(settings.reconnectWindow)
+        val deadline = window.seconds?.let { SystemClock.elapsedRealtime() + it * 1_000L }
+
         // The dead session's sockets and keep-alive thread have to go before a
         // new one binds; its TEARDOWN will fail and that is expected.
         runCatching { link.session?.close() }
@@ -740,14 +752,14 @@ class StreamingService : Service() {
         // twice as long to reach. That time is audio the listener loses.
         val codecOverride = link.negotiatedCodec ?: settings.blockingRead(settings.codecOverride)
         var backoffMillis = RECONNECT_BACKOFF_START_MILLIS
-        val deadline = System.nanoTime() + RECONNECT_GIVE_UP_SECONDS * 1_000_000_000L
         var attempt = 0
 
-        while (isCurrent(link) && System.nanoTime() < deadline) {
+        while (isCurrent(link) && (deadline == null || SystemClock.elapsedRealtime() < deadline)) {
             attempt++
-            val target = resolveReceiver(link.receiver)
+            var target = link.receiver
             var fresh: RaopSession? = null
             try {
+                target = resolveReceiver(link.receiver)
                 fresh = openSession(link, target, codecOverride)
                 val active = synchronized(this) { if (isCurrent(link)) streamer else null }
                     ?: throw IllegalStateException("the session ended while reconnecting")
@@ -791,12 +803,13 @@ class StreamingService : Service() {
                 return
             }
 
-            try {
-                Thread.sleep(backoffMillis)
-            } catch (e: InterruptedException) {
-                // A network came back; skip the rest of the wait and try now.
-                Thread.interrupted()
-            }
+            // A park, not a sleep cut short by interrupt(): an interrupt that
+            // lands while this thread is inside runBlocking -- re-resolving, or
+            // reading a setting -- comes out of it as InterruptedException,
+            // which uncaught on this thread takes the process down. An unpark
+            // wakes the wait and poisons nothing; one that arrives mid-attempt
+            // is kept and makes the next wait return at once, which is wanted.
+            LockSupport.parkNanos(link, backoffMillis * 1_000_000L)
             backoffMillis = (backoffMillis * 2).coerceAtMost(RECONNECT_BACKOFF_MAX_MILLIS)
         }
 
@@ -804,13 +817,13 @@ class StreamingService : Service() {
         link.reconnecting = false
         protocolLog.log(
             LogCategory.NET,
-            "giving up on ${link.receiver.displayName} after ${RECONNECT_GIVE_UP_SECONDS}s",
+            "giving up on ${link.receiver.displayName} after ${window.label}",
         )
         // This receiver alone. Whatever else is playing carries on.
         failLink(
             link,
             "Lost the connection to ${link.receiver.displayName}.",
-            "gave up after ${RECONNECT_GIVE_UP_SECONDS}s and $attempt attempt(s)",
+            "gave up after ${window.label.lowercase()} and $attempt attempt(s)",
         )
     }
 
@@ -834,13 +847,28 @@ class StreamingService : Service() {
      * Watches the network so a reconnect starts when there is something to
      * reconnect over, rather than burning the backoff against a dead radio.
      *
-     * A changed local address is treated as a link failure in its own right:
+     * Losing the Wi-Fi network, or a changed local address, is treated as a
+     * link failure in its own right. Neither reliably produces a send error:
      * after a roam onto a different subnet our sockets are bound to an address
-     * that no longer exists, and UDP will happily keep "sending" from it.
+     * that no longer exists, and UDP will happily keep "sending" from it; and
+     * a phone with mobile data routes the packets out over cellular once Wi-Fi
+     * is gone, where they vanish without a word. Left to itself the session
+     * would notice only through the two-minute silence timeout.
      */
     private fun installNetworkWatch(epoch: Int) {
         val manager = getSystemService(ConnectivityManager::class.java)
         var addresses: Set<String>? = null
+
+        // Every attached link, not just one: the network went out from under
+        // every socket in the session, so they are all equally dead.
+        fun reconnectAttached(reason: String) {
+            val attached = synchronized(this) {
+                links.values.filter { it.isAlive && !it.reconnecting }
+            }
+            attached.forEach { link ->
+                linkExecutor.execute { beginReconnect(link, IllegalStateException(reason)) }
+            }
+        }
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -848,13 +876,14 @@ class StreamingService : Service() {
                 protocolLog.log(LogCategory.NET, "network available")
                 // Cuts short whatever is left of every current backoff.
                 synchronized(this@StreamingService) {
-                    links.values.forEach { if (it.reconnecting) it.reconnectThread?.interrupt() }
+                    links.values.forEach { if (it.reconnecting) it.wakeReconnect() }
                 }
             }
 
             override fun onLost(network: Network) {
                 if (sessionEpoch != epoch) return
                 protocolLog.log(LogCategory.NET, "network lost")
+                reconnectAttached("Wi-Fi network lost")
             }
 
             /**
@@ -882,17 +911,7 @@ class StreamingService : Service() {
                         LogCategory.NET,
                         "local IPv4 address changed $previous -> $current",
                     )
-                    // Every attached link, not just one: after a roam every
-                    // socket in the session is bound to an address that no
-                    // longer exists, so they are all equally dead.
-                    val attached = synchronized(this@StreamingService) {
-                        links.values.filter { it.isAlive && !it.reconnecting }
-                    }
-                    attached.forEach { link ->
-                        linkExecutor.execute {
-                            beginReconnect(link, IllegalStateException("local address changed"))
-                        }
-                    }
+                    reconnectAttached("local address changed")
                 }
             }
         }
@@ -1279,12 +1298,12 @@ class StreamingService : Service() {
         doomed.forEach {
             it.closed = true
             it.reconnecting = false
-            it.reconnectThread?.interrupt()
+            it.wakeReconnect()
         }
-        // **Never inline.** RaopSession.close() sends TEARDOWN under rtspLock
-        // against a ten-second read timeout, and this runs on the main thread
-        // from onStartCommand: a handful of wedged receivers closed here would
-        // be tens of seconds of ANR.
+        // **Never inline.** RaopSession.close() sends TEARDOWN under rtspLock,
+        // which a wedged keep-alive can hold for a full ten-second read, and
+        // this runs on the main thread from onStartCommand: a handful of wedged
+        // receivers closed here would be tens of seconds of ANR.
         if (doomed.isNotEmpty()) linkExecutor.execute { doomed.forEach { it.release() } }
 
         projection?.let { active ->
@@ -1505,17 +1524,6 @@ class StreamingService : Service() {
 
         private const val RECONNECT_BACKOFF_START_MILLIS = 250L
         private const val RECONNECT_BACKOFF_MAX_MILLIS = 8_000L
-
-        /**
-         * How long to keep trying before admitting the receiver is gone.
-         *
-         * Unbounded retrying would hold the wake lock and keep capturing
-         * indefinitely against a speaker somebody unplugged, which is a battery
-         * cost with no possible payoff. Five minutes covers a router reboot or
-         * a long roam.
-         */
-        private const val RECONNECT_GIVE_UP_SECONDS = 300L
-
         private const val RESOLVE_TIMEOUT_MILLIS = 5_000L
     }
 }

@@ -9,6 +9,7 @@ import com.airtone.protocol.RtpClock
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.LockSupport
 
 /**
  * Everything the service knows about one receiver in the session.
@@ -86,6 +87,11 @@ class ReceiverLink(receiver: Receiver) {
 
     @Volatile
     var reconnectThread: Thread? = null
+
+    /** Cuts short the reconnect loop's current wait, if it is in one. */
+    fun wakeReconnect() {
+        reconnectThread?.let { LockSupport.unpark(it) }
+    }
 
     /**
      * Where the group clock stood when this link left the fan-out, or null
@@ -220,13 +226,14 @@ class ReceiverLink(receiver: Receiver) {
      * Closes this link down for good.
      *
      * **Blocking, and never to be called on the main thread.** `close()` sends
-     * TEARDOWN under `rtspLock` against a ten-second read timeout, so a handful
-     * of wedged receivers released inline would be tens of seconds of ANR.
+     * TEARDOWN under `rtspLock`, which a wedged keep-alive can hold for a full
+     * ten-second read, so a handful of wedged receivers released inline would
+     * be tens of seconds of ANR.
      */
     fun release() {
         closed = true
         reconnecting = false
-        reconnectThread?.interrupt()
+        wakeReconnect()
         reconnectThread = null
         volumeWorker.shutdownNow()
         pendingVolume.set(NO_VOLUME)

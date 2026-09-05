@@ -134,30 +134,59 @@ class NsdRaopDiscovery(
             }
         }
 
-        val discoveryListener = object : NsdManager.DiscoveryListener {
-            override fun onDiscoveryStarted(serviceType: String) {
-                log("discovery started for $serviceType")
-            }
+        // Replaced on every start: a listener that failed to start is done with.
+        var discoveryListener: NsdManager.DiscoveryListener? = null
 
-            override fun onServiceFound(service: NsdServiceInfo) {
-                executor.execute { track(service) }
-            }
+        fun startDiscovery() {
+            val listener = object : NsdManager.DiscoveryListener {
+                override fun onDiscoveryStarted(serviceType: String) {
+                    log("discovery started for $serviceType")
+                }
 
-            override fun onServiceLost(service: NsdServiceInfo) {
-                executor.execute { stopTracking(service.serviceName) }
-            }
+                override fun onServiceFound(service: NsdServiceInfo) {
+                    executor.execute { track(service) }
+                }
 
-            override fun onDiscoveryStopped(serviceType: String) {
-                log("discovery stopped for $serviceType")
-            }
+                override fun onServiceLost(service: NsdServiceInfo) {
+                    executor.execute { stopTracking(service.serviceName) }
+                }
 
-            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                close(DiscoveryException("Could not start mDNS discovery (error $errorCode)"))
-            }
+                override fun onDiscoveryStopped(serviceType: String) {
+                    log("discovery stopped for $serviceType")
+                }
 
-            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
-                log("stop discovery failed: $errorCode")
+                /**
+                 * Not fatal. Closing the flow with an exception would fail the
+                 * sharing coroutine -- a `shareIn` subscriber is never handed the
+                 * error -- and an unhandled failure there takes the process down.
+                 * The platform's reasons are transient (an internal error, or the
+                 * per-app listener limit while stale ones drain), so try again.
+                 */
+                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                    log("could not start discovery (error $errorCode); retrying")
+                    discoveryListener = null
+                    launch(stateDispatcher) {
+                        delay(START_RETRY_MILLIS)
+                        startDiscovery()
+                    }
+                }
+
+                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
+                    log("stop discovery failed: $errorCode")
+                }
             }
+            discoveryListener = listener
+
+            // Passing a null Network means "all networks". There is no
+            // (String, int, Executor, Listener) overload, so this is the only way
+            // to keep callbacks off the main thread.
+            nsdManager.discoverServices(
+                RaopDiscovery.SERVICE_TYPE,
+                NsdManager.PROTOCOL_DNS_SD,
+                null as Network?,
+                executor,
+                listener,
+            )
         }
 
         // Emit an empty list immediately so the UI can distinguish "searching"
@@ -203,22 +232,13 @@ class NsdRaopDiscovery(
             }
         }
 
-        // Passing a null Network means "all networks". There is no
-        // (String, int, Executor, Listener) overload, so this is the only way
-        // to keep callbacks off the main thread.
-        nsdManager.discoverServices(
-            RaopDiscovery.SERVICE_TYPE,
-            NsdManager.PROTOCOL_DNS_SD,
-            null as Network?,
-            executor,
-            discoveryListener,
-        )
+        startDiscovery()
 
         awaitClose {
             // Cancel before shutting the executor down: the probe loop runs on
             // it and would otherwise be rejected mid-flight.
             probeJob.cancel()
-            runCatching { nsdManager.stopServiceDiscovery(discoveryListener) }
+            discoveryListener?.let { runCatching { nsdManager.stopServiceDiscovery(it) } }
             serviceCallbacks.values.forEach { callback ->
                 runCatching { nsdManager.unregisterServiceInfoCallback(callback) }
             }
@@ -256,11 +276,10 @@ class NsdRaopDiscovery(
          * roughly 20-30 s, versus the 75 minutes mDNS TTL would take.
          */
         const val PROBE_INTERVAL_MILLIS = 10_000L
+
+        const val START_RETRY_MILLIS = 3_000L
     }
 }
-
-/** Discovery could not be started or was terminated by the platform. */
-class DiscoveryException(message: String) : Exception(message)
 
 /**
  * Converts a resolved service into a [Receiver], or null when it lacks a

@@ -55,6 +55,7 @@ import com.airtone.AirToneApplication
 import com.airtone.capture.ConsentShortcut
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
+import com.airtone.model.ReconnectWindow
 import com.airtone.ui.switcher.SwitchTileService
 import com.airtone.ui.switcher.TileAddedDialog
 import com.airtone.ui.theme.ThemeColor
@@ -83,6 +84,8 @@ fun SettingsScreen(onBack: () -> Unit) {
     val bufferDepth by settings.bufferDepth
         .collectAsStateWithLifecycle(initialValue = BufferDepth.AUTOMATIC)
     val adaptiveWifi by settings.adaptiveWifiLock.collectAsStateWithLifecycle(initialValue = true)
+    val reconnectWindow by settings.reconnectWindow
+        .collectAsStateWithLifecycle(initialValue = ReconnectWindow.MINUTES_5)
     val showTechnicalDetails by settings.showTechnicalDetails
         .collectAsStateWithLifecycle(initialValue = false)
     val themeColor by settings.themeColor
@@ -163,6 +166,33 @@ fun SettingsScreen(onBack: () -> Unit) {
 
                 HorizontalDivider()
             }
+
+            Text(
+                text = "Keep trying to reconnect for",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+            )
+            Text(
+                text = "How long a speaker that drops off — the Wi-Fi goes away, say " +
+                    "— is retried before AirTone gives up on it. Any other speakers " +
+                    "carry on meanwhile. Waiting keeps the stream ready to resume, " +
+                    "which costs some battery.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            ReconnectWindow.entries.forEach { window ->
+                ChoiceRow(
+                    window.label,
+                    tag = "reconnect_${window.name.lowercase()}",
+                    selected = reconnectWindow == window,
+                ) {
+                    scope.launch { settings.setReconnectWindow(window) }
+                }
+            }
+
+            HorizontalDivider(Modifier.padding(top = 8.dp))
 
             SwitchRow(
                 title = "Advanced mode",

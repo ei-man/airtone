@@ -12,6 +12,7 @@ import com.airtone.capture.CaptureChoice
 import com.airtone.capture.CaptureSource
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
+import com.airtone.model.ReconnectWindow
 import com.airtone.ui.theme.ThemeColor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -164,6 +165,14 @@ class AirToneSettings(context: Context) {
         store.edit { it[BUFFER_DEPTH] = depth.name }
     }
 
+    /** How long a receiver that dropped off is retried before it is given up on. */
+    val reconnectWindow: Flow<ReconnectWindow> =
+        store.data.map { ReconnectWindow.fromName(it[RECONNECT_WINDOW]) }
+
+    suspend fun setReconnectWindow(window: ReconnectWindow) {
+        store.edit { it[RECONNECT_WINDOW] = window.name }
+    }
+
     /**
      * Whether to raise the Wi-Fi lock to low-latency mode when the link starts
      * losing packets.
@@ -215,6 +224,7 @@ class AirToneSettings(context: Context) {
         val THEME_COLOR = stringPreferencesKey("theme_color")
         val BUFFER_DEPTH = stringPreferencesKey("buffer_depth")
         val ADAPTIVE_WIFI = booleanPreferencesKey("adaptive_wifi_lock")
+        val RECONNECT_WINDOW = stringPreferencesKey("reconnect_window")
         val SCALE_GROUP_VOLUME = booleanPreferencesKey("scale_group_volume")
         val CAPTURE_SOURCE = stringPreferencesKey("capture_source")
         val CAPTURE_APP = stringPreferencesKey("capture_app")
