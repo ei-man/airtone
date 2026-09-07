@@ -61,6 +61,8 @@ class AppContainer(context: Context) {
                 combine(merged.receivers, settings.receiverProtocols) { receivers, choices ->
                     receivers.map { it.withProtocol(choices[it.id]) }
                 }.distinctUntilChanged()
+
+            override suspend fun refresh() = merged.refresh()
         }
     }
 

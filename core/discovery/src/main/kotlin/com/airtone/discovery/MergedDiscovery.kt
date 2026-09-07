@@ -1,9 +1,11 @@
 package com.airtone.discovery
 
 import com.airtone.model.Receiver
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 /**
  * One list from AirPlay and DLNA discovery. A renderer at the same address
@@ -17,6 +19,14 @@ class MergedDiscovery(
 
     override val receivers: Flow<List<Receiver>> =
         combine(airplay.receivers, dlna.receivers, ::merge).distinctUntilChanged()
+
+    /** Both at once, so the wait is the slower of the two rather than their sum. */
+    override suspend fun refresh() {
+        coroutineScope {
+            launch { airplay.refresh() }
+            launch { dlna.refresh() }
+        }
+    }
 
     companion object {
         fun merge(airplay: List<Receiver>, renderers: List<Receiver>): List<Receiver> {

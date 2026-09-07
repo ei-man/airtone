@@ -4,9 +4,15 @@ import com.airtone.dlna.RendererDescription
 import com.airtone.dlna.SsdpReply
 import com.airtone.model.DlnaEndpoint
 import com.airtone.model.Protocol
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,5 +80,29 @@ class SsdpDiscoveryTest {
         val lists = discovery.receivers.take(2).toList()
         assertEquals("Desk", lists[1].single().displayName)
         assertEquals(2, attempts)
+    }
+
+    /**
+     * Real time rather than [runTest]'s virtual clock: the search loop runs in
+     * the discovery's own sharing scope, on Dispatchers.Default, so a test
+     * dispatcher would race ahead of it instead of driving it.
+     */
+    @Test
+    fun `refresh searches at once rather than waiting out the interval`() = runBlocking {
+        val searches = AtomicInteger()
+        val discovery = SsdpDiscovery(
+            searchIntervalMillis = 30_000,
+            search = { searches.incrementAndGet(); emptyList() },
+            describe = { null },
+        )
+
+        val collecting = launch(Dispatchers.Default) { discovery.receivers.collect {} }
+        // The first round runs as soon as there is a collector.
+        withTimeout(5_000) { while (searches.get() == 0) delay(5) }
+
+        discovery.refresh()
+
+        assertEquals(2, searches.get())
+        collecting.cancel()
     }
 }

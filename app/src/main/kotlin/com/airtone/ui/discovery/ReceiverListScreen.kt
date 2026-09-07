@@ -1,13 +1,16 @@
 package com.airtone.ui.discovery
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
@@ -22,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +60,8 @@ fun ReceiverListScreen(
     state: DiscoveryUiState,
     controls: SpeakerControls,
     capture: CaptureSourceControls,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
     onSettings: () -> Unit,
     onShowStats: () -> Unit,
 ) {
@@ -91,7 +97,11 @@ fun ReceiverListScreen(
                 StatusLine(session = sessionState)
             }
 
-            Box(Modifier.fillMaxSize()) {
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize(),
+            ) {
                 when (state) {
                     is DiscoveryUiState.Starting ->
                         CenteredMessage("Looking for speakers…", busy = true)
@@ -101,7 +111,15 @@ fun ReceiverListScreen(
                     is DiscoveryUiState.Receivers -> if (state.receivers.isEmpty()) {
                         EmptyState()
                     } else {
-                        SpeakerList(receivers = state.receivers, controls = controls)
+                        // A LazyColumn is only as tall as its content, and the
+                        // pull travels up from the scroll container: left to
+                        // wrap, a list of one speaker leaves most of the screen
+                        // dead to the gesture.
+                        SpeakerList(
+                            receivers = state.receivers,
+                            controls = controls,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
                 }
             }
@@ -270,30 +288,42 @@ private fun EmptyState() {
                 "Check the speaker is switched on, and that this phone is on " +
                 "the same Wi-Fi network as it.\n\n" +
                 "AirTone keeps looking, so one will appear here as soon as it " +
-                "is reachable.",
+                "is reachable. Pull down to search again now.",
             busy = false,
         )
     }
 }
 
+/**
+ * Scrollable although it never overflows: the pull-to-refresh gesture rides on
+ * a scroll container, and this is the state someone is most likely to pull in.
+ * The minimum height is what keeps the text centred once scrolling has taken
+ * the height away from it.
+ */
 @Composable
 private fun CenteredMessage(message: String, busy: Boolean) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        if (busy) {
-            CircularProgressIndicator()
-            Spacer(Modifier.size(16.dp))
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .fillMaxWidth()
+                .padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            if (busy) {
+                CircularProgressIndicator()
+                Spacer(Modifier.size(16.dp))
+            }
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("discovery_message"),
+            )
         }
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("discovery_message"),
-        )
     }
 }
 

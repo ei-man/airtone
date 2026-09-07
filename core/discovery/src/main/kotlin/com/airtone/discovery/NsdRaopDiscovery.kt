@@ -10,16 +10,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet4Address
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -53,6 +57,15 @@ class NsdRaopDiscovery(
      * process-wide singleton; nothing runs in it unless something is collecting.
      */
     private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * Cuts the wait between probe rounds short. Conflated because two pulls in
+     * a row still only mean "probe now".
+     */
+    private val probeNow = Channel<Unit>(Channel.CONFLATED)
+
+    /** Counted up after every probe round, which is how [refresh] knows one ran. */
+    private val rounds = MutableStateFlow(0L)
 
     override val receivers: Flow<List<Receiver>> = callbackFlow {
         // Every callback and every mutation of `found` runs on this single
@@ -211,24 +224,27 @@ class NsdRaopDiscovery(
         // audio stream itself.
         val probeJob = launch(stateDispatcher) {
             while (coroutineContext.isActive) {
-                delay(probeIntervalMillis)
+                withTimeoutOrNull(probeIntervalMillis) { probeNow.receive() }
 
                 val candidates = found.values.toList()
-                if (candidates.isEmpty()) continue
+                if (candidates.isNotEmpty()) {
+                    // Probing suspends on IO; results come back here, on the
+                    // state thread, so touching the maps stays safe.
+                    val results = candidates.map { it.id to probe.isReachable(it) }
 
-                // Probing suspends on IO; results come back here, on the state
-                // thread, so touching the maps stays safe.
-                val results = candidates.map { it.id to probe.isReachable(it) }
-
-                var unreachableCount = 0
-                for ((id, reachable) in results) {
-                    if (!reachable) unreachableCount++
-                    if (liveness.record(id, reachable)) {
-                        log("$id failed $failuresBeforeRemoval probes, dropping")
-                        stopTracking(id)
+                    var unreachableCount = 0
+                    for ((id, reachable) in results) {
+                        if (!reachable) unreachableCount++
+                        if (liveness.record(id, reachable)) {
+                            log("$id failed $failuresBeforeRemoval probes, dropping")
+                            stopTracking(id)
+                        }
                     }
+                    log("probed ${results.size}, unreachable $unreachableCount")
                 }
-                log("probed ${results.size}, unreachable $unreachableCount")
+                // Counted even with nothing to probe, so that a refresh over an
+                // empty list returns instead of waiting out its timeout.
+                rounds.value++
             }
         }
 
@@ -267,6 +283,22 @@ class NsdRaopDiscovery(
             replay = 1,
         )
 
+    /**
+     * Probes every known receiver now.
+     *
+     * This is all a pull can usefully do here: `NsdManager` browses
+     * continuously and reports an arrival within a second of the receiver
+     * advertising itself, so there is no query to repeat. What is worth
+     * hurrying is the other direction -- a receiver switched off seconds ago
+     * still sits in the resolver cache, and only a probe retires it.
+     */
+    override suspend fun refresh() {
+        val before = rounds.value
+        probeNow.trySend(Unit)
+        withTimeoutOrNull(ReceiverDiscovery.REFRESH_TIMEOUT_MILLIS) {
+            rounds.first { it != before }
+        }
+    }
 
     companion object {
 

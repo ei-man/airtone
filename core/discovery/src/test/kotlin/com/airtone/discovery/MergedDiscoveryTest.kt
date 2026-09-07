@@ -4,6 +4,9 @@ import com.airtone.model.Capabilities
 import com.airtone.model.DlnaEndpoint
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -52,5 +55,24 @@ class MergedDiscoveryTest {
         assertEquals("uuid:TV", tv.id)
         assertEquals(Protocol.DLNA, tv.protocol)
         assertEquals(Protocol.DLNA, tv.withProtocol(Protocol.AIRPLAY).protocol)
+    }
+
+    @Test
+    fun `refresh reaches both protocols`() = runTest {
+        val airplay = CountingDiscovery()
+        val dlna = CountingDiscovery()
+
+        MergedDiscovery(airplay, dlna).refresh()
+
+        assertEquals(1, airplay.refreshes)
+        assertEquals(1, dlna.refreshes)
+    }
+
+    private class CountingDiscovery : ReceiverDiscovery {
+        var refreshes = 0
+        override val receivers: Flow<List<Receiver>> = flowOf(emptyList())
+        override suspend fun refresh() {
+            refreshes++
+        }
     }
 }

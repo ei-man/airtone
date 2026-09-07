@@ -10,13 +10,16 @@ import com.airtone.model.Receiver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
@@ -45,6 +48,15 @@ class SsdpDiscovery(
 ) : ReceiverDiscovery {
 
     private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /**
+     * Cuts the wait between rounds short. Conflated because two pulls in a row
+     * still only mean "search now".
+     */
+    private val searchNow = Channel<Unit>(Channel.CONFLATED)
+
+    /** Counted up after every round, which is how [refresh] knows one ran. */
+    private val rounds = MutableStateFlow(0L)
 
     override val receivers: Flow<List<Receiver>> = flow {
         val known = LinkedHashMap<String, Receiver>()
@@ -88,7 +100,8 @@ class SsdpDiscovery(
                 }
             }
             emit(known.values.sortedBy { it.displayName.lowercase() })
-            delay(searchIntervalMillis)
+            rounds.value++
+            withTimeoutOrNull(searchIntervalMillis) { searchNow.receive() }
         }
     }
         .distinctUntilChanged()
@@ -97,6 +110,14 @@ class SsdpDiscovery(
             started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
             replay = 1,
         )
+
+    override suspend fun refresh() {
+        val before = rounds.value
+        searchNow.trySend(Unit)
+        withTimeoutOrNull(ReceiverDiscovery.REFRESH_TIMEOUT_MILLIS) {
+            rounds.first { it != before }
+        }
+    }
 
     companion object {
         const val SEARCH_INTERVAL_MILLIS = 10_000L

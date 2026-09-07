@@ -47,6 +47,7 @@ private fun AirToneApp(
     viewModel: DiscoveryViewModel = viewModel(factory = DiscoveryViewModel.Factory),
 ) {
     val discoveryState by viewModel.state.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
 
     // Only the id is retained: the receiver itself is re-read from the live
     // list each recomposition, so the details view tracks capability and
@@ -86,6 +87,8 @@ private fun AirToneApp(
                 state = discoveryState,
                 controls = controls,
                 capture = capture,
+                refreshing = refreshing,
+                onRefresh = viewModel::refresh,
                 onSettings = { showSettings = true },
                 onShowStats = { showStats = true },
             )

@@ -90,6 +90,8 @@ fun ReceiverListSample(case: SpeakerListCase) {
             state = DiscoveryUiState.Receivers(receiversFor(case)),
             controls = sampleControls(case),
             capture = sampleCaptureSource(case),
+            refreshing = false,
+            onRefresh = {},
             onSettings = {},
             onShowStats = {},
         )

@@ -8,11 +8,15 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.airtone.AirToneApplication
 import com.airtone.discovery.ReceiverDiscovery
 import com.airtone.model.Receiver
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 sealed interface DiscoveryUiState {
     /** Discovery has started but the platform has not reported anything yet. */
@@ -27,7 +31,7 @@ sealed interface DiscoveryUiState {
     data class Failed(val message: String) : DiscoveryUiState
 }
 
-class DiscoveryViewModel(discovery: ReceiverDiscovery) : ViewModel() {
+class DiscoveryViewModel(private val discovery: ReceiverDiscovery) : ViewModel() {
 
     val state: StateFlow<DiscoveryUiState> = discovery.receivers
         .map<List<Receiver>, DiscoveryUiState> { DiscoveryUiState.Receivers(it) }
@@ -39,6 +43,31 @@ class DiscoveryViewModel(discovery: ReceiverDiscovery) : ViewModel() {
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = DiscoveryUiState.Starting,
         )
+
+    private val _refreshing = MutableStateFlow(false)
+
+    /** Whether a scan asked for by hand is still running. */
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    /**
+     * Scans now, on the user's say-so.
+     *
+     * Discovery is already continuous, so this changes what is on screen only
+     * when something arrived or left inside the last interval. It is here
+     * because a list that refreshes itself invisibly gives no way to tell
+     * "nothing has changed" from "nothing is happening", and pulling answers
+     * that in the one way people already try.
+     */
+    fun refresh() {
+        if (_refreshing.getAndUpdate { true }) return
+        viewModelScope.launch {
+            try {
+                discovery.refresh()
+            } finally {
+                _refreshing.value = false
+            }
+        }
+    }
 
     companion object {
         val Factory: ViewModelProvider.Factory = viewModelFactory {
