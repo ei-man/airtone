@@ -16,12 +16,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -32,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.airtone.R
 import com.airtone.model.AirPlayVolume
+import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
@@ -168,9 +174,8 @@ private fun intentFor(
     status: ReceiverStatus?,
     session: SessionState,
 ): RowIntent {
-    val caps = receiver.capabilities
     val groupRate = (session as? SessionState.Active)?.sampleRate
-    if (!caps.isSupported || (groupRate != null && caps.sampleRate != groupRate)) return RowIntent.NONE
+    if (!receiver.isSupported || (groupRate != null && !receiver.canStreamAt(groupRate))) return RowIntent.NONE
 
     val failedLink = status?.stage as? ReceiverStatus.Stage.Failed
     val failedSession = (session as? SessionState.Failed)?.takeIf { it.receiver?.id == receiver.id }
@@ -341,13 +346,12 @@ private fun groupLevel(session: SessionState, levels: Map<String, Int>): Int {
 private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
     val scheme = MaterialTheme.colorScheme
     val session = controls.session
-    val caps = receiver.capabilities
     val status = session.statusFor(receiver.id)
     val intent = intentFor(receiver, status, session)
     // One resampler and one packet for the group, so a receiver at another
     // rate cannot join this session — playable on its own, though.
     val groupSampleRate = (session as? SessionState.Active)?.sampleRate
-    val compatible = groupSampleRate == null || caps.sampleRate == groupSampleRate
+    val compatible = groupSampleRate == null || receiver.canStreamAt(groupSampleRate)
     val member = status?.isLive == true
 
     // The row and its switch are one gesture: a speaker is on or it is off, and
@@ -403,7 +407,7 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                     // technical line before it reaches the sample rate.
                     style = MaterialTheme.typography.bodySmall,
                     color = when {
-                        status != null && !member || !caps.isSupported -> scheme.error
+                        status != null && !member || !receiver.isSupported -> scheme.error
                         else -> scheme.onSurfaceVariant
                     },
                     maxLines = 1,
@@ -411,7 +415,7 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                 )
             }
         },
-        slider = if (caps.isSupported) {
+        slider = if (receiver.isSupported) {
             {
                 VolumeSlider(
                     level = controls.volumeLevels[receiver.id] ?: AirPlayVolume.DEFAULT_LEVEL,
@@ -424,14 +428,26 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
         } else {
             null
         },
-        nameBadge = if (caps.requiresPassword) {
+        nameBadge = if (receiver.requiresPassword || Protocol.DLNA in receiver.protocols) {
             {
-                Icon(
-                    imageVector = Icons.Outlined.Lock,
-                    contentDescription = "Password required",
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (Protocol.DLNA in receiver.protocols) {
+                        ProtocolMenu(
+                            receiver = receiver,
+                            switchable = status == null,
+                            controls = controls,
+                        )
+                    }
+                    if (receiver.requiresPassword) {
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.Outlined.Lock,
+                            contentDescription = "Password required",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
         } else {
             null
@@ -452,7 +468,7 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                 // A switch whether or not anything is playing: starting the
                 // first speaker and adding the second are the same act, and a
                 // play button beside a switch made them look like two ideas.
-                if (!caps.isSupported) {
+                if (!receiver.isSupported) {
                     Box(
                         modifier = Modifier.size(BUTTON_SIZE),
                         contentAlignment = Alignment.Center,
@@ -471,6 +487,133 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                         modifier = Modifier.semantics {
                             actionLabel?.let { contentDescription = it }
                         },
+                    )
+                }
+            }
+        },
+    )
+}
+
+/**
+ * The protocol a speaker that offers more than one is reached over. A session
+ * fixes it, so the choice is only offered before one starts.
+ */
+@Composable
+private fun ProtocolMenu(receiver: Receiver, switchable: Boolean, controls: SpeakerControls) {
+    val scheme = MaterialTheme.colorScheme
+    var open by remember { mutableStateOf(false) }
+    var trimming by remember { mutableStateOf(false) }
+
+    Box {
+        Surface(
+            onClick = { open = true },
+            shape = MaterialTheme.shapes.small,
+            color = scheme.secondaryContainer,
+            contentColor = scheme.onSecondaryContainer,
+            modifier = Modifier
+                .testTag("protocol_menu")
+                .semantics { contentDescription = "Plays over ${receiver.protocol.label}. Tap to change." },
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+            ) {
+                Text(
+                    text = receiver.protocol.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                )
+                Icon(
+                    imageVector = Icons.Outlined.ArrowDropDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            receiver.protocols.forEach { protocol ->
+                DropdownMenuItem(
+                    text = { Text(protocol.label) },
+                    enabled = switchable || protocol == receiver.protocol,
+                    trailingIcon = if (protocol == receiver.protocol) {
+                        { Icon(Icons.Outlined.Check, contentDescription = "Selected") }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        open = false
+                        if (protocol != receiver.protocol) controls.onProtocolChange(receiver.id, protocol)
+                    },
+                )
+            }
+            if (receiver.protocol == Protocol.DLNA) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("Sync offset…") },
+                    onClick = {
+                        open = false
+                        trimming = true
+                    },
+                )
+            }
+        }
+    }
+
+    if (trimming) {
+        SyncOffsetDialog(
+            receiver = receiver,
+            millis = controls.dlnaOffsets[receiver.id] ?: 0,
+            playing = !switchable,
+            onChange = { controls.onOffsetChange(receiver.id, it) },
+            onDismiss = { trimming = false },
+        )
+    }
+}
+
+@Composable
+private fun SyncOffsetDialog(
+    receiver: Receiver,
+    millis: Int,
+    playing: Boolean,
+    onChange: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var value by remember { mutableStateOf(millis.toFloat()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onChange(value.roundToInt())
+                    onDismiss()
+                },
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        title = { Text("Sync offset for ${receiver.displayName}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "If this speaker sounds behind the others, move the offset " +
+                        "left; if it is ahead, move it right.",
+                )
+                Text(
+                    text = "${value.roundToInt()} ms",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Slider(
+                    value = value,
+                    onValueChange = { value = it },
+                    valueRange = -OFFSET_RANGE_MILLIS..OFFSET_RANGE_MILLIS,
+                    steps = (2 * OFFSET_RANGE_MILLIS / OFFSET_STEP_MILLIS).toInt() - 1,
+                    modifier = Modifier.semantics { contentDescription = "Sync offset in milliseconds" },
+                )
+                if (playing) {
+                    Text(
+                        text = "Takes effect the next time this speaker connects.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -568,22 +711,26 @@ private fun subtitleFor(
 ): String? {
     val caps = receiver.capabilities
     val state = when {
-        !caps.isSupported -> caps.unsupportedReason
+        !receiver.isSupported -> receiver.unsupportedReason
         status != null -> memberWord(status)
         intent == RowIntent.PASSWORD -> "Needs a password"
         intent == RowIntent.RETRY -> "Did not answer. Turn it on to try again."
         !compatible -> "Cannot play at the same time as the others"
-        caps.requiresPassword -> "Needs a password"
+        receiver.requiresPassword -> "Needs a password"
         else -> null
     }
     if (!showTechnicalDetails) return state
 
     val format = buildString {
-        append(caps.preferredCodec?.displayName ?: "No lossless format")
+        append(receiver.formatLabel)
         append(" · ")
-        append("${caps.sampleRate / 1000f} kHz")
-        append(" · ")
-        append(if (caps.channels == 2) "Stereo" else "${caps.channels} ch")
+        if (receiver.protocol == Protocol.AIRPLAY) {
+            append("${caps.sampleRate / 1000f} kHz")
+            append(" · ")
+            append(if (caps.channels == 2) "Stereo" else "${caps.channels} ch")
+        } else {
+            append("follows the group")
+        }
     }
     return if (state == null) format else "$state · $format"
 }
@@ -597,6 +744,9 @@ private fun memberWord(status: ReceiverStatus): String? = when (val stage = stat
 
 /** How long a failed receiver keeps its row before it clears itself. */
 private const val FAILURE_LINGER_SECONDS = 15
+
+private const val OFFSET_RANGE_MILLIS = 1000f
+private const val OFFSET_STEP_MILLIS = 10f
 
 /** The M3 icon-button container, for the rows that hold a placeholder instead. */
 private val BUTTON_SIZE = 40.dp

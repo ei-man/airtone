@@ -1,0 +1,63 @@
+package com.airtone.dlna
+
+/** The AVTransport service: what plays. Instance 0 is the only one a renderer has. */
+class AvTransport(private val soap: SoapClient, private val controlUrl: String) {
+
+    fun setUri(uri: String, metadata: String) {
+        call("SetAVTransportURI", "CurrentURI" to uri, "CurrentURIMetaData" to metadata)
+    }
+
+    fun play() {
+        call("Play", "Speed" to "1")
+    }
+
+    fun stop() {
+        call("Stop")
+    }
+
+    /** `PLAYING`, `STOPPED`, `TRANSITIONING`, … as the renderer reports it. */
+    fun transportState(): String? = call("GetTransportInfo").argument("CurrentTransportState")
+
+    private fun call(action: String, vararg arguments: Pair<String, String>): SoapResponse =
+        soap.call(controlUrl, SERVICE, action, listOf("InstanceID" to "0", *arguments))
+
+    companion object {
+        const val SERVICE = "urn:schemas-upnp-org:service:AVTransport:1"
+    }
+}
+
+/** The RenderingControl service: how loud. */
+class RenderingControl(private val soap: SoapClient, private val controlUrl: String) {
+
+    fun setVolume(percent: Int) {
+        soap.call(
+            controlUrl, SERVICE, "SetVolume",
+            listOf("InstanceID" to "0", "Channel" to "Master", "DesiredVolume" to percent.coerceIn(0, 100).toString()),
+        )
+    }
+
+    companion object {
+        const val SERVICE = "urn:schemas-upnp-org:service:RenderingControl:1"
+    }
+}
+
+/**
+ * The DIDL-Lite sent alongside the URI. This exact item is what both target
+ * receivers were measured playing; the protocolInfo is where a renderer is
+ * told the stream is live and not seekable.
+ */
+object Didl {
+    /** Live, not seekable, no conversion; the DLNA flags a streaming source declares. */
+    const val CONTENT_FEATURES =
+        "DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+
+    fun audioItem(title: String, url: String, mimeType: String = "audio/wav"): String =
+        "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
+            "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +
+            "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">" +
+            "<item id=\"1\" parentID=\"0\" restricted=\"1\">" +
+            "<dc:title>${Xml.escape(title)}</dc:title>" +
+            "<upnp:class>object.item.audioItem.musicTrack</upnp:class>" +
+            "<res protocolInfo=\"http-get:*:$mimeType:$CONTENT_FEATURES\">${Xml.escape(url)}</res>" +
+            "</item></DIDL-Lite>"
+}

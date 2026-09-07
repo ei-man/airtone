@@ -3,9 +3,8 @@ package com.airtone.audio
 import android.media.AudioRecord
 import android.os.Process
 import com.airtone.dsp.Resampler
+import com.airtone.model.AudioSink
 import com.airtone.model.DriftController
-import com.airtone.protocol.RaopPackets
-import com.airtone.protocol.RaopSession
 import com.airtone.protocol.RtpClock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -40,7 +39,7 @@ class AudioStreamer(
      * streamer adopts its post-prime timestamp and its negotiated depth as the
      * group's, and every later receiver joins against those.
      */
-    firstSink: RaopSession,
+    firstSink: AudioSink,
     private val captureSampleRate: Int,
     val outputSampleRate: Int,
     private val onError: (Throwable) -> Unit = {},
@@ -90,7 +89,7 @@ class AudioStreamer(
     private val outputFrameCapacity = (framesPerChunk * nominalRatio).toInt() + 64
     private val outputBuffer: ByteBuffer = directFloats(outputFrameCapacity * channels)
 
-    private val packetSamples = RaopPackets.FRAMES_PER_PACKET * channels
+    private val packetSamples = AudioSink.FRAMES_PER_PACKET * channels
     private val pending = ShortArray(packetSamples * 8)
     private var pendingCount = 0
 
@@ -107,7 +106,7 @@ class AudioStreamer(
      * a departure, never mutated in place, and every access — read or write —
      * is under [sinkLock].
      */
-    private var sinks: Array<RaopSession> = arrayOf(firstSink)
+    private var sinks: Array<AudioSink> = arrayOf(firstSink)
 
     /** Guards [sinks] and [groupTimestamp] together; they are one fact, not two. */
     private val sinkLock = Any()
@@ -191,7 +190,7 @@ class AudioStreamer(
      * @throws IllegalStateException if the session cannot be walked up to the
      *   group clock in a bounded number of passes.
      */
-    fun addSink(session: RaopSession): Int {
+    fun addSink(session: AudioSink): Int {
         // The cheap version of this check belongs in the service, before it pays
         // for a handshake. This one is the backstop that cannot be bypassed: a
         // sink at another rate would interpret every timestamp we send it
@@ -250,7 +249,7 @@ class AudioStreamer(
      * @return the group timestamp at the instant this sink was removed, so the
      *   service can difference it against a later rejoin.
      */
-    fun removeSink(session: RaopSession): Int {
+    fun removeSink(session: AudioSink): Int {
         val removedAt = synchronized(sinkLock) {
             sinks = sinks.filterNot { it === session }.toTypedArray()
             groupTimestamp
@@ -405,17 +404,17 @@ class AudioStreamer(
         var ts = 0
         val current = synchronized(sinkLock) {
             ts = groupTimestamp
-            groupTimestamp = ts + RaopPackets.FRAMES_PER_PACKET
+            groupTimestamp = ts + AudioSink.FRAMES_PER_PACKET
             sinks
         }
 
         if (current.isEmpty()) {
-            framesDropped += RaopPackets.FRAMES_PER_PACKET
+            framesDropped += AudioSink.FRAMES_PER_PACKET
             return
         }
         // Indexed on purpose; see the comment on `sinks`.
         for (i in current.indices) {
-            current[i].sendFrames(pending, RaopPackets.FRAMES_PER_PACKET, ts)
+            current[i].sendFrames(pending, AudioSink.FRAMES_PER_PACKET, ts)
         }
     }
 
@@ -494,7 +493,7 @@ class AudioStreamer(
          * chunk leaves ([SystemAudioCapture.CHUNK_MILLIS]) — small enough that
          * the audio thread cannot notice it waiting.
          */
-        const val MAX_LOCKED_CATCH_UP_FRAMES = 4 * RaopPackets.FRAMES_PER_PACKET
+        const val MAX_LOCKED_CATCH_UP_FRAMES = 4 * AudioSink.FRAMES_PER_PACKET
 
         /**
          * Passes at closing the gap before the join is given up on.

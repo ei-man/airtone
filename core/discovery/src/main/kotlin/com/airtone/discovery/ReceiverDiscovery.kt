@@ -3,8 +3,8 @@ package com.airtone.discovery
 import com.airtone.model.Receiver
 import kotlinx.coroutines.flow.Flow
 
-/** Continuous discovery of AirPlay 1 / RAOP receivers on the local network. */
-interface RaopDiscovery {
+/** Continuous discovery of receivers on the local network. */
+interface ReceiverDiscovery {
 
     /**
      * The currently visible receivers, re-emitted whenever one appears,
@@ -16,6 +16,6 @@ interface RaopDiscovery {
     val receivers: Flow<List<Receiver>>
 
     companion object {
-        const val SERVICE_TYPE = "_raop._tcp"
+        const val RAOP_SERVICE_TYPE = "_raop._tcp"
     }
 }

@@ -1,0 +1,169 @@
+package com.airtone.dlna
+
+import com.airtone.log.ProtocolLog
+import com.airtone.model.AudioSink
+import com.airtone.model.BufferDepth
+import com.airtone.model.Capabilities
+import com.airtone.model.DlnaEndpoint
+import com.airtone.model.Protocol
+import com.airtone.model.Receiver
+import com.sun.net.httpserver.HttpServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.net.InetSocketAddress
+import java.net.URL
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+
+class DlnaSessionTest {
+
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    /** Enough of a renderer to be told what to play and to go and fetch it. */
+    private class FakeRenderer {
+        val http: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val actions = CopyOnWriteArrayList<String>()
+        val fetched = ByteArrayOutputStream()
+        val fetchDone = CountDownLatch(1)
+        @Volatile var uri: String? = null
+        @Volatile var wanted = 0
+
+        init {
+            http.createContext("/AVTransport") { exchange ->
+                val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+                val action = exchange.requestHeaders.getFirst("SOAPACTION").substringAfter('#').trim('"')
+                actions += action
+                if (action == "SetAVTransportURI") {
+                    uri = Xml.unescape(Regex("<CurrentURI>(.*?)</CurrentURI>").find(body)!!.groupValues[1])
+                }
+                if (action == "Play") thread { fetch() }
+                val response = "<s:Envelope><s:Body><u:${action}Response/></s:Body></s:Envelope>".toByteArray()
+                exchange.sendResponseHeaders(200, response.size.toLong())
+                exchange.responseBody.use { it.write(response) }
+            }
+            http.createContext("/RenderingControl") { exchange ->
+                val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+                actions += "SetVolume=" + Regex("<DesiredVolume>(\\d+)</DesiredVolume>").find(body)!!.groupValues[1]
+                exchange.sendResponseHeaders(200, 0)
+                exchange.responseBody.close()
+            }
+            http.start()
+        }
+
+        private fun fetch() {
+            val connection = URL(uri!!).openConnection()
+            connection.getInputStream().use { input ->
+                val buffer = ByteArray(8192)
+                while (fetched.size() < wanted) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    synchronized(fetched) { fetched.write(buffer, 0, read) }
+                }
+            }
+            fetchDone.countDown()
+        }
+
+        fun endpoint() = DlnaEndpoint(
+            udn = "uuid:fake",
+            descriptionUrl = "http://127.0.0.1:${http.address.port}/desc.xml",
+            avTransportUrl = "http://127.0.0.1:${http.address.port}/AVTransport",
+            renderingControlUrl = "http://127.0.0.1:${http.address.port}/RenderingControl",
+            model = "Fake",
+            manufacturer = null,
+        )
+
+        fun stop() = http.stop(0)
+    }
+
+    private lateinit var renderer: FakeRenderer
+    private lateinit var server: LiveWavServer
+    private lateinit var log: ProtocolLog
+
+    @Before
+    fun setUp() {
+        renderer = FakeRenderer()
+        server = LiveWavServer()
+        log = ProtocolLog(temp.newFolder())
+    }
+
+    @After
+    fun tearDown() {
+        server.close()
+        renderer.stop()
+        log.close()
+    }
+
+    private fun receiver() = Receiver(
+        id = "uuid:fake",
+        displayName = "Fake",
+        host = "127.0.0.1",
+        port = 0,
+        capabilities = Capabilities(),
+        lastSeenAtMillis = 0L,
+        dlna = renderer.endpoint(),
+        preferredProtocol = Protocol.DLNA,
+    )
+
+    @Test
+    fun `tells the renderer to play, leads with the depth in silence, then streams the audio`() {
+        val session = DlnaSession(receiver(), server, 44100, log, BufferDepth.MILLIS_500, offsetMillis = -100)
+        val packet = ShortArray(AudioSink.FRAMES_PER_PACKET * 2) { 0x0101 }
+        val audioBytes = packet.size * 2 * 3
+        renderer.wanted = Int.MAX_VALUE
+
+        session.open(groupTimestamp = null, groupLatencyFrames = null, initialVolumeLevel = 37)
+        assertEquals(listOf("SetAVTransportURI", "SetVolume=37", "Play"), renderer.actions)
+        assertEquals(22050 - 22050 % 352, session.targetLatencyFrames)
+        assertEquals(session.targetLatencyFrames - 4410, session.primeFrames)
+        assertEquals(1, session.fetches)
+
+        session.primeTo(1_000)
+        assertEquals(1_000, session.nextTimestamp)
+        repeat(3) { session.sendFrames(packet, AudioSink.FRAMES_PER_PACKET, 1_000 + it * 352) }
+        assertEquals(1_000 + 3 * 352, session.nextTimestamp)
+        assertEquals(3L, session.packetsSent)
+
+        // Nothing but zeros between the header and the audio, and at least the primed amount of them.
+        var bytes = ByteArray(0)
+        var firstAudio = 44
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (System.nanoTime() < deadline) {
+            bytes = synchronized(renderer.fetched) { renderer.fetched.toByteArray() }
+            firstAudio = 44
+            while (firstAudio < bytes.size && bytes[firstAudio] == 0.toByte()) firstAudio++
+            if (bytes.size - firstAudio >= audioBytes) break
+            Thread.sleep(20)
+        }
+        assertEquals("RIFF", String(bytes, 0, 4, Charsets.US_ASCII))
+        assertTrue("silence ${firstAudio - 44} bytes", firstAudio - 44 >= session.primeFrames * 4)
+        assertEquals(0, (firstAudio - 44) % 4)
+        assertTrue(bytes.size - firstAudio >= audioBytes)
+        assertTrue(bytes.copyOfRange(firstAudio, firstAudio + audioBytes).all { it == 1.toByte() })
+
+        session.close()
+        assertEquals("Stop", renderer.actions.last())
+        assertTrue(renderer.fetchDone.await(2, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `a joiner adopts the group's depth and clock`() {
+        val session = DlnaSession(receiver(), server, 48000, log)
+        renderer.wanted = Int.MAX_VALUE
+        session.open(groupTimestamp = 5_000, groupLatencyFrames = 88_000, initialVolumeLevel = 10)
+        assertEquals(88_000, session.targetLatencyFrames)
+        assertEquals(88_000, session.primeFrames)
+        assertEquals(5_000, session.nextTimestamp)
+        assertEquals(48000, session.sampleRate)
+        session.close()
+        assertTrue(renderer.fetchDone.await(2, TimeUnit.SECONDS))
+    }
+}

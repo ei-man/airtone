@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.airtone.AirToneApplication
-import com.airtone.discovery.RaopDiscovery
+import com.airtone.discovery.ReceiverDiscovery
 import com.airtone.model.Receiver
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +27,7 @@ sealed interface DiscoveryUiState {
     data class Failed(val message: String) : DiscoveryUiState
 }
 
-class DiscoveryViewModel(discovery: RaopDiscovery) : ViewModel() {
+class DiscoveryViewModel(discovery: ReceiverDiscovery) : ViewModel() {
 
     val state: StateFlow<DiscoveryUiState> = discovery.receivers
         .map<List<Receiver>, DiscoveryUiState> { DiscoveryUiState.Receivers(it) }

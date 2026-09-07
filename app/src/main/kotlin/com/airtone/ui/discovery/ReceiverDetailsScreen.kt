@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.airtone.model.AudioCodec
+import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,6 +44,8 @@ fun ReceiverDetailsScreen(
     onAdd: () -> Unit,
 ) {
     val caps = receiver.capabilities
+    val airplay = Protocol.AIRPLAY in receiver.protocols
+    val renderer = receiver.dlna
 
     Scaffold(
         topBar = {
@@ -61,7 +64,7 @@ fun ReceiverDetailsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (caps.isSupported) {
+            if (receiver.isSupported) {
                 item {
                     Button(onClick = onStream, modifier = Modifier.fillMaxWidth()) {
                         Text("Stream system audio here")
@@ -79,7 +82,7 @@ fun ReceiverDetailsScreen(
                 }
             }
 
-            if (!caps.isSupported) {
+            if (!receiver.isSupported) {
                 item {
                     Card(
                         colors = CardDefaults.cardColors(
@@ -94,7 +97,7 @@ fun ReceiverDetailsScreen(
                             )
                             Spacer(Modifier.size(4.dp))
                             Text(
-                                caps.unsupportedReason.orEmpty(),
+                                receiver.unsupportedReason.orEmpty(),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
@@ -103,6 +106,39 @@ fun ReceiverDetailsScreen(
             }
 
             item {
+                DetailSection("Streaming") {
+                    DetailRow("Protocol", receiver.protocol.label)
+                    DetailRow("Speaks", receiver.protocols.joinToString { it.label })
+                    DetailRow(
+                        "Will stream as",
+                        when {
+                            receiver.protocol == Protocol.DLNA -> "Uncompressed PCM over HTTP (WAV)"
+                            caps.preferredCodec == AudioCodec.PCM -> "Uncompressed PCM (no encoding)"
+                            caps.preferredCodec == AudioCodec.ALAC -> "ALAC (lossless)"
+                            else -> "unavailable"
+                        },
+                    )
+                }
+            }
+
+            if (renderer != null) {
+                item {
+                    DetailSection("DLNA renderer") {
+                        DetailRow("Unique device name", renderer.udn, monospace = true)
+                        renderer.manufacturer?.let { DetailRow("Manufacturer", it) }
+                        renderer.model?.let { DetailRow("Model", it) }
+                        DetailRow("Description", renderer.descriptionUrl, monospace = true)
+                        DetailRow("AVTransport", renderer.avTransportUrl, monospace = true)
+                        DetailRow(
+                            "RenderingControl",
+                            renderer.renderingControlUrl ?: "none — volume stays on the speaker",
+                            monospace = renderer.renderingControlUrl != null,
+                        )
+                    }
+                }
+            }
+
+            if (airplay) item {
                 DetailSection("Audio") {
                     DetailRow(
                         "Compression formats",
@@ -110,14 +146,6 @@ fun ReceiverDetailsScreen(
                             .sortedBy { it.txtValue }
                             .joinToString { it.displayName }
                             .ifEmpty { "none advertised" },
-                    )
-                    DetailRow(
-                        "Will stream as",
-                        when (caps.preferredCodec) {
-                            AudioCodec.PCM -> "Uncompressed PCM (no encoding)"
-                            AudioCodec.ALAC -> "ALAC (lossless)"
-                            else -> "unavailable"
-                        },
                     )
                     if (caps.codecPreferenceOrder.size > 1) {
                         DetailRow(
@@ -143,7 +171,7 @@ fun ReceiverDetailsScreen(
                 }
             }
 
-            item {
+            if (airplay) item {
                 DetailSection("Security") {
                     DetailRow(
                         "Encryption offered",
@@ -159,7 +187,7 @@ fun ReceiverDetailsScreen(
                 }
             }
 
-            item {
+            if (airplay) item {
                 DetailSection("Metadata support") {
                     DetailRow("Track text", yesNo(caps.metadata.text))
                     DetailRow("Artwork", yesNo(caps.metadata.artwork))
@@ -169,26 +197,28 @@ fun ReceiverDetailsScreen(
 
             item {
                 DetailSection("Device") {
-                    DetailRow("Address", "${receiver.host}:${receiver.port}")
+                    DetailRow("Address", if (airplay) "${receiver.host}:${receiver.port}" else receiver.host)
                     receiver.hardwareAddress?.let { DetailRow("Hardware address", it) }
-                    caps.model?.let { DetailRow("Model", it) }
-                    caps.serverVersion?.let { DetailRow("Server version", it) }
-                    DetailRow(
-                        "Transport",
-                        caps.transports.joinToString().ifEmpty { "unspecified" },
-                    )
-                    DetailRow(
-                        "AirPlay 2 capable",
-                        if (caps.isAirPlay2Capable) {
-                            "Yes — streaming over AirPlay 1"
-                        } else {
-                            "No"
-                        },
-                    )
+                    receiver.model?.let { DetailRow("Model", it) }
+                    if (airplay) {
+                        caps.serverVersion?.let { DetailRow("Server version", it) }
+                        DetailRow(
+                            "Transport",
+                            caps.transports.joinToString().ifEmpty { "unspecified" },
+                        )
+                        DetailRow(
+                            "AirPlay 2 capable",
+                            if (caps.isAirPlay2Capable) {
+                                "Yes — streaming over AirPlay 1"
+                            } else {
+                                "No"
+                            },
+                        )
+                    }
                 }
             }
 
-            item {
+            if (airplay) item {
                 DetailSection("Raw service record") {
                     DetailRow("Service name", receiver.id, monospace = true)
                     if (caps.unknownKeys.isEmpty()) {

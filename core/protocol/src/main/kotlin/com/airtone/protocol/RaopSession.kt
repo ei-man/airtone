@@ -7,7 +7,7 @@ import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
 import com.airtone.model.EncryptionType
 import com.airtone.model.Receiver
-import java.io.Closeable
+import com.airtone.model.ReceiverSession
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -52,7 +52,7 @@ class RaopSession(
      * capture pipeline, which is the service's business, not the protocol's.
      */
     private val onLinkFailure: (Throwable) -> Unit = {},
-) : Closeable {
+) : ReceiverSession {
 
     private val password = password
     private var client = RtspClient(receiver.host, receiver.port, password, log.sinkFor(LogCategory.RTSP))
@@ -82,11 +82,11 @@ class RaopSession(
      * Not seeded randomly: every path through [open] overwrites it before a
      * packet goes out, and a random start would only mask a path that did not.
      */
-    @Volatile var nextTimestamp: Int = 0
+    @Volatile override var nextTimestamp: Int = 0
         private set
 
     /** The rate this session streams at. Everything in a group must agree on it. */
-    val sampleRate: Int get() = receiver.capabilities.sampleRate
+    override val sampleRate: Int get() = receiver.capabilities.sampleRate
 
     /**
      * The buffer depth the receiver reported at RECORD, or null if it reported
@@ -102,7 +102,7 @@ class RaopSession(
      * what goes in SYNC and what the priming fills, so it is the real answer to
      * "how far ahead of the speaker are we".
      */
-    var targetLatencyFrames: Int = 0
+    override var targetLatencyFrames: Int = 0
         private set
 
     /** The format actually negotiated. */
@@ -127,7 +127,7 @@ class RaopSession(
     private lateinit var retransmitBuffer: ByteArray
 
     /** Packets sent so far, for the statistics view. */
-    @Volatile var packetsSent: Long = 0L
+    @Volatile override var packetsSent: Long = 0L
         private set
 
     /** Resend requests seen from the receiver. */
@@ -187,7 +187,7 @@ class RaopSession(
         private set
 
     /** Audio bytes on the wire, headers included. Drives the bitrate reading. */
-    @Volatile var bytesSent: Long = 0L
+    @Volatile override var bytesSent: Long = 0L
         private set
 
     /**
@@ -424,7 +424,7 @@ class RaopSession(
      * count, so one counter can drive several sessions and every receiver plays
      * the same frame at the same instant.
      */
-    fun sendFrames(pcm: ShortArray, frames: Int, rtpTimestamp: Int) {
+    override fun sendFrames(pcm: ShortArray, frames: Int, rtpTimestamp: Int) {
         if (!running) return
         try {
             emit(pcm, frames, rtpTimestamp)
@@ -468,11 +468,11 @@ class RaopSession(
 
     /** Last known receiver level, 0-100. */
     @Volatile
-    var volumeLevel: Int = AirPlayVolume.DEFAULT_LEVEL
+    override var volumeLevel: Int = AirPlayVolume.DEFAULT_LEVEL
         private set
 
     /** Sets the receiver's volume from a 0-100 level. */
-    fun setVolumeLevel(level: Int) {
+    override fun setVolumeLevel(level: Int) {
         val clamped = level.coerceIn(0, 100)
         volumeLevel = clamped
         synchronized(rtspLock) {
@@ -555,7 +555,7 @@ class RaopSession(
      * Called from the thread that opened or joined the session, never the audio
      * thread: this blocks for as long as the burst takes.
      */
-    fun primeTo(target: Int) {
+    override fun primeTo(target: Int) {
         val gap = RtpClock.framesBetween(nextTimestamp, target)
         if (gap <= 0) return
         require(gap % RaopPackets.FRAMES_PER_PACKET == 0) {

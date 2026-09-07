@@ -32,11 +32,15 @@ import com.airtone.MainActivity
 import com.airtone.R
 import com.airtone.audio.AudioStreamer
 import com.airtone.audio.SystemAudioCapture
+import com.airtone.dlna.DlnaSession
+import com.airtone.dlna.LiveWavServer
 import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
+import com.airtone.model.Protocol
 import com.airtone.model.Receiver
+import com.airtone.model.ReceiverSession
 import com.airtone.model.ReceiverStats
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionStats
@@ -103,6 +107,8 @@ class StreamingService : Service() {
     private val pendingAdds = ArrayList<Receiver>()
 
     private var streamer: AudioStreamer? = null
+    /** One HTTP server for every DLNA renderer in the session; built on the first. */
+    private var wavServer: LiveWavServer? = null
     private var projection: MediaProjection? = null
     private var projectionCallback: MediaProjection.Callback? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -307,11 +313,11 @@ class StreamingService : Service() {
         // `require` in AudioStreamer.addSink is the half that cannot be
         // bypassed. Refused as a failed row rather than silently, because from
         // the outside "I tapped + and nothing happened" is a bug.
-        if (receiver.capabilities.sampleRate != groupSampleRate) {
+        if (!receiver.canStreamAt(groupSampleRate)) {
             addAsFailed(
                 receiver,
                 "Cannot play at the same time as the others",
-                "receiver wants ${receiver.capabilities.sampleRate}Hz; " +
+                "receiver wants ${receiver.preferredSampleRate}Hz; " +
                     "the group streams at ${groupSampleRate}Hz",
             )
             return
@@ -431,7 +437,7 @@ class StreamingService : Service() {
         epoch: Int,
         captureUid: Int?,
     ) {
-        var opened: RaopSession? = null
+        var opened: ReceiverSession? = null
         try {
             val manager = getSystemService(MediaProjectionManager::class.java)
             val mediaProjection = manager.getMediaProjection(resultCode, resultData)
@@ -471,7 +477,7 @@ class StreamingService : Service() {
                 throw IllegalStateException("Could not initialise audio capture")
             }
 
-            val rate = link.receiver.capabilities.sampleRate
+            val rate = first.sampleRate
             val newStreamer = AudioStreamer(
                 record = record,
                 firstSink = first,
@@ -581,7 +587,7 @@ class StreamingService : Service() {
      * network callbacks and N health monitors for one session.
      */
     private fun connectLink(link: ReceiverLink) {
-        var opened: RaopSession? = null
+        var opened: ReceiverSession? = null
         try {
             // This receiver's own last known format if it has one, so a
             // re-added speaker does not walk the fallback chain again.
@@ -613,7 +619,7 @@ class StreamingService : Service() {
 
             protocolLog.log(
                 LogCategory.NET,
-                "${link.receiver.displayName} joined the session as ${fresh.codec.displayName}",
+                "${link.receiver.displayName} joined the session as ${link.negotiatedCodec?.displayName}",
             )
             publish()
             updateNotification()
@@ -631,9 +637,9 @@ class StreamingService : Service() {
     }
 
     /** Records a freshly opened session on its link. Requires the monitor. */
-    private fun adoptLocked(link: ReceiverLink, session: RaopSession) {
+    private fun adoptLocked(link: ReceiverLink, session: ReceiverSession) {
         link.session = session
-        link.negotiatedCodec = session.codec
+        link.negotiatedCodec = (session as? RaopSession)?.codec ?: AudioCodec.PCM
         link.volumeLevel = session.volumeLevel
         link.linkEstablishedAtNanos = System.nanoTime()
         link.reconnecting = false
@@ -652,11 +658,31 @@ class StreamingService : Service() {
         link: ReceiverLink,
         target: Receiver,
         codecOverride: AudioCodec?,
-    ): RaopSession {
+    ): ReceiverSession {
         // Read under the monitor and then used unlocked: open() below is a full
         // handshake, up to a ten-second read timeout against a receiver that
         // never answers.
         val group = synchronized(this) { streamer }
+        if (target.protocol == Protocol.DLNA) {
+            val server = synchronized(this) {
+                wavServer ?: LiveWavServer(protocolLog.sinkFor(LogCategory.HTTP)).also { wavServer = it }
+            }
+            return DlnaSession(
+                receiver = target,
+                server = server,
+                sampleRate = group?.outputSampleRate ?: target.preferredSampleRate,
+                log = protocolLog,
+                bufferDepth = bufferDepth,
+                offsetMillis = settings.blockingRead(settings.dlnaOffsetFor(target.id)),
+                onLinkFailure = { cause -> linkExecutor.execute { beginReconnect(link, cause) } },
+            ).also {
+                it.open(
+                    groupTimestamp = group?.groupTimestamp,
+                    groupLatencyFrames = group?.groupLatencyFrames,
+                    initialVolumeLevel = controller.levelFor(target.id),
+                )
+            }
+        }
         return RaopSession(
             receiver = target,
             // Read here rather than passed in, so a reconnect picks up a
@@ -757,7 +783,7 @@ class StreamingService : Service() {
         while (isCurrent(link) && (deadline == null || SystemClock.elapsedRealtime() < deadline)) {
             attempt++
             var target = link.receiver
-            var fresh: RaopSession? = null
+            var fresh: ReceiverSession? = null
             try {
                 target = resolveReceiver(link.receiver)
                 fresh = openSession(link, target, codecOverride)
@@ -838,6 +864,7 @@ class StreamingService : Service() {
             container.discovery.receivers
                 .mapNotNull { list -> list.firstOrNull { it.id == previous.id } }
                 .first()
+                .withProtocol(previous.preferredProtocol)
         } ?: previous.also {
             protocolLog.log(LogCategory.MDNS, "re-resolve timed out; reusing ${it.host}")
         }
@@ -1215,12 +1242,13 @@ class StreamingService : Service() {
     }
 
     private fun receiverStats(link: ReceiverLink): ReceiverStats {
-        val session = link.session
+        val any = link.session
+        val session = any as? RaopSession
         return ReceiverStats(
             receiver = link.receiver,
-            codec = link.negotiatedCodec ?: link.receiver.capabilities.codecPreferenceOrder.first(),
-            packetsSent = session?.packetsSent ?: 0L,
-            bytesSent = session?.bytesSent ?: 0L,
+            codec = link.negotiatedCodec ?: link.receiver.defaultCodec,
+            packetsSent = any?.packetsSent ?: 0L,
+            bytesSent = any?.bytesSent ?: 0L,
             syncsSent = session?.syncsSent ?: 0L,
             timingRequests = session?.timingRequests ?: 0L,
             resendRequests = session?.resendRequests ?: 0L,
@@ -1292,6 +1320,8 @@ class StreamingService : Service() {
         streamer = null
         groupSampleRate = 0
         pendingAdds.clear()
+        val server = wavServer
+        wavServer = null
 
         val doomed = links.values.toList()
         links.clear()
@@ -1304,7 +1334,12 @@ class StreamingService : Service() {
         // which a wedged keep-alive can hold for a full ten-second read, and
         // this runs on the main thread from onStartCommand: a handful of wedged
         // receivers closed here would be tens of seconds of ANR.
-        if (doomed.isNotEmpty()) linkExecutor.execute { doomed.forEach { it.release() } }
+        if (doomed.isNotEmpty() || server != null) {
+            linkExecutor.execute {
+                doomed.forEach { it.release() }
+                server?.close()
+            }
+        }
 
         projection?.let { active ->
             projectionCallback?.let { runCatching { active.unregisterCallback(it) } }

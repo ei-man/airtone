@@ -2,9 +2,9 @@ package com.airtone.streaming
 
 import com.airtone.model.AudioCodec
 import com.airtone.model.Receiver
+import com.airtone.model.ReceiverSession
 import com.airtone.model.ReceiverStatus
 import com.airtone.protocol.ControlChannelSilentException
-import com.airtone.protocol.RaopSession
 import com.airtone.protocol.RtpClock
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -38,13 +38,13 @@ class ReceiverLink(receiver: Receiver) {
     var receiver: Receiver = receiver
 
     /**
-     * The live RTSP session, or null between a link failure and the reconnect
+     * The live session, or null between a link failure and the reconnect
      * that replaces it. Kept after [release] rather than cleared: its counters
      * are the only record of what this link did, and the stats screen still
      * shows the row.
      */
     @Volatile
-    var session: RaopSession? = null
+    var session: ReceiverSession? = null
 
     @Volatile
     var stage: ReceiverStatus.Stage = ReceiverStatus.Stage.Connecting

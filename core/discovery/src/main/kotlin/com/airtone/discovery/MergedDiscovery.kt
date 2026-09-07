@@ -1,0 +1,34 @@
+package com.airtone.discovery
+
+import com.airtone.model.Receiver
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+/**
+ * One list from AirPlay and DLNA discovery. A renderer at the same address
+ * as an AirPlay receiver is the same speaker and becomes that receiver's
+ * second protocol; any other renderer is listed on its own.
+ */
+class MergedDiscovery(
+    private val airplay: ReceiverDiscovery,
+    private val dlna: ReceiverDiscovery,
+) : ReceiverDiscovery {
+
+    override val receivers: Flow<List<Receiver>> =
+        combine(airplay.receivers, dlna.receivers, ::merge).distinctUntilChanged()
+
+    companion object {
+        fun merge(airplay: List<Receiver>, renderers: List<Receiver>): List<Receiver> {
+            val byHost = renderers.groupBy { it.host }
+            val claimed = HashSet<String>()
+            val merged = airplay.map { receiver ->
+                val renderer = byHost[receiver.host]?.firstOrNull() ?: return@map receiver
+                claimed += renderer.id
+                receiver.copy(dlna = renderer.dlna)
+            }
+            val alone = renderers.filter { it.id !in claimed }
+            return (merged + alone).sortedBy { it.displayName.lowercase() }
+        }
+    }
+}

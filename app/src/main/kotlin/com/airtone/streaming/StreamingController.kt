@@ -262,7 +262,7 @@ class StreamingController(private val context: Context) {
                 ReceiverStatus(receiver, ReceiverStatus.Stage.Connecting, codec = null),
             ),
             bufferFrames = null,
-            sampleRate = receiver.capabilities.sampleRate,
+            sampleRate = receiver.preferredSampleRate,
         )
 
         val intent = serviceIntent(StreamingService.ACTION_START).apply {

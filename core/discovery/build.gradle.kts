@@ -19,6 +19,7 @@ android {
 
 dependencies {
     api(project(":core:model"))
+    implementation(project(":core:dlna"))
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)

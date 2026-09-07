@@ -13,6 +13,7 @@ import com.airtone.capture.CaptureChoice
 import com.airtone.capture.CaptureSource
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
+import com.airtone.model.Protocol
 import com.airtone.model.ReconnectWindow
 import com.airtone.ui.theme.ThemeColor
 import kotlinx.coroutines.flow.Flow
@@ -209,6 +210,42 @@ class AirToneSettings(context: Context) {
         store.edit { it[intPreferencesKey(VOLUME_PREFIX + receiverId)] = level }
     }
 
+    /** The protocol chosen per receiver, for those that speak more than one; absent means AirPlay. */
+    val receiverProtocols: Flow<Map<String, Protocol>> = store.data.map { preferences ->
+        buildMap {
+            preferences.asMap().forEach { (key, value) ->
+                if (key.name.startsWith(PROTOCOL_PREFIX)) {
+                    Protocol.fromName(value as? String)?.let { put(key.name.removePrefix(PROTOCOL_PREFIX), it) }
+                }
+            }
+        }
+    }
+
+    suspend fun setReceiverProtocol(receiverId: String, protocol: Protocol) {
+        store.edit { it[stringPreferencesKey(PROTOCOL_PREFIX + receiverId)] = protocol.name }
+    }
+
+    /**
+     * Per-receiver trim on the DLNA lead-in, in milliseconds. Positive plays the
+     * renderer later; negative earlier, to cover its own output latency.
+     */
+    val dlnaOffsets: Flow<Map<String, Int>> = store.data.map { preferences ->
+        buildMap {
+            preferences.asMap().forEach { (key, value) ->
+                if (key.name.startsWith(DLNA_OFFSET_PREFIX) && value is Int) {
+                    put(key.name.removePrefix(DLNA_OFFSET_PREFIX), value)
+                }
+            }
+        }
+    }
+
+    fun dlnaOffsetFor(receiverId: String): Flow<Int> =
+        store.data.map { it[intPreferencesKey(DLNA_OFFSET_PREFIX + receiverId)] ?: 0 }
+
+    suspend fun setDlnaOffset(receiverId: String, millis: Int) {
+        store.edit { it[intPreferencesKey(DLNA_OFFSET_PREFIX + receiverId)] = millis }
+    }
+
     /**
      * Reads a setting from a non-coroutine thread.
      *
@@ -230,6 +267,8 @@ class AirToneSettings(context: Context) {
         val CAPTURE_SOURCE = stringPreferencesKey("capture_source")
         val CAPTURE_APP = stringPreferencesKey("capture_app")
         const val VOLUME_PREFIX = "receiver_volume."
+        const val PROTOCOL_PREFIX = "receiver_protocol."
+        const val DLNA_OFFSET_PREFIX = "dlna_offset."
         const val SOURCE_SYSTEM = "system"
         const val SOURCE_APP = "app"
     }

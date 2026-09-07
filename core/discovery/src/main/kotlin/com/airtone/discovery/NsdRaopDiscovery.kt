@@ -43,7 +43,7 @@ class NsdRaopDiscovery(
     private val failuresBeforeRemoval: Int = LivenessTracker.DEFAULT_FAILURES_BEFORE_REMOVAL,
     /** Defaults to discarding: the tests do not need a log. */
     private val log: (String) -> Unit = {},
-) : RaopDiscovery {
+) : ReceiverDiscovery {
 
     private val nsdManager =
         context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
@@ -181,7 +181,7 @@ class NsdRaopDiscovery(
             // (String, int, Executor, Listener) overload, so this is the only way
             // to keep callbacks off the main thread.
             nsdManager.discoverServices(
-                RaopDiscovery.SERVICE_TYPE,
+                ReceiverDiscovery.RAOP_SERVICE_TYPE,
                 NsdManager.PROTOCOL_DNS_SD,
                 null as Network?,
                 executor,

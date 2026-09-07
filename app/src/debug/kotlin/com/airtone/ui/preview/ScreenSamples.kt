@@ -12,7 +12,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.airtone.capture.CaptureSource
 import com.airtone.model.AudioCodec
 import com.airtone.model.Capabilities
+import com.airtone.model.DlnaEndpoint
 import com.airtone.model.EncryptionType
+import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
@@ -130,6 +132,9 @@ private fun sampleControls(case: SpeakerListCase) = SpeakerControls(
     onRemove = {},
     onStop = {},
     onEnterPassword = {},
+    onProtocolChange = { _, _ -> },
+    dlnaOffsets = mapOf(HALLWAY.id to -60),
+    onOffsetChange = { _, _ -> },
     onInspect = {},
 )
 
@@ -180,6 +185,8 @@ private fun receiver(
     sampleRate: Int = 44100,
     codecs: Set<AudioCodec> = setOf(AudioCodec.ALAC, AudioCodec.PCM),
     requiresPassword: Boolean = false,
+    dlna: Boolean = false,
+    preferredProtocol: Protocol = Protocol.AIRPLAY,
 ) = Receiver(
     // The real id is `<MAC>@<name>`, worth keeping honest since the list is
     // keyed on it and displayName is derived from it.
@@ -195,6 +202,29 @@ private fun receiver(
         model = model,
     ),
     lastSeenAtMillis = 0L,
+    dlna = if (dlna) renderer(name, model) else null,
+    preferredProtocol = preferredProtocol,
+)
+
+/** A speaker found by SSDP alone, as a DLNA-only renderer is. */
+private fun dlnaReceiver(name: String, model: String? = null) = Receiver(
+    id = "uuid:%08x-0000-1000-8000-000000000000".format(name.hashCode()),
+    displayName = name,
+    host = "192.168.2.%d".format(40 + name.length),
+    port = 0,
+    capabilities = Capabilities(),
+    lastSeenAtMillis = 0L,
+    dlna = renderer(name, model),
+    preferredProtocol = Protocol.DLNA,
+)
+
+private fun renderer(name: String, model: String?) = DlnaEndpoint(
+    udn = "uuid:%08x-0000-1000-8000-000000000000".format(name.hashCode()),
+    descriptionUrl = "http://192.168.2.%d:1400/xml/device_description.xml".format(40 + name.length),
+    avTransportUrl = "http://192.168.2.%d:1400/MediaRenderer/AVTransport/Control".format(40 + name.length),
+    renderingControlUrl = "http://192.168.2.%d:1400/MediaRenderer/RenderingControl/Control".format(40 + name.length),
+    model = model,
+    manufacturer = null,
 )
 
 private fun streaming(receiver: Receiver) =
@@ -208,13 +238,14 @@ private fun active(vararg statuses: ReceiverStatus) = SessionState.Active(
 
 private const val MUSIC_APP = "com.example.music"
 
-private val GYM = receiver("Gym", model = "One")
+private val GYM = receiver("Gym", model = "One", dlna = true)
+private val HALLWAY = dlnaReceiver("Hallway", model = "WiiM Mini")
 private val KITCHEN = receiver("Kitchen", model = "One")
-private val LIVING_ROOM = receiver("Living Room", model = "AVR-X3800H")
+private val LIVING_ROOM = receiver("Living Room", model = "AVR-X3800H", dlna = true, preferredProtocol = Protocol.DLNA)
 private val STUDY_MAC = receiver("Study Mac", model = "MacBookPro18,3")
 
 /** What a working network shows, in the order discovery sorts them. */
-private val EVERYTHING = listOf(GYM, KITCHEN, LIVING_ROOM, STUDY_MAC)
+private val EVERYTHING = listOf(GYM, HALLWAY, KITCHEN, LIVING_ROOM, STUDY_MAC)
 
 private val TROUBLE = listOf(
     // A television at 48 kHz: perfectly playable alone, and unable to join a

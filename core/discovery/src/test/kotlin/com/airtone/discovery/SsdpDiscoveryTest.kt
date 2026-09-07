@@ -1,0 +1,78 @@
+package com.airtone.discovery
+
+import com.airtone.dlna.RendererDescription
+import com.airtone.dlna.SsdpReply
+import com.airtone.model.DlnaEndpoint
+import com.airtone.model.Protocol
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SsdpDiscoveryTest {
+
+    private fun reply(host: String) = SsdpReply(
+        location = "http://$host:1400/xml/device_description.xml",
+        usn = "uuid:$host::urn:schemas-upnp-org:device:MediaRenderer:1",
+        server = null,
+    )
+
+    private fun description(location: String, name: String) = RendererDescription(
+        friendlyName = name,
+        displayName = name,
+        endpoint = DlnaEndpoint(
+            udn = "uuid:$name",
+            descriptionUrl = location,
+            avTransportUrl = location.substringBeforeLast('/') + "/AVTransport/Control",
+            renderingControlUrl = null,
+            model = "Sonos One",
+            manufacturer = "Sonos, Inc.",
+        ),
+    )
+
+    @Test
+    fun `renderers appear after one search and leave after enough silent ones`() = runTest {
+        var round = 0
+        var described = 0
+        val discovery = SsdpDiscovery(
+            searchIntervalMillis = 1,
+            missesBeforeRemoval = 2,
+            search = { if (round++ < 2) listOf(reply("10.0.0.2")) else emptyList() },
+            describe = { location -> described++; description(location, "Gym") },
+        )
+
+        val lists = discovery.receivers.take(4).toList()
+
+        assertEquals(emptyList<Any>(), lists[0])
+        val gym = lists[1].single()
+        assertEquals("uuid:Gym", gym.id)
+        assertEquals("Gym", gym.displayName)
+        assertEquals("10.0.0.2", gym.host)
+        assertEquals(0, gym.port)
+        assertEquals(Protocol.DLNA, gym.protocol)
+        assertEquals(setOf(Protocol.DLNA), gym.protocols)
+        assertTrue(gym.isSupported)
+        assertEquals("http://10.0.0.2:1400/xml/AVTransport/Control", gym.dlna!!.avTransportUrl)
+        // Round 2 answered too, and the description was not fetched again.
+        assertEquals(1, described)
+        // Round 3 missed once: still listed. Round 4 missed twice: gone.
+        assertEquals(1, lists[2].size)
+        assertEquals(0, lists[3].size)
+    }
+
+    @Test
+    fun `a renderer whose description cannot be read is tried again next round`() = runTest {
+        var attempts = 0
+        val discovery = SsdpDiscovery(
+            searchIntervalMillis = 1,
+            search = { listOf(reply("10.0.0.3")) },
+            describe = { location -> if (attempts++ == 0) null else description(location, "Desk") },
+        )
+        // The empty round after the failed fetch is indistinguishable from the initial list.
+        val lists = discovery.receivers.take(2).toList()
+        assertEquals("Desk", lists[1].single().displayName)
+        assertEquals(2, attempts)
+    }
+}

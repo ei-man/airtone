@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
+import com.airtone.model.Protocol
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionHealth
 import com.airtone.model.SessionStats
@@ -162,6 +163,7 @@ fun StatsScreen(onBack: () -> Unit) {
                     title = link.receiver.displayName,
                     note = stageWordFor(session.statusFor(link.receiver.id)),
                 )
+                Stat("Protocol", link.receiver.protocol.label)
                 Stat("Format", link.codec.displayName)
                 Stat(
                     label = "Bitrate",
@@ -171,6 +173,16 @@ fun StatsScreen(onBack: () -> Unit) {
                 )
                 Stat("Packets sent", link.packetsSent.toString())
                 Stat("Data sent", formatBytes(link.bytesSent))
+                Stat("Reconnects", link.reconnects.toString())
+                Stat(
+                    label = "Audio lost while disconnected",
+                    value = if (link.framesDropped == 0L) {
+                        "none"
+                    } else {
+                        "%.1f s".format(link.framesDropped.toDouble() / current.sampleRate)
+                    },
+                )
+                if (link.receiver.protocol != Protocol.AIRPLAY) return@forEach
                 Stat("Sync packets sent", link.syncsSent.toString())
                 Stat(
                     label = "Clock queries answered",
@@ -211,15 +223,6 @@ fun StatsScreen(onBack: () -> Unit) {
                     label = "Receiver buffer (advertised)",
                     value = link.advertisedLatencyMillisAt(current.sampleRate)?.let { "$it ms" }
                         ?: "not reported — the depth above is our choice",
-                )
-                Stat("Reconnects", link.reconnects.toString())
-                Stat(
-                    label = "Audio lost while disconnected",
-                    value = if (link.framesDropped == 0L) {
-                        "none"
-                    } else {
-                        "%.1f s".format(link.framesDropped.toDouble() / current.sampleRate)
-                    },
                 )
             }
 

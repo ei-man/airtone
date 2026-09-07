@@ -1,5 +1,7 @@
 package com.airtone.protocol
 
+import com.airtone.model.AudioSink
+
 /**
  * Wire formats for the RAOP RTP channels.
  *
@@ -10,7 +12,7 @@ package com.airtone.protocol
 object RaopPackets {
 
     /** Frames per audio packet. Fixed by RAOP; receivers assume it. */
-    const val FRAMES_PER_PACKET = 352
+    const val FRAMES_PER_PACKET = AudioSink.FRAMES_PER_PACKET
 
     const val AUDIO_HEADER_BYTES = 12
     const val SYNC_BYTES = 20

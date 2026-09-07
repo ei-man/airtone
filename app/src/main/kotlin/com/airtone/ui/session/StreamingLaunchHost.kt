@@ -212,7 +212,7 @@ fun StreamingLaunchHost(
 
     fun beginStreaming(receiver: Receiver, add: Boolean) {
         scope.launch {
-            if (receiver.capabilities.requiresPassword && passwords.get(receiver.id) == null) {
+            if (receiver.requiresPassword && passwords.get(receiver.id) == null) {
                 passwordFor = PasswordRequest(receiver, wasRejected = false, add = add)
                 return@launch
             }

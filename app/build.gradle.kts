@@ -96,6 +96,7 @@ dependencies {
     implementation(project(":native"))
     implementation(project(":core:model"))
     implementation(project(":core:discovery"))
+    implementation(project(":core:dlna"))
     implementation(project(":core:audio"))
 
     implementation(libs.androidx.core.ktx)

@@ -6,6 +6,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
+import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 import com.airtone.model.SessionState
 import com.airtone.ui.session.StreamingLaunch
@@ -35,6 +36,9 @@ class SpeakerControls(
     val onRemove: (String) -> Unit,
     val onStop: () -> Unit,
     val onEnterPassword: (Receiver) -> Unit,
+    val onProtocolChange: (String, Protocol) -> Unit,
+    val dlnaOffsets: Map<String, Int>,
+    val onOffsetChange: (String, Int) -> Unit,
     val onInspect: ((Receiver) -> Unit)? = null,
 )
 
@@ -66,6 +70,7 @@ fun speakerControls(
     val scaleVolume by settings.scaleGroupVolume.collectAsStateWithLifecycle(initialValue = true)
     val showTechnicalDetails by settings.showTechnicalDetails
         .collectAsStateWithLifecycle(initialValue = false)
+    val dlnaOffsets by settings.dlnaOffsets.collectAsStateWithLifecycle(initialValue = emptyMap())
 
     return SpeakerControls(
         session = session,
@@ -98,6 +103,9 @@ fun speakerControls(
         onEnterPassword = { receiver ->
             launch.promptForPassword(receiver, join = session.isActive)
         },
+        onProtocolChange = { id, protocol -> scope.launch { settings.setReceiverProtocol(id, protocol) } },
+        dlnaOffsets = dlnaOffsets,
+        onOffsetChange = { id, millis -> scope.launch { settings.setDlnaOffset(id, millis) } },
         onInspect = onInspect,
     )
 }

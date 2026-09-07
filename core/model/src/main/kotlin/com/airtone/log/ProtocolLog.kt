@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicLong
  * the session counters — which is what makes a finished soak analysable rather
  * than merely finished. `grep HEALTH` on an export gives one row per minute.
  */
-enum class LogCategory { MDNS, RTSP, RTP, SYNC, RETX, AUDIO, NET, ROUTE, HEALTH }
+enum class LogCategory { MDNS, SSDP, RTSP, UPNP, HTTP, RTP, SYNC, RETX, AUDIO, NET, ROUTE, HEALTH }
 
 /**
  * One logged event.

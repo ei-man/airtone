@@ -2,10 +2,13 @@ package com.airtone
 
 import android.content.Context
 import android.util.Log
+import com.airtone.discovery.MergedDiscovery
 import com.airtone.discovery.NsdRaopDiscovery
-import com.airtone.discovery.RaopDiscovery
+import com.airtone.discovery.ReceiverDiscovery
+import com.airtone.discovery.SsdpDiscovery
 import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
+import com.airtone.model.Receiver
 import com.airtone.settings.AirToneSettings
 import com.airtone.settings.PasswordVault
 import com.airtone.streaming.LocalPlaybackSilencer
@@ -14,6 +17,9 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -41,8 +47,21 @@ class AppContainer(context: Context) {
         mirror = { Log.i("AirTone", "${it.category} ${it.message}") },
     )
 
-    val discovery: RaopDiscovery by lazy {
-        NsdRaopDiscovery(appContext, log = protocolLog.sinkFor(LogCategory.MDNS))
+    /**
+     * Every receiver on the network, AirPlay and DLNA merged by address, each
+     * carrying the protocol the user chose for it.
+     */
+    val discovery: ReceiverDiscovery by lazy {
+        val merged = MergedDiscovery(
+            airplay = NsdRaopDiscovery(appContext, log = protocolLog.sinkFor(LogCategory.MDNS)),
+            dlna = SsdpDiscovery(log = protocolLog.sinkFor(LogCategory.SSDP)),
+        )
+        object : ReceiverDiscovery {
+            override val receivers: Flow<List<Receiver>> =
+                combine(merged.receivers, settings.receiverProtocols) { receivers, choices ->
+                    receivers.map { it.withProtocol(choices[it.id]) }
+                }.distinctUntilChanged()
+        }
     }
 
     /**
