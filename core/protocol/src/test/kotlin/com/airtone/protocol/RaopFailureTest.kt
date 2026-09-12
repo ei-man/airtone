@@ -2,6 +2,7 @@ package com.airtone.protocol
 
 import java.io.IOException
 import java.net.ConnectException
+import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import org.junit.Assert.assertEquals
@@ -76,6 +77,60 @@ class RaopFailureTest {
         assertTrue(message, message.contains("permission"))
     }
 
+    /**
+     * The message Android produces when a VPN's route to the LAN drops for a
+     * moment, wrapped in the same type as a refusal. Saying "refused" for it
+     * sent the reader to the speaker's power switch.
+     */
+    @Test
+    fun `an unreachable host wrapped as a refusal is not called refused`() {
+        val message = describe(
+            ConnectException(
+                "failed to connect to /192.168.2.104 (port 7000) from /100.64.0.2 " +
+                    "(port 42016) after 5000ms: isConnected failed: EHOSTUNREACH (No route to host)",
+            ),
+        )
+        assertTrue(message, message.startsWith("Could not reach Kitchen"))
+        assertFalse(message, message.contains("refused"))
+    }
+
+    @Test
+    fun `a silence through a VPN blames the VPN, not the speaker`() {
+        val silences = listOf(
+            SocketTimeoutException("Read timed out"),
+            ControlChannelSilentException("Kitchen"),
+            NoRouteToHostException("x"),
+            ConnectException("isConnected failed: EHOSTUNREACH (No route to host)"),
+            IOException("sendto failed: EPERM (Operation not permitted)"),
+        )
+        for (cause in silences) {
+            val message = RaopFailure.describe("Kitchen", cause, throughVpn = true)
+            assertTrue(message, message.contains("VPN"))
+            assertTrue(message, message.startsWith("Kitchen did not answer"))
+            assertFalse("must not send anyone to the power switch: $message", message.contains("switched on"))
+        }
+    }
+
+    /** A VPN can only be blamed for silence. Anything the speaker actually said stands. */
+    @Test
+    fun `an answer through a VPN is still an answer`() {
+        val answers = listOf(
+            ReceiverBusyException(),
+            AuthenticationException("Password rejected by receiver"),
+            ConnectException("isConnected failed: ECONNREFUSED (Connection refused)"),
+            RaopProtocolException("SETUP returned no Session header"),
+            UnknownHostException("kitchen.local"),
+            IOException("sendto failed: ENETUNREACH (Network is unreachable)"),
+        )
+        for (cause in answers) {
+            assertEquals(
+                cause.toString(),
+                describe(cause),
+                RaopFailure.describe("Kitchen", cause, throughVpn = true),
+            )
+        }
+    }
+
     @Test
     fun `nothing leaks an exception class name or an errno`() {
         val causes = listOf(
@@ -89,11 +144,13 @@ class RaopFailureTest {
             IllegalStateException("something else entirely"),
         )
         for (cause in causes) {
-            val message = describe(cause)
-            for (leak in listOf("Exception", "ECONN", "EPERM", "ENET", "failed:", "/192.")) {
-                assertFalse("'$leak' leaked into: $message", message.contains(leak))
+            for (throughVpn in listOf(false, true)) {
+                val message = RaopFailure.describe("Kitchen", cause, throughVpn)
+                for (leak in listOf("Exception", "ECONN", "EPERM", "ENET", "EHOST", "failed:", "/192.")) {
+                    assertFalse("'$leak' leaked into: $message", message.contains(leak))
+                }
+                assertTrue("should read as a sentence: $message", message.endsWith("."))
             }
-            assertTrue("should read as a sentence: $message", message.endsWith("."))
         }
     }
 }

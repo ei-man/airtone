@@ -187,6 +187,8 @@ class StreamingService : Service() {
     private val silencer: LocalPlaybackSilencer
         get() = container.silencer
 
+    private val vpnRoute by lazy { VpnRoute(getSystemService(ConnectivityManager::class.java)) }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -659,6 +661,9 @@ class StreamingService : Service() {
         target: Receiver,
         codecOverride: AudioCodec?,
     ): ReceiverSession {
+        if (vpnRoute.carries(target.host)) {
+            protocolLog.log(LogCategory.NET, "${target.displayName} at ${target.host} is routed through a VPN")
+        }
         // Read under the monitor and then used unlocked: open() below is a full
         // handshake, up to a ten-second read timeout against a receiver that
         // never answers.
@@ -978,7 +983,11 @@ class StreamingService : Service() {
         needsPassword: Boolean = false,
     ) = failLink(
         link = link,
-        message = RaopFailure.describe(link.receiver.displayName, cause),
+        message = RaopFailure.describe(
+            link.receiver.displayName,
+            cause,
+            throughVpn = vpnRoute.carries(link.receiver.host),
+        ),
         technicalDetail = cause.toString(),
         busy = busy,
         needsPassword = needsPassword,
@@ -1053,7 +1062,11 @@ class StreamingService : Service() {
         needsPassword: Boolean = false,
     ) = failSession(
         receiver = receiver,
-        message = RaopFailure.describe(receiver?.displayName ?: "the receiver", cause),
+        message = RaopFailure.describe(
+            receiver?.displayName ?: "the receiver",
+            cause,
+            throughVpn = receiver?.let { vpnRoute.carries(it.host) } ?: false,
+        ),
         technicalDetail = cause.toString(),
         busy = busy,
         needsPassword = needsPassword,

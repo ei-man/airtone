@@ -29,8 +29,21 @@ object RaopFailure {
      * A short sentence naming the receiver and, wherever the cause allows it,
      * what to try. Failures the user can do nothing about say so plainly
      * rather than implying an action that will not help.
+     *
+     * [throughVpn] is whether a VPN on this phone carries the traffic to the
+     * receiver. It turns a silence into a diagnosis: a speaker on the local
+     * network cannot answer through a tunnel, and "check it is switched on"
+     * would send someone to the wrong end of the room.
      */
-    fun describe(receiverName: String, cause: Throwable): String = when (cause) {
+    fun describe(receiverName: String, cause: Throwable, throughVpn: Boolean = false): String {
+        if (throughVpn && unanswered(cause)) {
+            return "$receiverName did not answer: a VPN on this phone is routing " +
+                "AirTone's traffic to it. Exclude AirTone from the VPN, or switch the VPN off."
+        }
+        return describeCause(receiverName, cause)
+    }
+
+    private fun describeCause(receiverName: String, cause: Throwable): String = when (cause) {
         is ReceiverBusyException ->
             "$receiverName is already playing from another device. Stop it there first."
 
@@ -38,9 +51,13 @@ object RaopFailure {
             "$receiverName needs a password."
 
         // The receiver's port is closed: it answered, but nothing is listening.
-        // Almost always a speaker that is powered down or still booting.
-        is ConnectException ->
+        // Almost always a speaker that is powered down or still booting. Android
+        // wraps other connect-time errnos in the same type, so those go by errno.
+        is ConnectException -> if (refused(cause)) {
             "$receiverName refused the connection. Check it is switched on."
+        } else {
+            describeIoFailure(receiverName, cause)
+        }
 
         // Before SocketTimeoutException in spirit though not in type: this one
         // means every channel went quiet, which is a stronger statement than a
@@ -65,6 +82,36 @@ object RaopFailure {
 
         else -> "Could not stream to $receiverName."
     }
+
+    /**
+     * Failures that say only that nothing came back -- which is all a VPN in
+     * the way ever looks like. A refusal, a password prompt or a protocol
+     * error is an answer, and is reported as one whatever the route.
+     */
+    private fun unanswered(cause: Throwable): Boolean = when (cause) {
+        is SocketTimeoutException,
+        is ControlChannelSilentException,
+        is NoRouteToHostException,
+        is PortUnreachableException,
+        -> true
+
+        is ConnectException -> !refused(cause)
+
+        is UnknownHostException -> false
+
+        is IOException -> errno(cause).let { it == "EHOSTUNREACH" || it == "EPERM" || it == "EACCES" }
+
+        else -> false
+    }
+
+    /** A refusal proper, as opposed to an unreachable host reported through the same type. */
+    private fun refused(cause: ConnectException): Boolean =
+        errno(cause).let { it == null || it == "ECONNREFUSED" }
+
+    private fun errno(cause: Throwable): String? =
+        ERRNO.find(cause.message.orEmpty())?.value
+
+    private val ERRNO = Regex("""\bE[A-Z]{3,}\b""")
 
     /**
      * Generic socket failures, distinguished by the errno the platform puts in
