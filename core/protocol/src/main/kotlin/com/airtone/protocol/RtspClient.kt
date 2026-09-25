@@ -19,6 +19,19 @@ class AuthenticationException(message: String) : Exception(message)
 class RaopProtocolException(message: String) : Exception(message)
 
 /**
+ * The TCP connection to the receiver could not be established at all -- it
+ * refused, or did not answer within the connect timeout.
+ *
+ * Distinct from every other handshake failure because it happened before a
+ * byte of RTSP was exchanged, so it says nothing about the codec being tried.
+ * The negotiation loop must not spend a codec candidate on it: no codec can
+ * fare better when there is no connection to carry it. See
+ * `RaopSession.negotiate`.
+ */
+class ReceiverUnreachableException(receiverName: String, cause: Throwable) :
+    Exception("Could not connect to $receiverName", cause)
+
+/**
  * The receiver went completely silent — no RTSP reply, no clock query, no
  * resend request — for long enough to call the link dead.
  *

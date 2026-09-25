@@ -250,6 +250,9 @@ class RaopSession(
                 return
             } catch (e: ReceiverBusyException) {
                 throw e // Retrying with another codec cannot help.
+            } catch (e: ReceiverUnreachableException) {
+                throw e // No connection means no codec can be tried; let the
+                // reconnect layer retry the link rather than burning candidates.
             } catch (e: AuthenticationException) {
                 throw e
             } catch (e: Exception) {
@@ -326,7 +329,13 @@ class RaopSession(
             nextTimestamp = NtpTime.toRtpTimestamp(NtpTime.now(), capabilities.sampleRate)
         }
 
-        client.connect()
+        try {
+            client.connect()
+        } catch (e: java.io.IOException) {
+            // A connect failure is a property of the link, not the codec, so it
+            // must not consume a codec candidate in the negotiation loop.
+            throw ReceiverUnreachableException(receiver.displayName, e)
+        }
         client.options()
 
         // Receivers offering MFi-SAP reject ANNOUNCE with 403 until this runs.
