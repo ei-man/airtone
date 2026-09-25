@@ -700,6 +700,15 @@ class StreamingService : Service() {
             bufferDepth = bufferDepth,
             onLinkFailure = { cause -> linkExecutor.execute { beginReconnect(link, cause) } },
         ).also {
+            // Seed from what this receiver has taught us before. A receiver
+            // known to close its control channel after RECORD tolerates the
+            // silence from the first packet, so it never drops -- the learning
+            // cost is paid once, then persisted (see beginReconnect).
+            if (!link.tolerateControlSilence &&
+                settings.blockingRead(settings.controlSilenceToleratedFor(target.id))
+            ) {
+                link.tolerateControlSilence = true
+            }
             it.tolerateControlSilence = link.tolerateControlSilence
             it.open(
                 groupTimestamp = group?.groupTimestamp,
@@ -750,11 +759,15 @@ class StreamingService : Service() {
         }
 
         if (tolerating) {
+            // Remember it, so future sessions to this receiver -- and sessions
+            // after a restart -- start tolerant and never pay the reconnect
+            // cost again. On the linkExecutor thread, so blocking is fine.
+            runBlocking { settings.setControlSilenceTolerated(link.receiver.id, true) }
             protocolLog.log(
                 LogCategory.NET,
                 "${link.receiver.displayName} goes quiet on RTSP soon after every " +
                     "handshake and reconnecting does not help; keeping the stream up " +
-                    "through it from now on",
+                    "through it from now on and remembering it for next time",
             )
         }
         protocolLog.log(

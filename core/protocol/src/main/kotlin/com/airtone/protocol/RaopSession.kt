@@ -422,7 +422,21 @@ class RaopSession(
         // Last, once nothing else will use the control connection from this
         // thread: it shares the socket, and a handshake slower than one
         // interval would otherwise have two threads reading the same stream.
-        keepAliveThread = startKeepAlive()
+        //
+        // Skipped entirely for a receiver already known to close its control
+        // channel after RECORD: every keep-alive would just block a full read
+        // timeout and fail. The point of the keep-alive is to notice that
+        // silence, and here we already know it, so there is nothing to notice
+        // and no link failure to raise -- the audio simply plays on.
+        if (!tolerateControlSilence) {
+            keepAliveThread = startKeepAlive()
+        } else {
+            log.log(
+                LogCategory.RTSP,
+                "${receiver.displayName} is known to close RTSP after RECORD; " +
+                    "streaming without keep-alive",
+            )
+        }
     }
 
     /**
