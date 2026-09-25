@@ -62,6 +62,8 @@ data class Capabilities(
     val serverVersion: String? = null,
     val model: String? = null,
     val hasPublicKey: Boolean = false,
+    /** The `ft` feature mask, low word | high word << 32; null if not advertised. */
+    val features: Long? = null,
     val unknownKeys: Map<String, String> = emptyMap(),
     /**
      * TXT keys the receiver actually sent. Most RAOP devices omit `sr`, `ss`
@@ -117,6 +119,16 @@ data class Capabilities(
 
     /** True when a `pk` key is present, meaning the receiver also speaks AirPlay 2. */
     val isAirPlay2Capable: Boolean get() = hasPublicKey
+
+    /**
+     * Worth trying AirPlay 2 with transient pairing: unified media control
+     * (bit 38) or CoreUtils pairing (bit 48) in `ft` -- the test pyatv uses. A
+     * password-protected receiver is left to AirPlay 1, whose digest auth we do.
+     */
+    val supportsAirPlay2: Boolean
+        get() = !requiresPassword && features?.let {
+            (it and (1L shl 38)) != 0L || (it and (1L shl 48)) != 0L
+        } == true
 
     /** Why this receiver cannot be streamed to, or null if it can. */
     val unsupportedReason: String?

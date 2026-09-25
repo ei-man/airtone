@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
 import com.airtone.capture.ConsentShortcut
+import com.airtone.model.AirPlayVersion
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
 import com.airtone.model.ReconnectWindow
@@ -81,6 +82,8 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     val silenceThisPhone by settings.silenceThisPhone.collectAsStateWithLifecycle(initialValue = true)
     val codecOverride by settings.codecOverride.collectAsStateWithLifecycle(initialValue = null)
+    val airPlayVersion by settings.airPlayVersion
+        .collectAsStateWithLifecycle(initialValue = AirPlayVersion.AUTOMATIC)
     val bufferDepth by settings.bufferDepth
         .collectAsStateWithLifecycle(initialValue = BufferDepth.AUTOMATIC)
     val adaptiveWifi by settings.adaptiveWifiLock.collectAsStateWithLifecycle(initialValue = true)
@@ -232,6 +235,33 @@ fun SettingsScreen(onBack: () -> Unit) {
             if (!showTechnicalDetails) return@Column
 
             HorizontalDivider()
+
+            Text(
+                text = "AirPlay version",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+            )
+            Text(
+                text = "Automatic uses AirPlay 2 where a speaker offers it, which keeps " +
+                    "volume control working for the whole stream, and falls back to " +
+                    "AirPlay 1 for a speaker that will not take it. A speaker that fell " +
+                    "back is remembered until this is changed.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            ChoiceRow("Automatic", tag = "airplay_automatic", airPlayVersion == AirPlayVersion.AUTOMATIC) {
+                scope.launch { settings.setAirPlayVersion(AirPlayVersion.AUTOMATIC) }
+            }
+            ChoiceRow("Always AirPlay 2", tag = "airplay_2", airPlayVersion == AirPlayVersion.AIRPLAY_2) {
+                scope.launch { settings.setAirPlayVersion(AirPlayVersion.AIRPLAY_2) }
+            }
+            ChoiceRow("Always AirPlay 1", tag = "airplay_1", airPlayVersion == AirPlayVersion.AIRPLAY_1) {
+                scope.launch { settings.setAirPlayVersion(AirPlayVersion.AIRPLAY_1) }
+            }
+
+            HorizontalDivider(Modifier.padding(top = 8.dp))
 
             Text(
                 text = "Audio format",

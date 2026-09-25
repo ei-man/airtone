@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.airtone.capture.CaptureChoice
 import com.airtone.capture.CaptureSource
+import com.airtone.model.AirPlayVersion
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
 import com.airtone.model.Protocol
@@ -156,6 +157,34 @@ class AirToneSettings(context: Context) {
     }
 
     /**
+     * Which AirPlay to speak; see [AirPlayVersion]. Changing it forgets every
+     * receiver remembered as AirPlay 1 only, so Automatic tries AirPlay 2 again.
+     */
+    val airPlayVersion: Flow<AirPlayVersion> =
+        store.data.map { AirPlayVersion.fromName(it[AIRPLAY_VERSION]) }
+
+    suspend fun setAirPlayVersion(version: AirPlayVersion) {
+        store.edit { preferences ->
+            preferences[AIRPLAY_VERSION] = version.name
+            preferences.asMap().keys
+                .filter { it.name.startsWith(AIRPLAY1_ONLY_PREFIX) }
+                .forEach { preferences.remove(booleanPreferencesKey(it.name)) }
+        }
+    }
+
+    /**
+     * A receiver whose AirPlay 2 handshake failed where AirPlay 1 then worked --
+     * most likely one that insists on PTP timing. Remembered so Automatic stops
+     * paying for the failed attempt on every connect.
+     */
+    fun airPlay1OnlyFor(receiverId: String): Flow<Boolean> =
+        store.data.map { it[booleanPreferencesKey(AIRPLAY1_ONLY_PREFIX + receiverId)] ?: false }
+
+    suspend fun setAirPlay1Only(receiverId: String) {
+        store.edit { it[booleanPreferencesKey(AIRPLAY1_ONLY_PREFIX + receiverId)] = true }
+    }
+
+    /**
      * How far ahead of the receiver's playback point to run.
      *
      * Automatic by default, which takes the depth the receiver asks for at
@@ -289,10 +318,12 @@ class AirToneSettings(context: Context) {
         val SCALE_GROUP_VOLUME = booleanPreferencesKey("scale_group_volume")
         val CAPTURE_SOURCE = stringPreferencesKey("capture_source")
         val CAPTURE_APP = stringPreferencesKey("capture_app")
+        val AIRPLAY_VERSION = stringPreferencesKey("airplay_version")
         const val VOLUME_PREFIX = "receiver_volume."
         const val PROTOCOL_PREFIX = "receiver_protocol."
         const val DLNA_OFFSET_PREFIX = "dlna_offset."
         const val TOLERATE_SILENCE_PREFIX = "tolerate_control_silence."
+        const val AIRPLAY1_ONLY_PREFIX = "airplay1_only."
         const val SOURCE_SYSTEM = "system"
         const val SOURCE_APP = "app"
     }

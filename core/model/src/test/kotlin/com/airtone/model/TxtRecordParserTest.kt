@@ -199,4 +199,21 @@ class TxtRecordParserTest {
         assertEquals("Sonos One", Receiver.displayNameFrom("B8E937A1B2C3@Sonos One"))
         assertEquals("Denon AVR", Receiver.displayNameFrom("Denon AVR"))
     }
+
+    @Test
+    fun readsTheFeatureMaskAndWhetherAirPlay2IsWorthTrying() {
+        // As the Denon AVC-X3800H advertises it.
+        val denon = TxtRecordParser.parse(mapOf("cn" to "0,1", "et" to "0,4", "ft" to "0x445F8A00,0x801C340"))
+        assertEquals(0x445F8A00L or (0x801C340L shl 32), denon.features)
+        assertTrue(denon.supportsAirPlay2)
+
+        // An AirPort Express-era receiver: one low word, neither bit.
+        val legacy = TxtRecordParser.parse(mapOf("cn" to "0,1", "ft" to "0x5A7FFFF7"))
+        assertEquals(0x5A7FFFF7L, legacy.features)
+        assertFalse(legacy.supportsAirPlay2)
+
+        assertNull(TxtRecordParser.parse(mapOf("cn" to "1")).features)
+        val locked = TxtRecordParser.parse(mapOf("cn" to "1", "pw" to "true", "ft" to "0x445F8A00,0x801C340"))
+        assertFalse(locked.supportsAirPlay2)
+    }
 }

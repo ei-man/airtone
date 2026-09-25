@@ -36,6 +36,7 @@ import com.airtone.dlna.DlnaSession
 import com.airtone.dlna.LiveWavServer
 import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
+import com.airtone.model.AirPlayVersion
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
 import com.airtone.model.Protocol
@@ -621,7 +622,8 @@ class StreamingService : Service() {
 
             protocolLog.log(
                 LogCategory.NET,
-                "${link.receiver.displayName} joined the session as ${link.negotiatedCodec?.displayName}",
+                "${link.receiver.displayName} joined the session as ${link.negotiatedCodec?.displayName}" +
+                    (link.airPlayVersion?.let { " over AirPlay $it" } ?: ""),
             )
             publish()
             updateNotification()
@@ -642,6 +644,7 @@ class StreamingService : Service() {
     private fun adoptLocked(link: ReceiverLink, session: ReceiverSession) {
         link.session = session
         link.negotiatedCodec = (session as? RaopSession)?.codec ?: AudioCodec.PCM
+        link.airPlayVersion = (session as? RaopSession)?.protocolVersion
         link.volumeLevel = session.volumeLevel
         link.linkEstablishedAtNanos = System.nanoTime()
         link.reconnecting = false
@@ -688,6 +691,15 @@ class StreamingService : Service() {
                 )
             }
         }
+        // Off the main thread, like the password read below.
+        val preference = settings.blockingRead(settings.airPlayVersion)
+        val airPlayVersion = if (preference == AirPlayVersion.AUTOMATIC &&
+            settings.blockingRead(settings.airPlay1OnlyFor(target.id))
+        ) {
+            AirPlayVersion.AIRPLAY_1
+        } else {
+            preference
+        }
         return RaopSession(
             receiver = target,
             // Read here rather than passed in, so a reconnect picks up a
@@ -699,6 +711,7 @@ class StreamingService : Service() {
             codecOverride = codecOverride,
             bufferDepth = bufferDepth,
             onLinkFailure = { cause -> linkExecutor.execute { beginReconnect(link, cause) } },
+            airPlayVersion = airPlayVersion,
         ).also {
             // Seed from what this receiver has taught us before. A receiver
             // known to close its control channel after RECORD tolerates the
@@ -715,6 +728,14 @@ class StreamingService : Service() {
                 groupLatencyFrames = group?.groupLatencyFrames,
                 initialVolumeLevel = controller.levelFor(target.id),
             )
+            it.airPlay2FallbackReason?.let { reason ->
+                runBlocking { settings.setAirPlay1Only(target.id) }
+                protocolLog.log(
+                    LogCategory.NET,
+                    "${target.displayName} fell back to AirPlay 1 ($reason); " +
+                        "staying on AirPlay 1 for it until the AirPlay setting changes",
+                )
+            }
         }
     }
 
@@ -1273,6 +1294,7 @@ class StreamingService : Service() {
         return ReceiverStats(
             receiver = link.receiver,
             codec = link.negotiatedCodec ?: link.receiver.defaultCodec,
+            airPlayVersion = link.airPlayVersion,
             packetsSent = any?.packetsSent ?: 0L,
             bytesSent = any?.bytesSent ?: 0L,
             syncsSent = session?.syncsSent ?: 0L,

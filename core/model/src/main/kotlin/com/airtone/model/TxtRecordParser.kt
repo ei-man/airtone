@@ -36,9 +36,18 @@ object TxtRecordParser {
             serverVersion = map["vs"],
             model = map["am"],
             hasPublicKey = !map["pk"].isNullOrBlank(),
+            features = parseFeatures(map["ft"] ?: map["features"]),
             unknownKeys = map.filterKeys { it !in KNOWN_KEYS },
             advertisedKeys = map.keys,
         )
+    }
+
+    /** `ft` is one hex word, or two as `low,high`. */
+    private fun parseFeatures(value: String?): Long? {
+        val words = value?.split(',')?.map { it.trim().removePrefix("0x").removePrefix("0X") } ?: return null
+        val low = words.getOrNull(0)?.toLongOrNull(16) ?: return null
+        val high = words.getOrNull(1)?.toLongOrNull(16) ?: 0L
+        return (low and 0xFFFFFFFFL) or (high shl 32)
     }
 
     /**

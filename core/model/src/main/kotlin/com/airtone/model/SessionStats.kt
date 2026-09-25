@@ -9,6 +9,8 @@ package com.airtone.model
 data class ReceiverStats(
     val receiver: Receiver,
     val codec: AudioCodec,
+    /** 1 or 2 once a RAOP session is up; null for DLNA or before one is. */
+    val airPlayVersion: Int? = null,
     val packetsSent: Long,
     val bytesSent: Long,
     val syncsSent: Long,

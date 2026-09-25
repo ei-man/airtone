@@ -2,6 +2,7 @@ package com.airtone.protocol
 
 import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
+import com.airtone.model.AirPlayVersion
 import com.airtone.model.AirPlayVolume
 import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
@@ -11,6 +12,8 @@ import com.airtone.model.ReceiverSession
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.security.SecureRandom
+import java.util.UUID
 import kotlin.concurrent.thread
 import kotlin.random.Random
 
@@ -52,6 +55,10 @@ class RaopSession(
      * capture pipeline, which is the service's business, not the protocol's.
      */
     private val onLinkFailure: (Throwable) -> Unit = {},
+    /** Which AirPlay to speak; see [AirPlayVersion]. */
+    private val airPlayVersion: AirPlayVersion = AirPlayVersion.AUTOMATIC,
+    /** Builds the payload encoder. A seam for JVM tests, where the native ALAC encoder cannot load. */
+    private val encoderFactory: (AudioCodec, Int) -> PayloadEncoder = ::defaultEncoder,
 ) : ReceiverSession {
 
     private val password = password
@@ -108,6 +115,20 @@ class RaopSession(
     /** The format actually negotiated. */
     lateinit var codec: AudioCodec
         private set
+
+    /** 2 once an AirPlay 2 handshake has succeeded; 1 otherwise. */
+    @Volatile var protocolVersion: Int = 1
+        private set
+
+    /** Why AirPlay 2 was given up for AirPlay 1 during [open], or null if it was not. */
+    var airPlay2FallbackReason: String? = null
+        private set
+
+    /** AirPlay 2 only: the per-session key every audio payload is sealed with. */
+    private var audioCipher: ChaCha20Poly1305? = null
+    private val audioNonce = ByteArray(ChaCha20Poly1305.NONCE_BYTES)
+    private var audioNonceCounter = 0L
+    private var eventChannel: AirPlay2EventChannel? = null
 
     @Volatile private var running = false
     private var keepAliveThread: Thread? = null
@@ -223,6 +244,29 @@ class RaopSession(
         }
         val capabilities = receiver.capabilities
 
+        val tryAirPlay2 = when (airPlayVersion) {
+            AirPlayVersion.AIRPLAY_1 -> false
+            AirPlayVersion.AIRPLAY_2 -> true
+            AirPlayVersion.AUTOMATIC -> capabilities.supportsAirPlay2
+        }
+        if (tryAirPlay2) {
+            try {
+                openAirPlay2(groupTimestamp, groupLatencyFrames, initialVolumeLevel)
+                return
+            } catch (e: ReceiverBusyException) {
+                throw e
+            } catch (e: ReceiverUnreachableException) {
+                throw e
+            } catch (e: Exception) {
+                abandonAttempt()
+                if (airPlayVersion == AirPlayVersion.AIRPLAY_2) throw e
+                // Most likely a receiver that insists on PTP timing, which needs
+                // ports 319/320 an app cannot bind; AirPlay 1 needs neither.
+                airPlay2FallbackReason = e.message ?: e::class.simpleName
+                log.log(LogCategory.RTSP, "AirPlay 2 handshake failed ($airPlay2FallbackReason); falling back to AirPlay 1")
+            }
+        }
+
         // An advertised format is a candidate, not a promise: see
         // Capabilities.codecPreferenceOrder for why ALAC leads.
         //
@@ -274,11 +318,7 @@ class RaopSession(
         val capabilities = receiver.capabilities
         codec = candidate
 
-        encoder = when (candidate) {
-            AudioCodec.PCM -> PcmPayloadEncoder(sampleRate = capabilities.sampleRate)
-            AudioCodec.ALAC -> AlacPayloadEncoder(sampleRate = capabilities.sampleRate)
-            else -> throw RaopProtocolException("Refusing lossy codec $candidate")
-        }
+        encoder = encoderFactory(candidate, capabilities.sampleRate)
         packetBuffer = ByteArray(RaopPackets.AUDIO_HEADER_BYTES + encoder.maxPayloadBytes)
         payloadScratch = ByteArray(encoder.maxPayloadBytes)
 
@@ -312,30 +352,8 @@ class RaopSession(
             )
         }
 
-        if (groupLatencyFrames != null) {
-            // A joiner takes the group's depth as given, before RECORD rather
-            // than after it, because the counter it starts from is derived from
-            // the depth and RECORD has to be told where the stream starts.
-            require(groupLatencyFrames % RaopPackets.FRAMES_PER_PACKET == 0) {
-                "group depth $groupLatencyFrames is not a whole number of packets"
-            }
-            targetLatencyFrames = groupLatencyFrames
-            nextTimestamp = RtpClock.joinStart(groupTimestamp!!, targetLatencyFrames)
-        } else {
-            // Anchor the frame counter to the NTP clock rather than starting it at
-            // random, so both clocks describe the same instant. Receivers can then
-            // relate a packet's timestamp to wall time directly, without having to
-            // rely solely on the offset carried in SYNC.
-            nextTimestamp = NtpTime.toRtpTimestamp(NtpTime.now(), capabilities.sampleRate)
-        }
-
-        try {
-            client.connect()
-        } catch (e: java.io.IOException) {
-            // A connect failure is a property of the link, not the codec, so it
-            // must not consume a codec candidate in the negotiation loop.
-            throw ReceiverUnreachableException(receiver.displayName, e)
-        }
+        anchorTimeline(groupTimestamp, groupLatencyFrames)
+        connect()
         client.options()
 
         // Receivers offering MFi-SAP reject ANNOUNCE with 403 until this runs.
@@ -362,6 +380,240 @@ class RaopSession(
         // the UI shows as the receiver's own word, and "it did not say" has to
         // stay distinguishable from "nobody asked".
         advertisedLatencyFrames = client.record(sequence, nextTimestamp)
+        settleDepth(groupLatencyFrames)
+        startStreaming(groupTimestamp)
+        sendInitialParameters(initialVolumeLevel)
+
+        // Last, once nothing else will use the control connection from this
+        // thread: it shares the socket, and a handshake slower than one
+        // interval would otherwise have two threads reading the same stream.
+        //
+        // Skipped entirely for a receiver already known to close its control
+        // channel after RECORD: every keep-alive would just block a full read
+        // timeout and fail. The point of the keep-alive is to notice that
+        // silence, and here we already know it, so there is nothing to notice
+        // and no link failure to raise -- the audio simply plays on.
+        if (!tolerateControlSilence) {
+            keepAliveThread = startKeepAlive(KEEP_ALIVE_INTERVAL_MILLIS) { client.keepAlive() }
+        } else {
+            log.log(
+                LogCategory.RTSP,
+                "${receiver.displayName} is known to close RTSP after RECORD; " +
+                    "streaming without keep-alive",
+            )
+        }
+    }
+
+    /**
+     * AirPlay 2 with transient pairing and NTP timing, ALAC only.
+     *
+     * Modelled on pyatv's sender, which a Denon AVC-X3800H was measured to
+     * accept end to end: its control channel then stays up and volume works
+     * mid-stream, neither of which holds for that receiver on AirPlay 1. The
+     * receiver's `/info` listed ALAC and AAC-LC only; PCM stalls stream SETUP.
+     * NTP rather than PTP because PTP needs UDP 319/320, which an app cannot bind.
+     */
+    private fun openAirPlay2(groupTimestamp: Int?, groupLatencyFrames: Int?, initialVolumeLevel: Int) {
+        val capabilities = receiver.capabilities
+        if (capabilities.sampleRate != AIRPLAY2_SAMPLE_RATE) {
+            throw RaopProtocolException("AirPlay 2 is only spoken at $AIRPLAY2_SAMPLE_RATE Hz")
+        }
+        codec = AudioCodec.ALAC
+        encoder = encoderFactory(AudioCodec.ALAC, capabilities.sampleRate)
+        packetBuffer = ByteArray(
+            RaopPackets.AUDIO_HEADER_BYTES + encoder.maxPayloadBytes + ChaCha20Poly1305.TAG_BYTES + AUDIO_NONCE_TRAILER_BYTES,
+        )
+        payloadScratch = ByteArray(encoder.maxPayloadBytes)
+        silenceScratch = ShortArray(RaopPackets.FRAMES_PER_PACKET * 2)
+
+        anchorTimeline(groupTimestamp, groupLatencyFrames)
+        client = RtspClient(
+            receiver.host, receiver.port, password, log.sinkFor(LogCategory.RTSP),
+            userAgent = RtspClient.AIRPLAY2_USER_AGENT,
+        )
+        connect()
+        client.addressSessionBySender = true
+
+        val info = client.info()
+        @Suppress("UNCHECKED_CAST")
+        val streamFormats = ((info["supportedAudioFormatsExtended"] as? Map<String, Any?>)?.get("audioStream") as? List<*>)
+            ?.mapNotNull { (it as? Number)?.toInt() }
+        if (streamFormats != null && ALAC_44100_16_2 !in streamFormats) {
+            throw RaopProtocolException("receiver streams no ALAC over AirPlay 2 (formats $streamFormats)")
+        }
+
+        val secret = pairTransient()
+        client.enableEncryption(
+            writeKey = Hkdf.sha512(secret, "Control-Salt", "Control-Write-Encryption-Key"),
+            readKey = Hkdf.sha512(secret, "Control-Salt", "Control-Read-Encryption-Key"),
+        )
+
+        // As on AirPlay 1, the receiver queries our clock as part of SETUP.
+        running = true
+        startTimingResponder()
+        startControlListener()
+
+        val deviceId = randomDeviceId()
+        val base = client.setupPlist(
+            mapOf(
+                "deviceID" to deviceId,
+                "sessionUUID" to UUID.randomUUID().toString().uppercase(),
+                "timingPort" to timingSocket.localPort,
+                "timingProtocol" to "NTP",
+                "isMultiSelectAirPlay" to true,
+                "groupContainsGroupLeader" to false,
+                "macAddress" to deviceId,
+                // pyatv's identity, which the receiver accepted; the AirPlay 1
+                // path presents itself as iTunes for the same reason.
+                "model" to "iPhone14,3",
+                "name" to "AirTone",
+                "osBuildVersion" to "20F66",
+                "osName" to "iPhone OS",
+                "osVersion" to "16.5",
+                "senderSupportsRelay" to false,
+                "sourceVersion" to "690.7.1",
+                "statsCollectionEnabled" to false,
+            ),
+        )
+        val receiverTimingPort = (base["timingPort"] as? Number)?.toInt() ?: 0
+        (base["eventPort"] as? Number)?.toInt()?.takeIf { it > 0 }?.let { port ->
+            eventChannel = AirPlay2EventChannel(receiver.host, port, secret, log.sinkFor(LogCategory.RTSP))
+        }
+
+        val depthEstimate = groupLatencyFrames ?: RtpClock.alignDown(bufferDepth.framesFor(capabilities.sampleRate, null))
+        val streamKey = ByteArray(ChaCha20Poly1305.KEY_BYTES).also { SecureRandom().nextBytes(it) }
+        val reply = client.setupPlist(
+            mapOf(
+                "streams" to listOf(
+                    mapOf(
+                        "audioFormat" to ALAC_44100_16_2_MASK,
+                        "audioMode" to "default",
+                        "controlPort" to controlSocket.localPort,
+                        "ct" to COMPRESSION_ALAC,
+                        "isMedia" to true,
+                        "latencyMax" to maxOf(88200, depthEstimate),
+                        "latencyMin" to 11025,
+                        "shk" to streamKey,
+                        "spf" to RaopPackets.FRAMES_PER_PACKET,
+                        "sr" to capabilities.sampleRate,
+                        "type" to STREAM_TYPE_REALTIME,
+                        "supportsDynamicStreamID" to false,
+                        "streamConnectionID" to (Random.nextLong() and Long.MAX_VALUE),
+                    ),
+                ),
+            ),
+        )
+        @Suppress("UNCHECKED_CAST")
+        val stream = (reply["streams"] as? List<Map<String, Any?>>)?.firstOrNull()
+            ?: throw RaopProtocolException("stream SETUP returned no stream")
+        val dataPort = (stream["dataPort"] as? Number)?.toInt()
+            ?: throw RaopProtocolException("stream SETUP returned no dataPort")
+        val controlPort = (stream["controlPort"] as? Number)?.toInt() ?: dataPort
+        serverPorts = ServerPorts(audio = dataPort, control = controlPort, timing = receiverTimingPort)
+        audioCipher = ChaCha20Poly1305(streamKey)
+        audioNonceCounter = 0
+        protocolVersion = 2
+        log.log(LogCategory.RTSP, "AirPlay 2 server ports: audio=$dataPort control=$controlPort timing=$receiverTimingPort")
+
+        advertisedLatencyFrames = client.recordAirPlay2()
+        client.flush(sequence, nextTimestamp)
+        settleDepth(groupLatencyFrames)
+        startStreaming(groupTimestamp)
+        sendInitialParameters(initialVolumeLevel)
+
+        // The receiver keeps this channel open and expects /feedback on it, so
+        // unlike AirPlay 1 it is watched however this receiver behaved there.
+        keepAliveThread = startKeepAlive(FEEDBACK_INTERVAL_MILLIS) { client.feedback() }
+
+        // A Denon AVC-X3800H woken by AirPlay 2 applies its own stored level as
+        // it switches to the stream. Once in five measured starts that landed
+        // after ours (its `dvlc` event came second) and silently won, so the
+        // level goes once more after the switch has settled -- unless the user
+        // has moved it since.
+        thread(name = "airplay2-volume", isDaemon = true) {
+            Thread.sleep(VOLUME_REASSERT_DELAY_MILLIS)
+            if (running && volumeChanges == 0) {
+                val level = volumeLevel
+                setVolumeLevel(level)
+                log.log(LogCategory.RTSP, "volume level $level sent again after start-up")
+            }
+        }
+    }
+
+    /**
+     * HomeKit pair-setup M1-M4 with the fixed transient PIN, which yields a
+     * shared secret without storing a pairing. Retried because the SRP byte
+     * conventions of the two sides can disagree on a value with a leading zero;
+     * a fresh key pair makes that vanishingly unlikely twice.
+     */
+    private fun pairTransient(): ByteArray {
+        var lastError = "no attempt"
+        repeat(PAIRING_ATTEMPTS) {
+            client.pairingPost("/pair-pin-start", ByteArray(0))
+            val m2 = Tlv8.decode(
+                client.pairingPost(
+                    "/pair-setup",
+                    Tlv8.encode(Tlv8.METHOD to byteArrayOf(0), Tlv8.STATE to byteArrayOf(1), Tlv8.FLAGS to byteArrayOf(TRANSIENT_FLAG)),
+                ),
+            )
+            m2[Tlv8.ERROR]?.let { throw RaopProtocolException("pair-setup refused (error ${it.firstOrNull()})") }
+            val salt = m2[Tlv8.SALT] ?: throw RaopProtocolException("pair-setup sent no salt")
+            val serverKey = m2[Tlv8.PUBLIC_KEY] ?: throw RaopProtocolException("pair-setup sent no public key")
+
+            val srp = SrpClient(TRANSIENT_PIN)
+            srp.process(salt, serverKey)
+            val m4 = Tlv8.decode(
+                client.pairingPost(
+                    "/pair-setup",
+                    Tlv8.encode(Tlv8.STATE to byteArrayOf(3), Tlv8.PUBLIC_KEY to srp.publicKey, Tlv8.PROOF to srp.proof),
+                ),
+            )
+            val error = m4[Tlv8.ERROR]
+            val proof = m4[Tlv8.PROOF]
+            when {
+                error != null -> lastError = "receiver rejected our proof (error ${error.firstOrNull()})"
+                proof != null && !srp.verifyServerProof(proof) -> lastError = "receiver's proof did not verify"
+                else -> {
+                    log.log(LogCategory.RTSP, "paired (transient)")
+                    return srp.sessionKey
+                }
+            }
+            log.log(LogCategory.RTSP, "pairing attempt failed: $lastError")
+        }
+        throw RaopProtocolException("transient pairing failed: $lastError")
+    }
+
+    private fun connect() {
+        try {
+            client.connect()
+        } catch (e: java.io.IOException) {
+            // A connect failure is a property of the link, not the codec, so it
+            // must not consume a codec candidate in the negotiation loop.
+            throw ReceiverUnreachableException(receiver.displayName, e)
+        }
+    }
+
+    private fun anchorTimeline(groupTimestamp: Int?, groupLatencyFrames: Int?) {
+        if (groupLatencyFrames != null) {
+            // A joiner takes the group's depth as given, before RECORD rather
+            // than after it, because the counter it starts from is derived from
+            // the depth and RECORD has to be told where the stream starts.
+            require(groupLatencyFrames % RaopPackets.FRAMES_PER_PACKET == 0) {
+                "group depth $groupLatencyFrames is not a whole number of packets"
+            }
+            targetLatencyFrames = groupLatencyFrames
+            nextTimestamp = RtpClock.joinStart(groupTimestamp!!, targetLatencyFrames)
+        } else {
+            // Anchor the frame counter to the NTP clock rather than starting it at
+            // random, so both clocks describe the same instant. Receivers can then
+            // relate a packet's timestamp to wall time directly, without having to
+            // rely solely on the offset carried in SYNC.
+            nextTimestamp = NtpTime.toRtpTimestamp(NtpTime.now(), receiver.capabilities.sampleRate)
+        }
+    }
+
+    private fun settleDepth(groupLatencyFrames: Int?) {
+        val capabilities = receiver.capabilities
         if (groupLatencyFrames == null) {
             // Rounded down to a whole number of packets at the point of
             // assignment, so the prime and every later join catch-up move the
@@ -377,14 +629,16 @@ class RaopSession(
         }
         log.log(
             LogCategory.RTSP,
-            "negotiated $codec, receiver advertises " +
+            "negotiated $codec over AirPlay $protocolVersion, receiver advertises " +
                 (advertisedLatencyFrames?.let {
                     "$it frames (${it * 1000 / capabilities.sampleRate} ms)"
                 } ?: "no latency") +
                 "; holding $targetLatencyFrames frames " +
                 "(${targetLatencyFrames * 1000 / capabilities.sampleRate} ms, ${bufferDepth.label})",
         )
+    }
 
+    private fun startStreaming(groupTimestamp: Int?) {
         // Only as deep as the buffer: the receiver cannot usefully ask for a
         // packet it has already played past. One extra packet of slack absorbs
         // a request that arrives just as the oldest slot is being reused.
@@ -402,7 +656,9 @@ class RaopSession(
         // group's own counter — `joinStart` put us exactly that far behind it —
         // so this lands the session standing where every other member already is.
         primeTo(groupTimestamp ?: (nextTimestamp + targetLatencyFrames))
+    }
 
+    private fun sendInitialParameters(initialVolumeLevel: Int) {
         // Order copied from a sender proven to work on this hardware:
         // progress first, then metadata, then volume. Receivers use progress to
         // decide there is anything to play at all, and one that never receives
@@ -418,26 +674,10 @@ class RaopSession(
         volumeLevel = initialVolumeLevel.coerceIn(0, 100)
         client.setVolume(AirPlayVolume.levelToDecibels(volumeLevel))
         log.log(LogCategory.RTSP, "initial volume level $volumeLevel")
-
-        // Last, once nothing else will use the control connection from this
-        // thread: it shares the socket, and a handshake slower than one
-        // interval would otherwise have two threads reading the same stream.
-        //
-        // Skipped entirely for a receiver already known to close its control
-        // channel after RECORD: every keep-alive would just block a full read
-        // timeout and fail. The point of the keep-alive is to notice that
-        // silence, and here we already know it, so there is nothing to notice
-        // and no link failure to raise -- the audio simply plays on.
-        if (!tolerateControlSilence) {
-            keepAliveThread = startKeepAlive()
-        } else {
-            log.log(
-                LogCategory.RTSP,
-                "${receiver.displayName} is known to close RTSP after RECORD; " +
-                    "streaming without keep-alive",
-            )
-        }
     }
+
+    /** Level changes asked for since [open]; lets the start-up re-send stand aside. */
+    @Volatile private var volumeChanges = 0
 
     /**
      * Encodes and sends one packet worth of interleaved 16-bit frames, stamped
@@ -464,9 +704,24 @@ class RaopSession(
     private fun emit(pcm: ShortArray, frames: Int, rtpTimestamp: Int) {
         val payloadBytes = encoder.encode(pcm, frames, payloadScratch)
         RaopPackets.writeAudioHeader(packetBuffer, sequence, rtpTimestamp, ssrc, isFirstPacket)
-        System.arraycopy(payloadScratch, 0, packetBuffer, RaopPackets.AUDIO_HEADER_BYTES, payloadBytes)
 
-        val total = RaopPackets.AUDIO_HEADER_BYTES + payloadBytes
+        val cipher = audioCipher
+        val total = if (cipher == null) {
+            System.arraycopy(payloadScratch, 0, packetBuffer, RaopPackets.AUDIO_HEADER_BYTES, payloadBytes)
+            RaopPackets.AUDIO_HEADER_BYTES + payloadBytes
+        } else {
+            // AirPlay 2: the payload sealed with the stream key, the RTP
+            // timestamp and SSRC as AAD, and the nonce's counter half appended.
+            ChaCha20Poly1305.counterNonce(audioNonceCounter++, audioNonce)
+            val sealed = cipher.seal(
+                audioNonce, packetBuffer, 4, 8,
+                payloadScratch, 0, payloadBytes,
+                packetBuffer, RaopPackets.AUDIO_HEADER_BYTES,
+            )
+            val end = RaopPackets.AUDIO_HEADER_BYTES + sealed
+            System.arraycopy(audioNonce, 4, packetBuffer, end, AUDIO_NONCE_TRAILER_BYTES)
+            end + AUDIO_NONCE_TRAILER_BYTES
+        }
 
         // Kept before the send rather than after, so a packet lost to a
         // transient send error is still available to retransmit.
@@ -496,6 +751,7 @@ class RaopSession(
 
     /** Sets the receiver's volume from a 0-100 level. */
     override fun setVolumeLevel(level: Int) {
+        volumeChanges++
         val clamped = level.coerceIn(0, 100)
         volumeLevel = clamped
         synchronized(rtspLock) {
@@ -541,6 +797,7 @@ class RaopSession(
         // blocks for a full read timeout on an unresponsive receiver.
         if (wasRunning) synchronized(rtspLock) { runCatching { client.teardown() } }
         runCatching { client.close() }
+        eventChannel?.close()
         runCatching { audioSocket.close() }
         runCatching { controlSocket.close() }
         runCatching { timingSocket.close() }
@@ -616,6 +873,12 @@ class RaopSession(
     private fun abandonAttempt() {
         running = false
         packetRing = null
+        keepAliveThread?.interrupt()
+        keepAliveThread = null
+        eventChannel?.close()
+        eventChannel = null
+        audioCipher = null
+        protocolVersion = 1
         runCatching { client.close() }
         if (::encoder.isInitialized) runCatching { encoder.close() }
         client = RtspClient(receiver.host, receiver.port, password, log.sinkFor(LogCategory.RTSP))
@@ -743,6 +1006,13 @@ class RaopSession(
         val length = ring.fetch(sequence, retransmitBuffer, RaopPackets.RETRANSMIT_HEADER_BYTES)
         if (length < 0) return false
         val total = RaopPackets.RETRANSMIT_HEADER_BYTES + length
+        if (audioCipher != null) {
+            // AirPlay 2 wants the resent packet's own sequence in the wrapper,
+            // as pyatv sends it: with the constant 1 AirPlay 1 gets away with, a
+            // Denon AVC-X3800H asked for the same packet up to seven times.
+            retransmitBuffer[2] = (sequence ushr 8).toByte()
+            retransmitBuffer[3] = sequence.toByte()
+        }
         return runCatching {
             // Answered on the control channel, which is where the request came
             // from and where the receiver expects it; the audio channel has no
@@ -783,20 +1053,20 @@ class RaopSession(
      * has died leaves the host answering ARP, so sends keep succeeding and
      * nothing else would ever notice.
      */
-    private fun startKeepAlive() = thread(name = "raop-keepalive", isDaemon = true) {
+    private fun startKeepAlive(intervalMillis: Long, probe: () -> Unit) = thread(name = "raop-keepalive", isDaemon = true) {
         var consecutiveFailures = 0
         var silentSinceNanos = 0L
         var trafficAtSilence = 0L
 
         while (running) {
             try {
-                Thread.sleep(KEEP_ALIVE_INTERVAL_MILLIS)
+                Thread.sleep(intervalMillis)
             } catch (e: InterruptedException) {
                 return@thread // Interrupted by close(); nothing left to do.
             }
             if (!running) break
             val startNanos = System.nanoTime()
-            val result = synchronized(rtspLock) { runCatching { client.keepAlive() } }
+            val result = synchronized(rtspLock) { runCatching { probe() } }
             result.onSuccess {
                 // The full request-to-reply time on the control connection: the
                 // only round trip to the receiver we can actually observe.
@@ -889,5 +1159,36 @@ class RaopSession(
          */
         const val LINK_SILENCE_TIMEOUT_NANOS = 120_000_000_000L
 
+        const val VOLUME_REASSERT_DELAY_MILLIS = 3_000L
+
+        /** AirPlay 2's keep-alive, at pyatv's pace. */
+        const val FEEDBACK_INTERVAL_MILLIS = 2_000L
+
+        const val AIRPLAY2_SAMPLE_RATE = 44_100
+        const val STREAM_TYPE_REALTIME = 96
+        const val COMPRESSION_ALAC = 2
+
+        /** ALAC/44100/16/2, as a bit index in `/info` and as the mask SETUP takes. */
+        const val ALAC_44100_16_2 = 18
+        const val ALAC_44100_16_2_MASK = 1 shl ALAC_44100_16_2
+
+        const val AUDIO_NONCE_TRAILER_BYTES = 8
+        const val TRANSIENT_PIN = "3939"
+        const val TRANSIENT_FLAG: Byte = 0x10
+        const val PAIRING_ATTEMPTS = 3
+
+        /** A locally administered MAC-shaped id, new each session: we have no stable one to offer. */
+        fun randomDeviceId(): String {
+            val bytes = ByteArray(6).also { SecureRandom().nextBytes(it) }
+            bytes[0] = ((bytes[0].toInt() and 0xFC) or 0x02).toByte()
+            return bytes.joinToString(":") { "%02X".format(it) }
+        }
+
     }
+}
+
+private fun defaultEncoder(codec: AudioCodec, sampleRate: Int): PayloadEncoder = when (codec) {
+    AudioCodec.PCM -> PcmPayloadEncoder(sampleRate = sampleRate)
+    AudioCodec.ALAC -> AlacPayloadEncoder(sampleRate = sampleRate)
+    else -> throw RaopProtocolException("Refusing lossy codec $codec")
 }

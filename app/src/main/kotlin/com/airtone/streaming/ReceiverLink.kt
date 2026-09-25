@@ -53,6 +53,10 @@ class ReceiverLink(receiver: Receiver) {
     @Volatile
     var negotiatedCodec: AudioCodec? = null
 
+    /** 1 or 2 for a live RAOP session; null for DLNA or before one is up. */
+    @Volatile
+    var airPlayVersion: Int? = null
+
     /** Last level applied to this receiver, 0-100. See [submitVolume]. */
     @Volatile
     var volumeLevel: Int = 0

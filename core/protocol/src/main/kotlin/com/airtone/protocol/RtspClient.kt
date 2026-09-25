@@ -67,11 +67,18 @@ class RtspClient(
     private val port: Int,
     private val password: String? = null,
     private val log: (String) -> Unit = {},
+    private val userAgent: String = USER_AGENT,
 ) : Closeable {
 
     private lateinit var socket: Socket
     private lateinit var input: BufferedInputStream
     private lateinit var output: OutputStream
+
+    /**
+     * Names the session by our address rather than the receiver's. AirPlay 2
+     * senders do; AirPlay 1 must not (see [announceUrl]).
+     */
+    var addressSessionBySender = false
 
     private var cSeq = 0
     private var session: String? = null
@@ -90,7 +97,8 @@ class RtspClient(
      * Sonos accepts ANNOUNCE either way but silently ignores SETUP when the
      * URL names the sender, which presents as a read timeout with no reply.
      */
-    private val announceUrl: String get() = "rtsp://$host/$sessionId"
+    private val announceUrl: String
+        get() = "rtsp://${if (addressSessionBySender) localAddress else host}/$sessionId"
 
     fun connect(connectTimeoutMillis: Int = 5_000, readTimeoutMillis: Int = 10_000) {
         // Deliberately not `Socket().apply { ... }`: inside that scope `port`
@@ -277,6 +285,82 @@ class RtspClient(
         runCatching { request("TEARDOWN", announceUrl) }
     }
 
+    // -- AirPlay 2 ------------------------------------------------------------
+
+    /** `GET /info`: the receiver's own description, including the formats it streams. */
+    fun info(): Map<String, Any?> = plist(request("GET", "/info").body)
+
+    /**
+     * One step of HomeKit pair-setup. HTTP/1.1 rather than RTSP, on the same
+     * connection, and without a CSeq -- as pyatv sends it and a Denon AVC-X3800H
+     * answers it.
+     */
+    fun pairingPost(path: String, body: ByteArray): ByteArray {
+        val head = buildString {
+            append("POST $path HTTP/1.1\r\n")
+            append("User-Agent: AirPlay/320.20\r\n")
+            append("Connection: keep-alive\r\n")
+            append("X-Apple-HKP: 4\r\n")
+            append("Content-Type: application/octet-stream\r\n")
+            append("Content-Length: ${body.size}\r\n\r\n")
+        }
+        log("--> POST $path (${body.size} bytes)")
+        output.write(head.toByteArray(Charsets.UTF_8))
+        output.write(body)
+        output.flush()
+        val response = readResponse()
+        log("<-- ${response.status} ${response.reason} (${response.body.size} bytes)")
+        if (response.status !in 200..299) {
+            throw RaopProtocolException("POST $path failed: ${response.status} ${response.reason}")
+        }
+        return response.body
+    }
+
+    /** Everything from here on is framed and encrypted; see [HapOutputStream]. */
+    fun enableEncryption(writeKey: ByteArray, readKey: ByteArray) {
+        output = HapOutputStream(socket.getOutputStream(), writeKey)
+        input = BufferedInputStream(HapInputStream(socket.getInputStream(), readKey))
+        log("RTSP channel encrypted")
+    }
+
+    /** An AirPlay 2 SETUP: a binary plist in, a binary plist out. */
+    fun setupPlist(body: Map<String, Any?>): Map<String, Any?> = plist(
+        request(
+            method = "SETUP",
+            uri = announceUrl,
+            headers = mapOf("Content-Type" to PLIST_TYPE),
+            body = BinaryPlist.encode(body),
+        ).body,
+    )
+
+    /** AirPlay 2's RECORD carries no position; [flush] does. Same return as [record]. */
+    fun recordAirPlay2(): Int? =
+        request("RECORD", announceUrl).header("Audio-Latency")?.trim()?.toIntOrNull()
+
+    /** Tells the receiver where the stream starts, as pyatv does straight after RECORD. */
+    fun flush(sequence: Int, timestamp: Int) {
+        request(
+            method = "FLUSH",
+            uri = announceUrl,
+            headers = mapOf(
+                "Range" to "npt=0-",
+                "RTP-Info" to "seq=$sequence;rtptime=${timestamp.toUInt()}",
+            ),
+        )
+    }
+
+    /** AirPlay 2's keep-alive; a receiver that stops getting it may end the session. */
+    fun feedback() {
+        request("POST", "/feedback")
+    }
+
+    private fun plist(body: ByteArray): Map<String, Any?> {
+        if (body.isEmpty()) return emptyMap()
+        @Suppress("UNCHECKED_CAST")
+        return BinaryPlist.decode(body) as? Map<String, Any?>
+            ?: throw RaopProtocolException("reply was not a plist dictionary")
+    }
+
     override fun close() {
         runCatching { socket.close() }
     }
@@ -323,7 +407,7 @@ class RtspClient(
 
         val allHeaders = buildMap {
             put("CSeq", cSeq.toString())
-            put("User-Agent", USER_AGENT)
+            put("User-Agent", userAgent)
             put("Client-Instance", clientInstance)
             put("DACP-ID", clientInstance)
             put("Active-Remote", activeRemote)
@@ -402,7 +486,8 @@ class RtspClient(
         val statusLine = readLine()
             ?: throw RaopProtocolException("Receiver closed the connection")
         val parts = statusLine.split(' ', limit = 3)
-        if (parts.size < 2 || !parts[0].startsWith("RTSP")) {
+        // AirPlay 2 pairing is HTTP/1.1 on the same connection.
+        if (parts.size < 2 || !(parts[0].startsWith("RTSP") || parts[0].startsWith("HTTP"))) {
             throw RaopProtocolException("Malformed status line: $statusLine")
         }
         val status = parts[1].toIntOrNull()
@@ -447,7 +532,7 @@ class RtspClient(
         }
     }
 
-    private companion object {
+    companion object {
         /**
          * Commercial receivers gate behaviour on this string. Sonos accepts
          * OPTIONS and ANNOUNCE from an unknown client but then silently drops
@@ -456,15 +541,20 @@ class RtspClient(
          */
         const val USER_AGENT = "iTunes/7.6.2 (Windows; N;)"
 
+        /** What pyatv's AirPlay 2 sender presents, which a Denon accepted. */
+        const val AIRPLAY2_USER_AGENT = "AirPlay/550.10"
+
+        const val PLIST_TYPE = "application/x-apple-binary-plist"
+
         /**
          * How long [readReplyTo] may spend skipping stale replies before it
          * gives up. One read timeout's worth: a backlog drains at socket speed,
          * so anything slower than this is a receiver that is not going to
          * catch up.
          */
-        const val REPLY_MATCH_BUDGET_NANOS = 10_000_000_000L
+        private const val REPLY_MATCH_BUDGET_NANOS = 10_000_000_000L
 
-        const val TEARDOWN_TIMEOUT_MILLIS = 2_000
+        private const val TEARDOWN_TIMEOUT_MILLIS = 2_000
     }
 }
 
@@ -517,5 +607,5 @@ internal fun md5Hex(value: String): String =
 private fun randomHex(length: Int): String =
     (1..length).map { "0123456789ABCDEF".random() }.joinToString("")
 
-private fun base64(bytes: ByteArray): String =
-    android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+// java.util rather than android.util, so the handshake also runs in JVM tests.
+private fun base64(bytes: ByteArray): String = java.util.Base64.getEncoder().encodeToString(bytes)

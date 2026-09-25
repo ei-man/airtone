@@ -163,7 +163,7 @@ fun StatsScreen(onBack: () -> Unit) {
                     title = link.receiver.displayName,
                     note = stageWordFor(session.statusFor(link.receiver.id)),
                 )
-                Stat("Protocol", link.receiver.protocol.label)
+                Stat("Protocol", link.airPlayVersion?.let { "AirPlay $it" } ?: link.receiver.protocol.label)
                 Stat("Format", link.codec.displayName)
                 Stat(
                     label = "Bitrate",
