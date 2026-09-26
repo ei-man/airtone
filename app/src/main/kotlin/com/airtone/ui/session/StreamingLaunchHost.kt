@@ -13,12 +13,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.airtone.AirToneApplication
 import com.airtone.capture.CaptureSource
 import com.airtone.capture.ConsentShortcut
@@ -94,19 +95,12 @@ fun StreamingLaunchHost(
     val started by rememberUpdatedState(onStarted)
     val cancelled by rememberUpdatedState(onCancelled)
 
-    // The receiver awaiting permission grants and capture consent.
-    var pendingTarget by remember { mutableStateOf<Receiver?>(null) }
-
-    /** What that start will capture, resolved before the consent dialog. */
-    var pendingSource by remember { mutableStateOf<CaptureSource>(CaptureSource.SystemAudio) }
-
-    var appPickFor by remember { mutableStateOf<AppPickRequest?>(null) }
-
-    /** The receiver awaiting a password, and what to do once it has one. */
-    var passwordFor by remember { mutableStateOf<PasswordRequest?>(null) }
-
-    /** Receiver awaiting the one-time screen-capture explanation. */
-    var explainCaptureFor by remember { mutableStateOf<Receiver?>(null) }
+    val launch: LaunchState = viewModel()
+    var pendingTarget by launch::pendingTarget
+    var pendingSource by launch::pendingSource
+    var appPickFor by launch::appPickFor
+    var passwordFor by launch::passwordFor
+    var explainCaptureFor by launch::explainCaptureFor
 
     fun abandon() {
         pendingTarget = null
@@ -317,8 +311,32 @@ private fun captureIntent(manager: MediaProjectionManager): Intent {
     return manager.createScreenCaptureIntent(config)
 }
 
+/**
+ * A start in progress, kept in a ViewModel so it outlives the activity.
+ *
+ * Android's capture consent is another activity on top of this one, and
+ * rotating or changing theme under it recreates ours. Held in the composition,
+ * the receiver was gone by the time the grant came back, and the grant was
+ * thrown away.
+ */
+internal class LaunchState : ViewModel() {
+    /** The receiver awaiting permission grants and capture consent. */
+    var pendingTarget by mutableStateOf<Receiver?>(null)
+
+    /** What that start will capture, resolved before the consent dialog. */
+    var pendingSource by mutableStateOf<CaptureSource>(CaptureSource.SystemAudio)
+
+    var appPickFor by mutableStateOf<AppPickRequest?>(null)
+
+    /** The receiver awaiting a password, and what to do once it has one. */
+    var passwordFor by mutableStateOf<PasswordRequest?>(null)
+
+    /** Receiver awaiting the one-time screen-capture explanation. */
+    var explainCaptureFor by mutableStateOf<Receiver?>(null)
+}
+
 /** A receiver waiting on an app to stream, or none when only the choice is being made. */
-private data class AppPickRequest(val receiver: Receiver?, val add: Boolean)
+internal data class AppPickRequest(val receiver: Receiver?, val add: Boolean)
 
 /**
  * A receiver waiting on a password.
@@ -328,7 +346,7 @@ private data class AppPickRequest(val receiver: Receiver?, val add: Boolean)
  * that starts one — and there is nothing left at the point the password comes
  * back to work it out from.
  */
-private data class PasswordRequest(
+internal data class PasswordRequest(
     val receiver: Receiver,
     /** True when a stored password was just rejected, so the prompt can say so. */
     val wasRejected: Boolean,
