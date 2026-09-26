@@ -65,6 +65,14 @@ class RaopSession(
     private var client = RtspClient(receiver.host, receiver.port, password, log.sinkFor(LogCategory.RTSP))
     private val rtspLock = Any()
 
+    /**
+     * Held for each packet built and sent, and to free the encoder. The audio
+     * thread fans out over a snapshot of the group, so a session being closed
+     * can still be mid-packet; freeing the native encoder under it would be a
+     * use-after-free.
+     */
+    private val sendLock = Any()
+
     private val audioSocket = DatagramSocket()
     private val controlSocket = DatagramSocket()
     private val timingSocket = DatagramSocket()
@@ -131,6 +139,10 @@ class RaopSession(
     private var eventChannel: AirPlay2EventChannel? = null
 
     @Volatile private var running = false
+
+    /** Set once by [close]; the UDP responders live until then, across attempts. */
+    @Volatile private var closed = false
+    private var respondersStarted = false
     private var keepAliveThread: Thread? = null
     private var lastSyncNanos = 0L
     private var lastKeepAliveNanos = 0L
@@ -242,6 +254,19 @@ class RaopSession(
         require((groupTimestamp == null) == (groupLatencyFrames == null)) {
             "a joiner needs both the group timestamp and the group's depth, or neither"
         }
+        try {
+            negotiate(groupTimestamp, groupLatencyFrames, initialVolumeLevel)
+        } catch (t: Throwable) {
+            // The caller never gets a session that failed to open, so nobody
+            // else will free its sockets, threads and encoder. Not running, so
+            // no TEARDOWN and no read timeout spent on it.
+            running = false
+            close()
+            throw t
+        }
+    }
+
+    private fun negotiate(groupTimestamp: Int?, groupLatencyFrames: Int?, initialVolumeLevel: Int) {
         val capabilities = receiver.capabilities
 
         val tryAirPlay2 = when (airPlayVersion) {
@@ -369,8 +394,7 @@ class RaopSession(
         // reply before answering; with nothing listening they simply never
         // respond, which looks identical to the request being ignored.
         running = true
-        startTimingResponder()
-        startControlListener()
+        startResponders()
 
         serverPorts = client.setup(controlSocket.localPort, timingSocket.localPort)
         log.log(LogCategory.RTSP, "server ports: audio=${serverPorts.audio} control=${serverPorts.control} timing=${serverPorts.timing}")
@@ -450,8 +474,7 @@ class RaopSession(
 
         // As on AirPlay 1, the receiver queries our clock as part of SETUP.
         running = true
-        startTimingResponder()
-        startControlListener()
+        startResponders()
 
         val deviceId = randomDeviceId()
         val base = client.setupPlist(
@@ -688,15 +711,17 @@ class RaopSession(
      * the same frame at the same instant.
      */
     override fun sendFrames(pcm: ShortArray, frames: Int, rtpTimestamp: Int) {
-        if (!running) return
-        try {
-            emit(pcm, frames, rtpTimestamp)
-        } catch (e: java.io.IOException) {
-            // UDP normally fails silently, so a send that actually throws means
-            // the route is gone -- Wi-Fi dropped, or the interface changed under
-            // an access-point roam. Worth a reconnect, not worth killing the
-            // capture over.
-            reportLinkFailure(e)
+        synchronized(sendLock) {
+            if (!running) return
+            try {
+                emit(pcm, frames, rtpTimestamp)
+            } catch (e: java.io.IOException) {
+                // UDP normally fails silently, so a send that actually throws
+                // means the route is gone -- Wi-Fi dropped, or the interface
+                // changed under an access-point roam. Worth a reconnect, not
+                // worth killing the capture over.
+                reportLinkFailure(e)
+            }
         }
     }
 
@@ -788,6 +813,7 @@ class RaopSession(
     override fun close() {
         val wasRunning = running
         running = false
+        closed = true
         // Wakes the keep-alive out of its sleep so it exits now rather than up
         // to one interval later. The receive loops exit when their sockets close.
         keepAliveThread?.interrupt()
@@ -801,7 +827,7 @@ class RaopSession(
         runCatching { audioSocket.close() }
         runCatching { controlSocket.close() }
         runCatching { timingSocket.close() }
-        if (::encoder.isInitialized) runCatching { encoder.close() }
+        closeEncoder()
         log.log(
             LogCategory.RTP,
             "session closed: $packetsSent packets, $syncsSent syncs, " +
@@ -853,7 +879,7 @@ class RaopSession(
         // again: silent forever, and shown as streaming.
         var sent = 0
         while (running && nextTimestamp != target) {
-            emit(silenceScratch, RaopPackets.FRAMES_PER_PACKET, nextTimestamp)
+            synchronized(sendLock) { emit(silenceScratch, RaopPackets.FRAMES_PER_PACKET, nextTimestamp) }
             sent++
         }
         if (sent > 0) {
@@ -878,10 +904,32 @@ class RaopSession(
         eventChannel?.close()
         eventChannel = null
         audioCipher = null
+        audioNonceCounter = 0L
         protocolVersion = 1
+        // A failed attempt may have got as far as priming; the next one is a
+        // new stream to the receiver and must be marked as such.
+        isFirstPacket = true
+        isFirstSync = true
         runCatching { client.close() }
-        if (::encoder.isInitialized) runCatching { encoder.close() }
+        closeEncoder()
         client = RtspClient(receiver.host, receiver.port, password, log.sinkFor(LogCategory.RTSP))
+    }
+
+    private fun closeEncoder() = synchronized(sendLock) {
+        if (::encoder.isInitialized) runCatching { encoder.close() }
+    }
+
+    /**
+     * Once per session, not per attempt: an abandoned attempt's responders
+     * would stay blocked in `receive` on the same sockets, and every fallback
+     * would add another pair. Until [close] they keep answering, which is
+     * harmless between attempts.
+     */
+    private fun startResponders() {
+        if (respondersStarted) return
+        respondersStarted = true
+        startTimingResponder()
+        startControlListener()
     }
 
     /** Scratch payload buffer; reused so the audio path never allocates. */
@@ -933,7 +981,7 @@ class RaopSession(
      */
     private fun startTimingResponder() = thread(name = "raop-timing", isDaemon = true) {
         val buffer = ByteArray(RaopPackets.TIMING_BYTES)
-        while (running) {
+        while (!closed) {
             try {
                 val packet = DatagramPacket(buffer, buffer.size)
                 timingSocket.receive(packet)
@@ -950,7 +998,7 @@ class RaopSession(
                     DatagramPacket(reply, reply.size, packet.address, packet.port),
                 )
             } catch (e: Exception) {
-                if (running) log.log(LogCategory.SYNC, "timing responder: ${e.message}")
+                if (!closed) log.log(LogCategory.SYNC, "timing responder: ${e.message}")
             }
         }
     }
@@ -970,7 +1018,7 @@ class RaopSession(
      */
     private fun startControlListener() = thread(name = "raop-control", isDaemon = true) {
         val buffer = ByteArray(1024)
-        while (running) {
+        while (!closed) {
             try {
                 val packet = DatagramPacket(buffer, buffer.size)
                 controlSocket.receive(packet)
@@ -995,7 +1043,7 @@ class RaopSession(
                         if (missed > 0) ", $missed too old" else "",
                 )
             } catch (e: Exception) {
-                if (running) log.log(LogCategory.NET, "control listener: ${e.message}")
+                if (!closed) log.log(LogCategory.NET, "control listener: ${e.message}")
             }
         }
     }
