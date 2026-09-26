@@ -540,6 +540,9 @@ class StreamingService : Service() {
                 controller.healthSource = { it.latest }
             }
 
+            // Read before muting: a muted stream reports its volume as 0.
+            val phoneMediaIndex = getSystemService(AudioManager::class.java)
+                .getStreamVolume(AudioManager.STREAM_MUSIC)
             if (settings.blockingRead(settings.silenceThisPhone)) {
                 silencer.silence()
                 silencedLocalPlayback = true
@@ -566,6 +569,7 @@ class StreamingService : Service() {
                 stolenKeys = StolenVolumeKeyRedirect(
                     context = this,
                     silencing = { silencedLocalPlayback },
+                    indexBeforeMuting = phoneMediaIndex,
                     // Read per press, so a grant given mid-session takes over at once.
                     screenOnToo = { !VolumeKeyInterception.isEnabled(this) },
                     forward = { direction -> volumeSession?.adjustFromKey(direction) },

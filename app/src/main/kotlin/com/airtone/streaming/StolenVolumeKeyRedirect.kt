@@ -35,6 +35,11 @@ class StolenVolumeKeyRedirect(
     private val context: Context,
     /** Whether the phone's own output is being held muted for this session. */
     private val silencing: () -> Boolean,
+    /**
+     * The phone's media index as it was before this session muted it.
+     * `getStreamVolume` reports 0 for a muted stream, so it cannot be read now.
+     */
+    indexBeforeMuting: Int,
     /** Also redirect with the screen on; see the class comment. */
     private val screenOnToo: () -> Boolean,
     /** One key step, -1 or +1, applied to the speakers. */
@@ -52,7 +57,7 @@ class StolenVolumeKeyRedirect(
      * these broadcasts, so a held key arrives as a few that each claim one
      * step, and trusting them moved the speakers one step for a whole hold.
      */
-    private var held: Int = -1
+    private var held: Int = indexBeforeMuting
 
     /** The index before [parkOffRails] moved it, to put back when redirecting stops. */
     private var parkedFrom: Int? = null
@@ -81,7 +86,6 @@ class StolenVolumeKeyRedirect(
             Context.RECEIVER_NOT_EXPORTED,
         )
         registered = true
-        held = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         if (!power.isInteractive || activeWithScreenOn()) parkOffRails()
     }
 
@@ -94,9 +98,11 @@ class StolenVolumeKeyRedirect(
 
     private fun onVolumeChanged(intent: Intent) {
         if (intent.getIntExtra(EXTRA_STREAM_TYPE, -1) != AudioManager.STREAM_MUSIC) return
-        // Read rather than taken from the extras, which a coalesced broadcast
-        // leaves one step behind the key that is still held.
-        val now = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        // The broadcast's own value, not getStreamVolume: that reports 0 for a
+        // muted stream, so our own mute read back as a volume-down press. A
+        // coalesced broadcast still carries the latest index; only its
+        // "previous" is stale, which is why [held] is the baseline.
+        val now = intent.getIntExtra(EXTRA_VALUE, -1)
         val from = held
         if (from < 0 || now == from) return
         if (power.isInteractive && !activeWithScreenOn()) {
@@ -122,7 +128,7 @@ class StolenVolumeKeyRedirect(
     private fun parkOffRails() {
         if (!silencing() || parkedFrom != null) return
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val index = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val index = held
         val parked = index.coerceIn(1, max - 1)
         if (parked == index) return
         parkedFrom = index
@@ -148,5 +154,6 @@ class StolenVolumeKeyRedirect(
         const val TAG = "AirTone/volume"
         const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
         const val EXTRA_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+        const val EXTRA_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
     }
 }
