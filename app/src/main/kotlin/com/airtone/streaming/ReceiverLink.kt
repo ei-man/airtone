@@ -136,6 +136,18 @@ class ReceiverLink(receiver: Receiver) {
 
     private val pendingVolume = AtomicInteger(NO_VOLUME)
 
+    /** A level asked for while no session was up to take it; see [adoptVolume]. */
+    private val levelWhileConnecting = AtomicInteger(NO_VOLUME)
+
+    /**
+     * A failure reported by a session that was open but not yet adopted, which
+     * the service had no session on this link to act on yet. Checked on
+     * adoption: sessions report once, so a report dropped here is never
+     * repeated, and the link would show as streaming on a dead session.
+     */
+    @Volatile
+    var failureBeforeAdoption: Pair<ReceiverSession, Throwable>? = null
+
     /**
      * Sends a level to this receiver, newest request wins.
      *
@@ -155,7 +167,11 @@ class ReceiverLink(receiver: Receiver) {
     fun submitVolume(level: Int) {
         val clamped = level.coerceIn(0, 100)
         volumeLevel = clamped
-        if (closed || session == null) return
+        if (closed) return
+        if (session == null) {
+            levelWhileConnecting.set(clamped)
+            return
+        }
         pendingVolume.set(clamped)
         // A rejection here means the worker is already shut down, i.e. this
         // link is on its way out and has no volume left to set.
@@ -167,6 +183,21 @@ class ReceiverLink(receiver: Receiver) {
                 // whichever one is live now.
                 if (next != NO_VOLUME) runCatching { session?.setVolumeLevel(next) }
             }
+        }
+    }
+
+    /**
+     * Takes the level [session] opened at, unless another was asked for during
+     * its handshake: it opened at the level current when the handshake began,
+     * and adopting that would undo the change and snap the slider back.
+     * Call once [session] is this link's.
+     */
+    fun adoptVolume(session: ReceiverSession) {
+        val wanted = levelWhileConnecting.getAndSet(NO_VOLUME)
+        if (wanted == NO_VOLUME || wanted == session.volumeLevel) {
+            volumeLevel = session.volumeLevel
+        } else {
+            submitVolume(wanted)
         }
     }
 

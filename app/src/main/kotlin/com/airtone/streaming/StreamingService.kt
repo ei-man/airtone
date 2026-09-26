@@ -233,7 +233,19 @@ class StreamingService : Service() {
     private fun handleStart(intent: Intent) {
         val receiver = intent.getStringExtra(EXTRA_RECEIVER_ID)?.let { controller.claim(it) } ?: run {
             Log.w(TAG, "start requested with no receiver selected")
-            stopSelf()
+            // A duplicate start must not end the session the first one began.
+            if (sessionExists()) return
+            // Started as a foreground service, and stopping without having
+            // gone into the foreground is a crash.
+            createNotificationChannel()
+            runCatching {
+                startForeground(
+                    NOTIFICATION_ID,
+                    buildNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+                )
+            }.onFailure { Log.w(TAG, "could not enter the foreground to stop", it) }
+            stopStreaming(SessionState.Idle)
             return
         }
 
@@ -388,6 +400,10 @@ class StreamingService : Service() {
             // is already in the group keeps it playing instead of dropping the
             // one speaker the user asked for.
             val doomed = links.values.filter { it.id != id }
+            // Before the group exists, earlier picks are only queued, and the
+            // first of the queue becomes the first receiver: a switch replaces
+            // those too.
+            pendingAdds.removeAll { it.id != id }
             handleAdd(id)
             doomed.forEach { detachLocked(it) }
         }
@@ -436,12 +452,13 @@ class StreamingService : Service() {
      * as the group's — every later receiver is defined against them.
      */
     private fun startSession(
-        link: ReceiverLink,
+        requested: ReceiverLink,
         resultCode: Int,
         resultData: Intent,
         epoch: Int,
         captureUid: Int?,
     ) {
+        var link = requested
         var opened: ReceiverSession? = null
         try {
             val manager = getSystemService(MediaProjectionManager::class.java)
@@ -460,9 +477,20 @@ class StreamingService : Service() {
                 }
             }
             mediaProjection.registerCallback(callback, mainHandler)
-            synchronized(this) {
-                projection = mediaProjection
-                projectionCallback = callback
+            val wanted = synchronized(this) {
+                (sessionEpoch == epoch).also { current ->
+                    if (current) {
+                        projection = mediaProjection
+                        projectionCallback = callback
+                    }
+                }
+            }
+            if (!wanted) {
+                // Stopped while the grant was being redeemed, so the release
+                // has already run and nothing else will stop this projection.
+                runCatching { mediaProjection.unregisterCallback(callback) }
+                runCatching { mediaProjection.stop() }
+                return
             }
 
             // Read on this thread rather than the main one: DataStore touches
@@ -470,82 +498,125 @@ class StreamingService : Service() {
             bufferDepth = settings.blockingRead(settings.bufferDepth)
             val codecOverride = settings.blockingRead(settings.codecOverride)
             val adaptiveWifi = settings.blockingRead(settings.adaptiveWifiLock)
+            val silenceThisPhone = settings.blockingRead(settings.silenceThisPhone)
 
+            var captureRate = 0
+            var phoneMediaIndex = 0
             // No group arguments: this is the session that defines them.
-            val first = openSession(link, link.receiver, codecOverride)
-            opened = first
-            sessionStartedAtNanos = System.nanoTime()
-
-            val captureRate = deviceMixSampleRate()
-            val record = SystemAudioCapture.create(mediaProjection, captureRate, captureUid)
-            if (record.state != AudioRecord.STATE_INITIALIZED) {
-                throw IllegalStateException("Could not initialise audio capture")
-            }
-
-            val rate = first.sampleRate
-            val newStreamer = AudioStreamer(
-                record = record,
-                firstSink = first,
-                captureSampleRate = captureRate,
-                outputSampleRate = rate,
-                onError = { error ->
-                    // Capture dying takes the whole session with it: there is
-                    // nothing left to send to any receiver. Queued rather than
-                    // handled inline because it arrives on the audio thread.
-                    linkExecutor.execute {
-                        if (sessionEpoch == epoch) {
-                            Log.e(TAG, "streaming failed", error)
-                            failSession(error)
-                        }
+            //
+            // A switch while this receiver is still connecting detaches it and
+            // queues its replacement, which cannot join a group that does not
+            // exist yet. The replacement becomes the first receiver instead,
+            // whether the switch lands during the handshake or just after it.
+            connecting@ while (true) {
+                var first: ReceiverSession
+                while (true) {
+                    val attempt = runCatching { openSession(link, link.receiver, codecOverride) }
+                    val next = replacementFor(link, epoch)
+                    if (next == null) {
+                        first = attempt.getOrThrow()
+                        break
                     }
-                },
-                log = protocolLog.sinkFor(LogCategory.AUDIO),
-            )
-
-            // The user may have started over, or dropped this receiver, while
-            // the handshake was running.
-            var adopted = false
-            synchronized(this) {
-                if (sessionEpoch == epoch && isCurrent(link)) {
-                    adoptLocked(link, first)
-                    streamer = newStreamer
-                    groupSampleRate = rate
-                    adopted = true
+                    attempt.getOrNull()?.let { superseded -> linkExecutor.execute { superseded.close() } }
+                    protocolLog.log(
+                        LogCategory.NET,
+                        "${link.receiver.displayName} was replaced while connecting; " +
+                            "starting with ${next.receiver.displayName}",
+                    )
+                    link = next
+                    publish()
+                    updateNotification()
                 }
-            }
-            if (!adopted) {
+                opened = first
+                sessionStartedAtNanos = System.nanoTime()
+
+                captureRate = deviceMixSampleRate()
+                val record = SystemAudioCapture.create(mediaProjection, captureRate, captureUid)
+                if (record.state != AudioRecord.STATE_INITIALIZED) {
+                    record.release()
+                    throw IllegalStateException("Could not initialise audio capture")
+                }
+
+                val rate = first.sampleRate
+                val newStreamer = AudioStreamer(
+                    record = record,
+                    firstSink = first,
+                    captureSampleRate = captureRate,
+                    outputSampleRate = rate,
+                    onError = { error ->
+                        // Capture dying takes the whole session with it: there is
+                        // nothing left to send to any receiver. Queued rather than
+                        // handled inline because it arrives on the audio thread.
+                        linkExecutor.execute {
+                            if (sessionEpoch == epoch) {
+                                Log.e(TAG, "streaming failed", error)
+                                failSession(error)
+                            }
+                        }
+                    },
+                    log = protocolLog.sinkFor(LogCategory.AUDIO),
+                )
+
+                // Read before muting: a muted stream reports its volume as 0.
+                phoneMediaIndex = getSystemService(AudioManager::class.java)
+                    .getStreamVolume(AudioManager.STREAM_MUSIC)
+
+                // The user may have started over, or dropped this receiver, while
+                // the handshake was running. Everything the session owns is taken
+                // in the same step as the check: a stop landing after it would
+                // find none of it to release, and would leave the phone muted and
+                // the locks held.
+                var adopted = false
+                synchronized(this) {
+                    if (sessionEpoch == epoch && isCurrent(link)) {
+                        adoptLocked(link, first)
+                        streamer = newStreamer
+                        groupSampleRate = rate
+                        newStreamer.start()
+
+                        // Polled by the stats view rather than pushed on a timer, so
+                        // a closed screen costs nothing at all. Everything is read
+                        // through the service's own fields, not captured, so the
+                        // figures follow the session across a reconnect instead of
+                        // freezing on the dead one.
+                        controller.statsSource = { currentStats() }
+
+                        installNetworkWatch(epoch)
+
+                        wifiPolicy = WifiLockPolicy(this, protocolLog, adaptiveWifi).also { it.acquire() }
+                        health = SessionHealthMonitor(
+                            context = this,
+                            log = protocolLog,
+                            stats = { controller.stats() },
+                            wifiPolicy = wifiPolicy,
+                        ).also {
+                            it.start()
+                            controller.healthSource = { it.latest }
+                        }
+
+                        if (silenceThisPhone) {
+                            silencer.silence()
+                            silencedLocalPlayback = true
+                        }
+                        adopted = true
+                    }
+                }
+                if (adopted) break@connecting
+
                 Log.i(TAG, "discarding superseded session to ${link.receiver.displayName}")
                 newStreamer.stop()
+                opened = null
                 first.close()
-                return
-            }
-            newStreamer.start()
-
-            // Polled by the stats view rather than pushed on a timer, so a
-            // closed screen costs nothing at all. Everything is read through the
-            // service's own fields, not captured, so the figures follow the
-            // session across a reconnect instead of freezing on the dead one.
-            controller.statsSource = { currentStats() }
-
-            installNetworkWatch(epoch)
-
-            wifiPolicy = WifiLockPolicy(this, protocolLog, adaptiveWifi).also { it.acquire() }
-            health = SessionHealthMonitor(
-                context = this,
-                log = protocolLog,
-                stats = { controller.stats() },
-                wifiPolicy = wifiPolicy,
-            ).also {
-                it.start()
-                controller.healthSource = { it.latest }
-            }
-
-            // Read before muting: a muted stream reports its volume as 0.
-            val phoneMediaIndex = getSystemService(AudioManager::class.java)
-                .getStreamVolume(AudioManager.STREAM_MUSIC)
-            if (settings.blockingRead(settings.silenceThisPhone)) {
-                silencer.silence()
-                silencedLocalPlayback = true
+                val next = replacementFor(link, epoch)
+                if (next == null) {
+                    // Removed while connecting, with nothing queued to take its
+                    // place: the session has nothing to play to.
+                    synchronized(this) { if (sessionEpoch == epoch) stopStreaming(SessionState.Idle) }
+                    return
+                }
+                link = next
+                publish()
+                updateNotification()
             }
 
             // Volume keys route here only while this session exists. Created on
@@ -554,28 +625,32 @@ class StreamingService : Service() {
             val label = groupLabel()
             val level = groupMeanLevel()
             mainHandler.post {
-                if (sessionEpoch != epoch) return@post
-                volumeSession = RemoteVolumeSession(
-                    context = this,
-                    label = label,
-                    initialLevel = level,
-                    onStopRequested = { stopStreaming(SessionState.Idle) },
-                    onGroupDelta = { delta -> applyGroupDelta(delta) },
-                )
-                // Lets the key filter in the side-loaded build drive the same
-                // session the media buttons drive.
-                controller.volumeKeyAdjust = { direction -> volumeSession?.adjustFromKey(direction) }
-                registerScreenReceiver()
-                stolenKeys = StolenVolumeKeyRedirect(
-                    context = this,
-                    silencing = { silencedLocalPlayback },
-                    indexBeforeMuting = phoneMediaIndex,
-                    // Read per press, so a grant given mid-session takes over at once.
-                    screenOnToo = { !VolumeKeyInterception.isEnabled(this) },
-                    forward = { direction -> volumeSession?.adjustFromKey(direction) },
-                    reassert = { volumeSession?.reassert() },
-                    log = protocolLog.sinkFor(LogCategory.NET),
-                ).also { it.start() }
+                // Under the monitor, like the release that undoes it, so a stop
+                // cannot run between the check and the registrations.
+                synchronized(this) {
+                    if (sessionEpoch != epoch) return@post
+                    volumeSession = RemoteVolumeSession(
+                        context = this,
+                        label = label,
+                        initialLevel = level,
+                        onStopRequested = { stopStreaming(SessionState.Idle) },
+                        onGroupDelta = { delta -> applyGroupDelta(delta) },
+                    )
+                    // Lets the key filter in the side-loaded build drive the same
+                    // session the media buttons drive.
+                    controller.volumeKeyAdjust = { direction -> volumeSession?.adjustFromKey(direction) }
+                    registerScreenReceiver()
+                    stolenKeys = StolenVolumeKeyRedirect(
+                        context = this,
+                        silencing = { silencedLocalPlayback },
+                        indexBeforeMuting = phoneMediaIndex,
+                        // Read per press, so a grant given mid-session takes over at once.
+                        screenOnToo = { !VolumeKeyInterception.isEnabled(this) },
+                        forward = { direction -> volumeSession?.adjustFromKey(direction) },
+                        reassert = { volumeSession?.reassert() },
+                        log = protocolLog.sinkFor(LogCategory.NET),
+                    ).also { it.start() }
+                }
             }
 
             publish()
@@ -585,14 +660,49 @@ class StreamingService : Service() {
             drainPendingAdds()
         } catch (e: ReceiverBusyException) {
             opened?.close()
-            failSession(link.receiver, e, busy = true)
+            failFirstLink(link, epoch, e, busy = true)
         } catch (e: AuthenticationException) {
             opened?.close()
-            failSession(link.receiver, e, needsPassword = true)
+            failFirstLink(link, epoch, e, needsPassword = true)
         } catch (e: Exception) {
             opened?.close()
             Log.e(TAG, "could not start session", e)
-            failSession(link.receiver, e)
+            failFirstLink(link, epoch, e)
+        }
+    }
+
+    /**
+     * The receiver to open instead of [link] when a switch replaced it before
+     * there was a group, or null to carry on with it.
+     */
+    @Synchronized
+    private fun replacementFor(link: ReceiverLink, epoch: Int): ReceiverLink? {
+        if (sessionEpoch != epoch || isCurrent(link)) return null
+        val receiver = pendingAdds.removeFirstOrNull() ?: return null
+        return ReceiverLink(receiver).also { links[receiver.id] = it }
+    }
+
+    /**
+     * Ends the session over its first receiver failing, unless the user has
+     * already left it: a late failure must not put up a banner for a session
+     * they stopped, or end the one they started since.
+     */
+    @Synchronized
+    private fun failFirstLink(
+        link: ReceiverLink,
+        epoch: Int,
+        cause: Exception,
+        busy: Boolean = false,
+        needsPassword: Boolean = false,
+    ) {
+        when {
+            sessionEpoch != epoch -> protocolLog.log(
+                LogCategory.NET,
+                "${link.receiver.displayName} failed after its session ended: ${cause.message}",
+            )
+            // Removed while connecting, with nothing queued in its place.
+            !isCurrent(link) -> stopStreaming(SessionState.Idle)
+            else -> failSession(link.receiver, cause, busy = busy, needsPassword = needsPassword)
         }
     }
 
@@ -660,10 +770,14 @@ class StreamingService : Service() {
         link.session = session
         link.negotiatedCodec = (session as? RaopSession)?.codec ?: AudioCodec.PCM
         link.airPlayVersion = (session as? RaopSession)?.protocolVersion
-        link.volumeLevel = session.volumeLevel
+        link.adoptVolume(session)
         link.linkEstablishedAtNanos = System.nanoTime()
         link.reconnecting = false
         link.stage = ReceiverStatus.Stage.Streaming
+        link.failureBeforeAdoption?.let { (reporter, cause) ->
+            link.failureBeforeAdoption = null
+            if (reporter === session) linkExecutor.execute { beginReconnect(link, cause, reporter) }
+        }
     }
 
     /**
@@ -686,6 +800,8 @@ class StreamingService : Service() {
         // handshake, up to a ten-second read timeout against a receiver that
         // never answers.
         val group = synchronized(this) { streamer }
+        // Set as soon as the session exists; it can only report once open.
+        var reporter: ReceiverSession? = null
         if (target.protocol == Protocol.DLNA) {
             val server = synchronized(this) {
                 wavServer ?: LiveWavServer(protocolLog.sinkFor(LogCategory.HTTP)).also { wavServer = it }
@@ -697,8 +813,9 @@ class StreamingService : Service() {
                 log = protocolLog,
                 bufferDepth = bufferDepth,
                 offsetMillis = settings.blockingRead(settings.dlnaOffsetFor(target.id)),
-                onLinkFailure = { cause -> linkExecutor.execute { beginReconnect(link, cause) } },
+                onLinkFailure = { cause -> linkExecutor.execute { beginReconnect(link, cause, reporter) } },
             ).also {
+                reporter = it
                 it.open(
                     groupTimestamp = group?.groupTimestamp,
                     groupLatencyFrames = group?.groupLatencyFrames,
@@ -725,9 +842,10 @@ class StreamingService : Service() {
             log = protocolLog,
             codecOverride = codecOverride,
             bufferDepth = bufferDepth,
-            onLinkFailure = { cause -> linkExecutor.execute { beginReconnect(link, cause) } },
+            onLinkFailure = { cause -> linkExecutor.execute { beginReconnect(link, cause, reporter) } },
             airPlayVersion = airPlayVersion,
         ).also {
+            reporter = it
             // Seed from what this receiver has taught us before. A receiver
             // known to close its control channel after RECORD tolerates the
             // silence from the first packet, so it never drops -- the learning
@@ -770,16 +888,23 @@ class StreamingService : Service() {
      * The receiver is re-resolved through mDNS first, because the reason the
      * link died may well be that its address changed.
      */
-    private fun beginReconnect(link: ReceiverLink, cause: Throwable) {
+    private fun beginReconnect(link: ReceiverLink, cause: Throwable, reporter: ReceiverSession? = null) {
         var tolerating = false
         synchronized(this) {
-            if (!isCurrent(link) || link.reconnecting) return
+            if (!isCurrent(link)) return
+            val session = link.session
+            if (link.reconnecting || session == null) {
+                // A link still in its handshake has nothing to rebuild yet:
+                // starting a loop here would race the connect thread to adopt
+                // a session. But a session already open and on its way to
+                // being adopted reports once and never again, so its report is
+                // kept for adoption to act on.
+                if (reporter != null && reporter !== session) link.failureBeforeAdoption = reporter to cause
+                return
+            }
+            // A session this link has already replaced.
+            if (reporter != null && reporter !== session) return
             val active = streamer ?: return
-            // A link still in its handshake has nothing to rebuild: the
-            // handshake fails or succeeds on its own, and a session that comes
-            // up on a dead address reports itself. Starting a loop here would
-            // race the connect thread to adopt a session.
-            val session = link.session ?: return
 
             tolerating = link.noteControlSilenceFailure(cause)
             link.reconnecting = true
@@ -1156,6 +1281,9 @@ class StreamingService : Service() {
     private fun endSessionIfNoLinkAlive() {
         val terminal: SessionState = synchronized(this) {
             if (links.values.any { it.isAlive }) return
+            // A switch before the group exists: the queued receiver takes over
+            // as the first one once the handshake in flight comes back.
+            if (streamer == null && pendingAdds.isNotEmpty()) return
             if (links.isEmpty()) {
                 // Nothing was ever started, or it has already been torn down.
                 if (streamer == null && projection == null) return
@@ -1246,8 +1374,9 @@ class StreamingService : Service() {
     /** An absolute level for one receiver, from the in-app slider. */
     private fun applyVolume(id: String?, level: Int) {
         if (level < 0 || id == null) return
-        val link = synchronized(this) { links[id] } ?: return
-        link.submitVolume(level)
+        // Under the monitor, which adoption also holds, so a level set as a
+        // handshake finishes is either seen by it or sent to the new session.
+        synchronized(this) { links[id]?.submitVolume(level) } ?: return
         publish()
     }
 
@@ -1263,8 +1392,9 @@ class StreamingService : Service() {
      */
     private fun applyGroupDelta(delta: Int) {
         if (delta == 0) return
-        val targets = synchronized(this) { links.values.filter { it.isAlive } }
-        targets.forEach { it.submitVolume(it.volumeLevel + delta) }
+        synchronized(this) {
+            links.values.filter { it.isAlive }.forEach { it.submitVolume(it.volumeLevel + delta) }
+        }
         publish()
     }
 
@@ -1430,7 +1560,12 @@ class StreamingService : Service() {
     }
 
     override fun onDestroy() {
-        synchronized(this) { releaseSession() }
+        synchronized(this) {
+            // Only when destroyed with a session still up, which bypassed
+            // stopStreaming and so never told the UI it ended.
+            if (sessionExists()) controller.update(SessionState.Idle)
+            releaseSession()
+        }
         releaseWakeLock()
         // shutdown(), not shutdownNow(): the queue holds the releases just
         // enqueued above, and they are the last chance to send TEARDOWN.
@@ -1462,6 +1597,9 @@ class StreamingService : Service() {
     }
 
     private fun acquireWakeLock() {
+        // Not reference counted, so a second lock would be a second hold that
+        // nothing releases: starting over reaches here with the old one held.
+        releaseWakeLock()
         val power = getSystemService(PowerManager::class.java)
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
             setReferenceCounted(false)

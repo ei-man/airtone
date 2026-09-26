@@ -39,6 +39,14 @@ class WifiLockPolicy(
     /** Consecutive evaluations with an acceptable resend rate. */
     private var cleanIntervals = 0
 
+    /**
+     * Set by [release], after which nothing may take a lock again. The health
+     * monitor's [evaluate] can still be running when the session releases this
+     * policy, and a lock taken then would be held with nothing left to free it.
+     */
+    private var released = false
+
+    @Synchronized
     fun acquire() {
         @Suppress("DEPRECATION") // Deprecated at API 34; see the class comment.
         applyMode(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "resting")
@@ -52,8 +60,9 @@ class WifiLockPolicy(
      * a hole that says whether the link is struggling. Summed across the group,
      * which is why [receivers] has to come with it — see [ESCALATE_PER_MINUTE].
      */
+    @Synchronized
     fun evaluate(resendsSinceLast: Long, intervalSeconds: Long, receivers: Int) {
-        if (!adaptive || intervalSeconds <= 0) return
+        if (!adaptive || released || intervalSeconds <= 0) return
         val perMinute = resendsSinceLast * 60 / intervalSeconds
         val group = receivers.coerceAtLeast(1)
         val escalateAt = ESCALATE_PER_MINUTE * group
@@ -80,7 +89,9 @@ class WifiLockPolicy(
         }
     }
 
+    @Synchronized
     fun release() {
+        released = true
         lock?.let { held -> if (held.isHeld) runCatching { held.release() } }
         lock = null
         escalated = false
@@ -101,6 +112,7 @@ class WifiLockPolicy(
      * struggling link can least afford it.
      */
     private fun applyMode(mode: Int, reason: String) {
+        if (released) return
         val previous = lock
         val fresh = runCatching {
             wifi.createWifiLock(mode, LOCK_TAG).apply {
