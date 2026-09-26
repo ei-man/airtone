@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UPnP/DLNA is plain HTTP by design (device descriptions, SOAP control), and
+     renderers are reached by LAN IP, which no domain-config can enumerate.
+     Without this every renderer fails silently at discovery. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -41,10 +41,10 @@ class SsdpDiscovery(
     private val search: suspend (Long) -> List<SsdpReply> = { window ->
         withContext(Dispatchers.IO) { Ssdp.search(window) }
     },
-    private val describe: suspend (String) -> RendererDescription? = { location ->
-        withContext(Dispatchers.IO) { fetchDescription(location) }
-    },
     private val log: (String) -> Unit = {},
+    private val describe: suspend (String) -> RendererDescription? = { location ->
+        withContext(Dispatchers.IO) { fetchDescription(location, log) }
+    },
 ) : ReceiverDiscovery {
 
     private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -129,15 +129,21 @@ class SsdpDiscovery(
 
         const val DESCRIPTION_TIMEOUT_MILLIS = 5_000
 
-        fun fetchDescription(location: String): RendererDescription? {
+        fun fetchDescription(location: String, log: (String) -> Unit = {}): RendererDescription? {
             val connection = URL(location).openConnection() as HttpURLConnection
             return try {
                 connection.connectTimeout = DESCRIPTION_TIMEOUT_MILLIS
                 connection.readTimeout = DESCRIPTION_TIMEOUT_MILLIS
-                if (connection.responseCode != 200) return null
+                if (connection.responseCode != 200) {
+                    log("description at $location answered ${connection.responseCode}")
+                    return null
+                }
                 val xml = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
                 DeviceDescription.parseRenderer(xml, location)
             } catch (e: IOException) {
+                // Once the only symptom of cleartext HTTP being blocked, which
+                // hid every renderer; see network_security_config.xml.
+                log("description at $location failed: ${e.message}")
                 null
             } finally {
                 connection.disconnect()
