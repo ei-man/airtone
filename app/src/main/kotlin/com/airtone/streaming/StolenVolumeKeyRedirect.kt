@@ -9,8 +9,8 @@ import android.os.PowerManager
 import android.util.Log
 
 /**
- * Catches volume-key presses that reached the phone instead of the speakers
- * while the screen is off, undoes them, and sends them on to the speakers.
+ * Catches volume-key presses that reached the phone instead of the speakers,
+ * undoes them, and sends them on to the speakers.
  *
  * With the screen off the keys go to the top-ranked playing media session, and
  * [RemoteVolumeSession.reassert] only puts ours there for a while: a music app
@@ -21,9 +21,11 @@ import android.util.Log
  * press also unmutes the phone when "silence this phone" is on, since raising
  * a muted stream unmutes it, so it has to be undone either way.
  *
- * Screen off only: with it on, the side-loaded build's key filter takes the
- * keys first, and a change made then may be the user deliberately moving the
- * phone's own slider.
+ * With the screen on it only acts when [screenOnToo] says so -- when no key
+ * filter is running (the Play build has none; the side-loaded one's needs an
+ * accessibility grant) -- and only while the phone is held muted, since a
+ * change to the phone's own level is then meaningless rather than possibly
+ * deliberate. The system panel may briefly show the phone's bar before ours.
  *
  * `VOLUME_CHANGED_ACTION` and its extras are hidden constants, broadcast by
  * the platform since API 1 and relied on widely; the strings are spelled out.
@@ -32,6 +34,8 @@ class StolenVolumeKeyRedirect(
     private val context: Context,
     /** Whether the phone's own output is being held muted for this session. */
     private val silencing: () -> Boolean,
+    /** Also redirect with the screen on; see the class comment. */
+    private val screenOnToo: () -> Boolean,
     /** One key step, -1 or +1, applied to the speakers. */
     private val forward: (Int) -> Unit,
     /** Puts our media session back in front so the next press goes straight there. */
@@ -44,7 +48,7 @@ class StolenVolumeKeyRedirect(
     /** The index our own last write will announce; that broadcast is not a press. */
     private var ownWrite: Int? = null
 
-    /** The index before [parkOffRails] moved it, to put back when the screen comes on. */
+    /** The index before [parkOffRails] moved it, to put back when redirecting stops. */
     private var parkedFrom: Int? = null
 
     private val receiver = object : BroadcastReceiver() {
@@ -52,7 +56,7 @@ class StolenVolumeKeyRedirect(
             when (intent?.action) {
                 VOLUME_CHANGED_ACTION -> onVolumeChanged(intent)
                 Intent.ACTION_SCREEN_OFF -> parkOffRails()
-                Intent.ACTION_SCREEN_ON -> unpark()
+                Intent.ACTION_SCREEN_ON -> if (!activeWithScreenOn()) unpark()
             }
         }
     }
@@ -71,7 +75,7 @@ class StolenVolumeKeyRedirect(
             Context.RECEIVER_NOT_EXPORTED,
         )
         registered = true
-        if (!power.isInteractive) parkOffRails()
+        if (!power.isInteractive || activeWithScreenOn()) parkOffRails()
     }
 
     fun stop() {
@@ -90,7 +94,7 @@ class StolenVolumeKeyRedirect(
             ownWrite = null
             return
         }
-        if (power.isInteractive) return
+        if (power.isInteractive && !activeWithScreenOn()) return
 
         write(before)
         val direction = if (now > before) 1 else -1
@@ -99,11 +103,13 @@ class StolenVolumeKeyRedirect(
         log("volume key reached the phone (media $before -> $now); sent to the speakers instead")
     }
 
+    private fun activeWithScreenOn(): Boolean = silencing() && screenOnToo()
+
     /**
      * A key press at the end of the phone's range changes nothing, so it would
      * go unannounced and be lost -- along with the chance to reassert. While the
      * phone is muted its index is inaudible, so it is moved one step in from
-     * either end for as long as the screen is off.
+     * either end for as long as redirecting is on.
      */
     private fun parkOffRails() {
         if (!silencing() || parkedFrom != null) return

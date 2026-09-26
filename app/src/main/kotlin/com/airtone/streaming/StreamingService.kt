@@ -44,14 +44,15 @@ import com.airtone.model.Receiver
 import com.airtone.model.ReceiverSession
 import com.airtone.model.ReceiverStats
 import com.airtone.model.ReceiverStatus
-import com.airtone.model.SessionStats
 import com.airtone.model.SessionState
+import com.airtone.model.SessionStats
 import com.airtone.protocol.AuthenticationException
-import com.airtone.protocol.RaopSession
 import com.airtone.protocol.RaopFailure
+import com.airtone.protocol.RaopSession
 import com.airtone.protocol.ReceiverBusyException
-import com.airtone.ui.switcher.SwitchReceiverActivity
 import com.airtone.settings.AirToneSettings
+import com.airtone.ui.switcher.SwitchReceiverActivity
+import com.airtone.volumekeys.VolumeKeyInterception
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.locks.LockSupport
@@ -565,6 +566,8 @@ class StreamingService : Service() {
                 stolenKeys = StolenVolumeKeyRedirect(
                     context = this,
                     silencing = { silencedLocalPlayback },
+                    // Read per press, so a grant given mid-session takes over at once.
+                    screenOnToo = { !VolumeKeyInterception.isEnabled(this) },
                     forward = { direction -> volumeSession?.adjustFromKey(direction) },
                     reassert = { volumeSession?.reassert() },
                     log = protocolLog.sinkFor(LogCategory.NET),
