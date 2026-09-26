@@ -24,6 +24,7 @@ struct AlacCtx {
     ALACEncoder *encoder = nullptr;
     AudioFormatDescription inputFormat{};
     AudioFormatDescription outputFormat{};
+    int32_t maxInputBytes = 0;
     int32_t maxOutputBytes = 0;
 };
 
@@ -97,9 +98,11 @@ Java_com_airtone_dsp_AlacEncoder_nativeCreate(
         return 0;
     }
 
-    // Worst case an ALAC frame falls back to escape (raw) mode and grows by a
-    // small header, so allow a full uncompressed frame plus generous slack.
-    ctx->maxOutputBytes = static_cast<int32_t>(frameSize * bytesPerFrame) + 1024;
+    ctx->maxInputBytes = static_cast<int32_t>(frameSize * bytesPerFrame);
+    // The encoder's own bound (ALACEncoder::InitializeEncoder), not the escape
+    // frame's size: it writes the compressed attempt in full before deciding
+    // to escape, and its bit writer does no bounds checking.
+    ctx->maxOutputBytes = frameSize * channels * ((10 + 32) / 8) + 1;
 
     return reinterpret_cast<jlong>(ctx);
 }
@@ -118,6 +121,8 @@ Java_com_airtone_dsp_AlacEncoder_nativeEncode(
     if (in == nullptr || out == nullptr) return -2;
 
     if (env->GetDirectBufferCapacity(outBuf) < ctx->maxOutputBytes) return -3;
+    if (inBytes < 0 || inBytes > ctx->maxInputBytes
+        || env->GetDirectBufferCapacity(inBuf) < inBytes) return -5;
 
     int32_t numBytes = inBytes;
     const int32_t status = ctx->encoder->Encode(
