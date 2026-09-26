@@ -27,8 +27,9 @@ import android.util.Log
  * change to the phone's own level is then meaningless rather than possibly
  * deliberate. The system panel may briefly show the phone's bar before ours.
  *
- * `VOLUME_CHANGED_ACTION` and its extras are hidden constants, broadcast by
- * the platform since API 1 and relied on widely; the strings are spelled out.
+ * `VOLUME_CHANGED_ACTION` and its stream-type extra are hidden constants,
+ * broadcast by the platform since API 1 and relied on widely; the strings are
+ * spelled out.
  */
 class StolenVolumeKeyRedirect(
     private val context: Context,
@@ -45,8 +46,13 @@ class StolenVolumeKeyRedirect(
     private val audio = context.getSystemService(AudioManager::class.java)
     private val power = context.getSystemService(PowerManager::class.java)
 
-    /** The index our own last write will announce; that broadcast is not a press. */
-    private var ownWrite: Int? = null
+    /**
+     * The phone's media index as we last left it. A press is measured against
+     * this rather than the broadcast's "previous" value: the platform coalesces
+     * these broadcasts, so a held key arrives as a few that each claim one
+     * step, and trusting them moved the speakers one step for a whole hold.
+     */
+    private var held: Int = -1
 
     /** The index before [parkOffRails] moved it, to put back when redirecting stops. */
     private var parkedFrom: Int? = null
@@ -75,6 +81,7 @@ class StolenVolumeKeyRedirect(
             Context.RECEIVER_NOT_EXPORTED,
         )
         registered = true
+        held = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         if (!power.isInteractive || activeWithScreenOn()) parkOffRails()
     }
 
@@ -87,20 +94,21 @@ class StolenVolumeKeyRedirect(
 
     private fun onVolumeChanged(intent: Intent) {
         if (intent.getIntExtra(EXTRA_STREAM_TYPE, -1) != AudioManager.STREAM_MUSIC) return
-        val now = intent.getIntExtra(EXTRA_VALUE, -1)
-        val before = intent.getIntExtra(EXTRA_PREV_VALUE, -1)
-        if (now < 0 || before < 0 || now == before) return
-        if (ownWrite == now) {
-            ownWrite = null
+        // Read rather than taken from the extras, which a coalesced broadcast
+        // leaves one step behind the key that is still held.
+        val now = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val from = held
+        if (from < 0 || now == from) return
+        if (power.isInteractive && !activeWithScreenOn()) {
+            held = now // the user's own change, which later presses start from
             return
         }
-        if (power.isInteractive && !activeWithScreenOn()) return
 
-        write(before)
-        val direction = if (now > before) 1 else -1
-        repeat(kotlin.math.abs(now - before)) { forward(direction) }
+        write(from)
+        val direction = if (now > from) 1 else -1
+        repeat(kotlin.math.abs(now - from)) { forward(direction) }
         reassert()
-        log("volume key reached the phone (media $before -> $now); sent to the speakers instead")
+        log("volume key reached the phone (media $from -> $now); sent to the speakers instead")
     }
 
     private fun activeWithScreenOn(): Boolean = silencing() && screenOnToo()
@@ -130,7 +138,7 @@ class StolenVolumeKeyRedirect(
     /** Sets the phone's media index and keeps it muted if it was being held so. */
     private fun write(index: Int) {
         runCatching {
-            ownWrite = index
+            held = index
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
             if (silencing()) audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
         }.onFailure { Log.w(TAG, "could not restore the phone's media volume", it) }
@@ -140,7 +148,5 @@ class StolenVolumeKeyRedirect(
         const val TAG = "AirTone/volume"
         const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
         const val EXTRA_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
-        const val EXTRA_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
-        const val EXTRA_PREV_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
     }
 }
