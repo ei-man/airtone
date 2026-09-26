@@ -137,15 +137,20 @@ class RemoteVolumeSession(
     }
 
     /**
-     * Re-asserts this session's claim on the volume keys.
+     * Moves this session to the front of the system's queue for volume keys.
      *
-     * Session priority follows recent activity, so after a screen lock the app
-     * being captured becomes the most recently active session again and takes
-     * the keys back. Refreshing the playback state puts us in front again.
+     * With the screen off the keys go to the highest-priority *playing* session
+     * (with it on, the side-loaded build's key filter gets them first). A session
+     * moves to the front only when it goes from not playing to playing, so the
+     * app being captured -- started after us, or resumed since -- stays in front
+     * and the keys change the phone's own volume. Setting PLAYING again changes
+     * nothing; passing through PAUSED is what moves us up. Measured on a Pixel 8
+     * Pro: YouTube Music ranked above this session, and the keys went to it.
      */
     fun reassert() {
         runCatching {
             session.isActive = true
+            session.setPlaybackState(pausedState())
             session.setPlaybackState(playingState())
         }.onFailure { Log.w(TAG, "could not reassert media session", it) }
     }
@@ -160,6 +165,11 @@ class RemoteVolumeSession(
     private fun metadataFor(label: String): MediaMetadata = MediaMetadata.Builder()
         .putString(MediaMetadata.METADATA_KEY_TITLE, "System audio")
         .putString(MediaMetadata.METADATA_KEY_ARTIST, label)
+        .build()
+
+    private fun pausedState(): PlaybackState = PlaybackState.Builder()
+        .setActions(PlaybackState.ACTION_STOP or PlaybackState.ACTION_PAUSE)
+        .setState(PlaybackState.STATE_PAUSED, 0L, 0f)
         .build()
 
     private fun playingState(): PlaybackState = PlaybackState.Builder()

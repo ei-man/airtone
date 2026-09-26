@@ -142,9 +142,9 @@ class StreamingService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /**
-     * Session priority follows recent activity, so unlocking the phone lets the
-     * app being captured reclaim the volume keys. Re-asserting when the screen
-     * comes back puts us in front again.
+     * Keeps our media session in front for the volume keys; see
+     * [RemoteVolumeSession.reassert]. Screen off matters most: from then on the
+     * keys go by session priority alone, with no key filter in front of it.
      */
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -1319,6 +1319,7 @@ class StreamingService : Service() {
         registerReceiver(
             screenReceiver,
             IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
             },
