@@ -8,10 +8,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.airtone.model.AirPlayVersion
 import com.airtone.ui.capture.captureSourceControls
 import com.airtone.ui.discovery.DiscoveryUiState
 import com.airtone.ui.discovery.DiscoveryViewModel
@@ -74,7 +77,14 @@ private fun AirToneApp(
             SettingsScreen(onBack = { showSettings = false })
         } else if (selected != null && controls.showTechnicalDetails) {
             BackHandler { selectedId = null }
+            val settings = (LocalContext.current.applicationContext as AirToneApplication).container.settings
+            val airPlayVersion by settings.airPlayVersion
+                .collectAsStateWithLifecycle(initialValue = AirPlayVersion.AUTOMATIC)
+            val airPlay1Only by remember(selected.id) { settings.airPlay1OnlyFor(selected.id) }
+                .collectAsStateWithLifecycle(initialValue = false)
             ReceiverDetailsScreen(
+                airPlayVersion = airPlayVersion,
+                airPlay1Only = airPlay1Only,
                 receiver = selected,
                 canAdd = session.isActive && session.statusFor(selected.id) == null,
                 onBack = { selectedId = null },

@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.airtone.model.AirPlayVersion
 import com.airtone.model.AudioCodec
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
@@ -42,6 +43,9 @@ fun ReceiverDetailsScreen(
     onBack: () -> Unit,
     onStream: () -> Unit,
     onAdd: () -> Unit,
+    airPlayVersion: AirPlayVersion = AirPlayVersion.AUTOMATIC,
+    /** This receiver fell back to AirPlay 1 before and is remembered as such. */
+    airPlay1Only: Boolean = false,
 ) {
     val caps = receiver.capabilities
     val airplay = Protocol.AIRPLAY in receiver.protocols
@@ -208,10 +212,13 @@ fun ReceiverDetailsScreen(
                         )
                         DetailRow(
                             "AirPlay 2 capable",
-                            if (caps.isAirPlay2Capable) {
-                                "Yes — streaming over AirPlay 1"
-                            } else {
-                                "No"
+                            when {
+                                !caps.isAirPlay2Capable && !caps.supportsAirPlay2 -> "No"
+                                airPlayVersion == AirPlayVersion.AIRPLAY_1 -> "Yes — AirPlay 1 chosen in Settings"
+                                airPlayVersion == AirPlayVersion.AIRPLAY_2 -> "Yes — streams over AirPlay 2"
+                                !caps.supportsAirPlay2 -> "Yes — streams over AirPlay 1"
+                                airPlay1Only -> "Yes — AirPlay 1, after AirPlay 2 failed here"
+                                else -> "Yes — streams over AirPlay 2"
                             },
                         )
                     }
