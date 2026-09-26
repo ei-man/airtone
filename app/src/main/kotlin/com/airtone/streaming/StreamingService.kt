@@ -114,6 +114,7 @@ class StreamingService : Service() {
     private var projectionCallback: MediaProjection.Callback? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var volumeSession: RemoteVolumeSession? = null
+    private var stolenKeys: StolenVolumeKeyRedirect? = null
     private var wifiPolicy: WifiLockPolicy? = null
     private var health: SessionHealthMonitor? = null
 
@@ -561,6 +562,13 @@ class StreamingService : Service() {
                 // session the media buttons drive.
                 controller.volumeKeyAdjust = { direction -> volumeSession?.adjustFromKey(direction) }
                 registerScreenReceiver()
+                stolenKeys = StolenVolumeKeyRedirect(
+                    context = this,
+                    silencing = { silencedLocalPlayback },
+                    forward = { direction -> volumeSession?.adjustFromKey(direction) },
+                    reassert = { volumeSession?.reassert() },
+                    log = protocolLog.sinkFor(LogCategory.NET),
+                ).also { it.start() }
             }
 
             publish()
@@ -1348,6 +1356,10 @@ class StreamingService : Service() {
      */
     private fun releaseSession() {
         unregisterScreenReceiver()
+        // Puts back the media index it may have moved; after the unmute below or
+        // before it, the index it restores is the same.
+        stolenKeys?.let { redirect -> mainHandler.post { redirect.stop() } }
+        stolenKeys = null
         removeNetworkWatch()
         // Written before the sessions close, so the summary still has counters
         // to report.
