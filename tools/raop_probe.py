@@ -8,13 +8,13 @@ holds, and one far enough in the past that the ring must have evicted it. It
 then checks what comes back on the control channel.
 
 Run with the host address as the first argument:
-    python3 raop_probe.py 192.168.2.214 [seconds] [silent-after]
+    python3 raop_probe.py <this-host-ip> [seconds] [silent-after]
 
 `silent-after` reproduces the other fault this sink exists for: a receiver that
 keeps taking audio while its control channel dies. Given a number of seconds, it
 answers the handshake normally and then, that long after RECORD, stops replying
 to RTSP entirely — never closing the socket, never sending a clock query, still
-reading every audio packet. That is precisely what a Denon on the test network
+reading every audio packet. That is precisely what a Denon AVR on Wi-Fi
 did, ten seconds into every session, and it is the case the sender must ride out
 instead of tearing down a stream that was playing.
 
@@ -22,8 +22,8 @@ Not simulated by unplugging anything: the point is that TCP stays up and the
 audio keeps arriving, so nothing below the application layer reports a fault.
 
 Several sinks at once:
-    python3 raop_probe.py 192.168.2.214 90 --instance 0
-    python3 raop_probe.py 192.168.2.214 90 --instance 1
+    python3 raop_probe.py <this-host-ip> 90 --instance 0
+    python3 raop_probe.py <this-host-ip> 90 --instance 1
 
 `--instance N` offsets every port and gives the sink its own mDNS service name
 and host alias, so two or more probes can advertise side by side and a sender
@@ -93,8 +93,9 @@ SAMPLE_RATE = 44100
 # frames of disagreement between two perfectly synchronised sinks.
 AUDIO_SAMPLE_INTERVAL = 1.0
 
-# Fixed ports inside 1714-1764, which is the range ufw already allows on this
-# machine. Ephemeral ports are silently dropped by the firewall and the sender
+# Fixed ports inside 1714-1764 (the KDE Connect range, which desktop firewalls
+# commonly allow; open it if yours does not). Ephemeral ports are silently
+# dropped by a default-deny firewall and the sender
 # never notices -- UDP is fire and forget, so the session looks perfectly
 # healthy while no audio arrives at all.
 #
@@ -108,7 +109,7 @@ AUDIO_SAMPLE_INTERVAL = 1.0
 # this comment exists to prevent. Instance 0 therefore lands on the original
 # ports, instance 9 is the last one that fits, and instance 10 is refused
 # outright rather than binding a port the firewall eats.
-ALLOWED_PORTS = range(1714, 1765)  # `sudo ufw status`: 1714:1764/udp and /tcp
+ALLOWED_PORTS = range(1714, 1765)  # 1714:1764/udp and /tcp must be open inbound
 
 
 def ports_for(instance):
@@ -121,7 +122,7 @@ def ports_for(instance):
 RTSP_PORT, AUDIO_BIND, CONTROL_BIND, TIMING_BIND = ports_for(INSTANCE)
 for _port in (RTSP_PORT, AUDIO_BIND, CONTROL_BIND, TIMING_BIND):
     if _port not in ALLOWED_PORTS:
-        sys.exit("instance %d wants port %d, outside the %d-%d range ufw allows; "
+        sys.exit("instance %d wants port %d, outside the %d-%d range the firewall allows; "
                  "audio on a blocked port is dropped without any error, so this "
                  "is refused rather than run" %
                  (INSTANCE, _port, ALLOWED_PORTS[0], ALLOWED_PORTS[-1]))

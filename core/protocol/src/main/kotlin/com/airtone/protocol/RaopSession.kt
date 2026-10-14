@@ -1080,7 +1080,7 @@ class RaopSession(
      * whether the receiver was still there. It is not a good enough judge to
      * hold that job alone.
      *
-     * A receiver on the test network (a Denon, "Living Room") stops answering
+     * A receiver in testing (a Denon AVR on Wi-Fi) stops answering
      * RTSP about ten seconds into every session while playing the audio
      * perfectly well. Two missed keep-alives used to condemn the link, so it
      * was torn down and rebuilt every 51 s, each cycle costing ~30 s of silence
