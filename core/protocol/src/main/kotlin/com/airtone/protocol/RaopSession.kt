@@ -59,6 +59,8 @@ class RaopSession(
     private val airPlayVersion: AirPlayVersion = AirPlayVersion.AUTOMATIC,
     /** Builds the payload encoder. A seam for JVM tests, where the native ALAC encoder cannot load. */
     private val encoderFactory: (AudioCodec, Int) -> PayloadEncoder = ::defaultEncoder,
+    /** How patient to be with a quiet receiver. A seam for tests; the defaults are the real ones. */
+    private val linkTimings: LinkTimings = LinkTimings(),
 ) : ReceiverSession {
 
     private val password = password
@@ -399,7 +401,7 @@ class RaopSession(
         // Last, once nothing else will use the control connection from this
         // thread: it shares the socket, and a handshake slower than one
         // interval would otherwise have two threads reading the same stream.
-        keepAliveThread = startKeepAlive(KEEP_ALIVE_INTERVAL_MILLIS) { client.keepAlive() }
+        keepAliveThread = startKeepAlive(linkTimings.keepAliveIntervalMillis) { client.keepAlive() }
     }
 
     /**
@@ -577,7 +579,7 @@ class RaopSession(
 
     private fun connect() {
         try {
-            client.connect()
+            client.connect(readTimeoutMillis = linkTimings.rtspReadTimeoutMillis)
         } catch (e: java.io.IOException) {
             // A connect failure is a property of the link, not the codec, so it
             // must not consume a codec candidate in the negotiation loop.
@@ -635,14 +637,16 @@ class RaopSession(
         RaopPackets.writeRetransmitHeader(retransmitBuffer)
         log.log(LogCategory.RETX, "retransmit ring holds ${packetRing!!.capacity} packets")
 
-        // Anchor the clock before any audio, so the receiver knows when the
-        // first packet is meant to play.
-        sendSync()
-
         // Both paths prime the same distance. For a joiner the target is the
         // group's own counter — `joinStart` put us exactly that far behind it —
         // so this lands the session standing where every other member already is.
-        primeTo(groupTimestamp ?: (nextTimestamp + targetLatencyFrames))
+        val primed = groupTimestamp ?: (nextTimestamp + targetLatencyFrames)
+
+        // Anchor the clock before any audio, so the receiver knows when the
+        // first packet is meant to play: now, since the prime is a burst. Stated
+        // for where priming ends, so it agrees with every SYNC after it.
+        sendSync(primed)
+        primeTo(primed)
     }
 
     private fun sendInitialParameters(initialVolumeLevel: Int) {
@@ -920,9 +924,9 @@ class RaopSession(
         }
     }
 
-    private fun sendSync() {
+    private fun sendSync(timestamp: Int = nextTimestamp) {
         val packet = RaopPackets.sync(
-            timestamp = nextTimestamp,
+            timestamp = timestamp,
             latencyFrames = targetLatencyFrames,
             ntpNow = NtpTime.now(),
             isFirst = isFirstSync,
@@ -1044,7 +1048,7 @@ class RaopSession(
      * that fails; the receiver closing
      * the control connection; and the receiver falling *completely* silent —
      * no replies, no clock queries, no resend requests — for
-     * [LINK_SILENCE_TIMEOUT_NANOS]. That last one is needed because a receiver
+     * [LinkTimings.silenceTimeoutMillis]. That last one is needed because a receiver
      * whose RAOP process has died leaves the host answering ARP, so sends keep
      * succeeding.
      */
@@ -1106,7 +1110,7 @@ class RaopSession(
                         // alive and listening, so start counting silence again.
                         silentSinceNanos = System.nanoTime()
                         trafficAtSilence = receiverTraffic()
-                    } else if (System.nanoTime() - silentSinceNanos >= LINK_SILENCE_TIMEOUT_NANOS) {
+                    } else if (System.nanoTime() - silentSinceNanos >= linkTimings.silenceTimeoutMillis * 1_000_000) {
                         reportLinkFailure(ControlChannelSilentException(receiver.displayName))
                         return@thread
                     }
@@ -1138,26 +1142,11 @@ class RaopSession(
 
     private companion object {
         val SYNC_INTERVAL_NANOS = 1_000_000_000L
-        const val KEEP_ALIVE_INTERVAL_MILLIS = 10_000L
-
         /**
          * Two missed keep-alives before the channel counts as degraded. One is
          * routine on Wi-Fi and saying anything about it would be noise.
          */
         const val KEEP_ALIVE_FAILURES_BEFORE_DEGRADED = 2
-
-        /**
-         * How long the receiver may say nothing at all — no RTSP reply, no
-         * clock query, no resend request — before the link is called dead.
-         *
-         * Generous on purpose. It is only reached when every channel has gone
-         * quiet, and the cost of being wrong is a torn-down session that was
-         * playing fine. A receiver that is merely slow gets to prove itself;
-         * one that has genuinely gone takes two minutes to be declared so,
-         * which nobody is waiting on, because by then there is no audio either
-         * way.
-         */
-        const val LINK_SILENCE_TIMEOUT_NANOS = 120_000_000_000L
 
         const val VOLUME_REASSERT_DELAY_MILLIS = 3_000L
 
@@ -1186,6 +1175,25 @@ class RaopSession(
 
     }
 }
+
+/** How long a session waits on a receiver before acting; see `RaopSession.startKeepAlive`. */
+class LinkTimings(
+    /** AirPlay 1's keep-alive interval. */
+    val keepAliveIntervalMillis: Long = 10_000L,
+    /** How long one RTSP request waits for its reply. */
+    val rtspReadTimeoutMillis: Int = 10_000,
+    /**
+     * How long the receiver may say nothing at all — no RTSP reply, no clock
+     * query, no resend request — before the link is called dead.
+     *
+     * Generous on purpose. It is only reached when every channel has gone
+     * quiet, and the cost of being wrong is a torn-down session that was
+     * playing fine. One that has genuinely gone takes two minutes to be
+     * declared so, which nobody is waiting on, because by then there is no
+     * audio either way.
+     */
+    val silenceTimeoutMillis: Long = 120_000L,
+)
 
 private fun defaultEncoder(codec: AudioCodec, sampleRate: Int): PayloadEncoder = when (codec) {
     AudioCodec.PCM -> PcmPayloadEncoder(sampleRate = sampleRate)
