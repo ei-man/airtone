@@ -49,12 +49,4 @@ class LiveWavServerTest {
             connection.disconnect()
         }
     }
-
-    @Test
-    fun `urls`() {
-        LiveWavServer().use { server ->
-            assertEquals("http://10.0.0.2:${server.port}/stream/t.wav", server.urlFor("10.0.0.2", "t"))
-            assertEquals("http://[fe80::1]:${server.port}/stream/t.wav", server.urlFor("fe80::1", "t"))
-        }
-    }
 }

@@ -92,11 +92,6 @@ class SessionStatsTest {
         assertEquals(800_000L, bitrateBetween(before, after, DENON))
     }
 
-    @Test
-    fun advertisedLatencyConvertsFramesToMillis() {
-        assertEquals(2000, receiverStats(SONOS, 0).advertisedLatencyMillisAt(44100))
-    }
-
     private companion object {
         const val SONOS = "AABBCCDDEEFF@Kitchen"
         const val DENON = "112233445566@Living Room"

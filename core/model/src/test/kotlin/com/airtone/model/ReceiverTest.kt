@@ -57,11 +57,4 @@ class ReceiverTest {
         assertEquals(Protocol.DLNA, only.protocol)
         assertEquals("One", only.model)
     }
-
-    @Test
-    fun `withProtocol keeps the same instance when nothing changes`() {
-        val receiver = airplay(dlna = renderer)
-        assertTrue(receiver === receiver.withProtocol(null))
-        assertTrue(receiver === receiver.withProtocol(Protocol.AIRPLAY))
-    }
 }

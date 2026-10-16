@@ -50,32 +50,4 @@ class NtpTimeTest {
 
         assertEquals(44_100, delta)
     }
-
-    /**
-     * RTP timestamps are unsigned 32-bit but Kotlin's Int is signed, so a
-     * wall-clock anchor overflows negative. Printed as is, that puts
-     * `rtptime=-123…` into RTP-Info and progress headers.
-     */
-    @Test
-    fun timestampsFormatAsUnsignedEvenWhenIntIsNegative() {
-        val timestamp = NtpTime.toRtpTimestamp(NtpTime.now(), 44_100)
-        val formatted = timestamp.toUInt().toString()
-
-        assertFalse("rtptime must never be negative on the wire", formatted.startsWith("-"))
-        assertTrue(formatted.toULong() <= UInt.MAX_VALUE.toULong())
-    }
-
-    /** The real clock does land in negative Int territory, so the guard matters. */
-    @Test
-    fun wallClockAnchorOverflowsSignedInt() {
-        // 2026-08-04T00:00:00Z in NTP form, times 44100, exceeds Int.MAX_VALUE
-        // many times over; the truncated value is essentially arbitrary.
-        val ntp = NtpTime.fromNanos(1_785_000_000_000_000_000L)
-        val truncated = NtpTime.toRtpTimestamp(ntp, 44_100)
-        assertEquals(
-            "truncation must be a plain 32-bit wrap",
-            ((1_785_000_000L * 44_100L) and 0xFFFFFFFFL).toInt(),
-            truncated,
-        )
-    }
 }

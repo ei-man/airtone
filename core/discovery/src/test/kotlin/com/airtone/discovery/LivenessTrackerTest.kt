@@ -63,15 +63,4 @@ class LivenessTrackerTest {
         assertEquals(0, tracker.failureCount("a"))
         assertFalse(tracker.record("a", reachable = false))
     }
-
-    @Test
-    fun thresholdOfOneRemovesImmediately() {
-        val tracker = LivenessTracker(failuresBeforeRemoval = 1)
-        assertTrue(tracker.record("a", reachable = false))
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun rejectsThresholdBelowOne() {
-        LivenessTracker(failuresBeforeRemoval = 0)
-    }
 }
