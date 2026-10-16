@@ -133,6 +133,7 @@ class ReceiverListRefreshTest {
 
     private val capture = CaptureSourceControls(
         visible = false,
+        asksConsent = true,
         selected = null,
         lastAppPackage = null,
         lastAppLabel = null,

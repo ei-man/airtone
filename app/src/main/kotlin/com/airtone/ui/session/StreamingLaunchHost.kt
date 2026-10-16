@@ -22,7 +22,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.airtone.AirToneApplication
 import com.airtone.capture.CaptureSource
-import com.airtone.capture.ConsentShortcut
 import com.airtone.model.Receiver
 import com.airtone.ui.capture.AppPickerDialog
 import com.airtone.ui.permission.CaptureExplanationDialog
@@ -183,16 +182,10 @@ fun StreamingLaunchHost(
     suspend fun continueAfterPassword(receiver: Receiver, add: Boolean) {
         if (joinLiveSession(receiver, add)) return
 
-        // No picker is drawn where Android still asks on every start (see
-        // CaptureSourceControls.visible), so a remembered app must not be honoured.
-        val source = if (!ConsentShortcut.isActive(context)) {
-            CaptureSource.SystemAudio
-        } else {
-            // Nothing chosen yet is a first-ever start: ask before asking Android.
-            settings.captureChoice.first().source ?: run {
-                appPickFor = AppPickRequest(receiver, add)
-                return
-            }
+        // Nothing chosen yet is a first-ever start: ask before asking Android.
+        val source = settings.captureChoice.first().source ?: run {
+            appPickFor = AppPickRequest(receiver, add)
+            return
         }
 
         pendingTarget = receiver

@@ -1,14 +1,22 @@
 package com.airtone.ui.capture
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -33,18 +42,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * [visible] is false where Android still asks for consent on every start — a
- * second question stacked in front of that dialog earns less than its space,
- * and `StreamingLaunchHost` resolves the same predicate to the system mix so a
- * remembered app is never sent from a control that is not drawn — and until
- * the stored choice has been read, so "Choose app" never flashes before a
- * remembered app arrives.
+ * [visible] is false until the stored choice has been read, so "Choose app"
+ * never flashes before a remembered app arrives.
+ *
+ * [asksConsent] is false where the consent shortcut is active, so the info
+ * dialog does not explain a system dialog that will never appear.
  *
  * [locked] is a running session: the capture is scoped when the projection is
  * acquired and Android will not re-scope one.
  */
 class CaptureSourceControls(
     val visible: Boolean,
+    val asksConsent: Boolean,
     val selected: CaptureSource?,
     val lastAppPackage: String?,
     val lastAppLabel: String?,
@@ -71,7 +80,8 @@ fun captureSourceControls(launch: StreamingLaunch, streaming: Boolean): CaptureS
     val consentAllowed by ConsentShortcutState.allowed.collectAsStateWithLifecycle()
 
     return CaptureSourceControls(
-        visible = consentAllowed && choice != null,
+        visible = choice != null,
+        asksConsent = !consentAllowed,
         selected = choice?.source,
         lastAppPackage = lastApp,
         lastAppLabel = label,
@@ -91,34 +101,48 @@ fun CaptureSourceRow(controls: CaptureSourceControls, modifier: Modifier = Modif
     val hasApp = appLabel != null && appPackage != null
     val count = if (hasApp) 3 else 2
 
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier.fillMaxWidth().testTag("capture_source"),
-        ) {
-            SegmentedButton(
-                selected = controls.selected is CaptureSource.SystemAudio,
-                onClick = { controls.onSelect(CaptureSource.SystemAudio) },
-                shape = SegmentedButtonDefaults.itemShape(index = 0, count = count),
-                enabled = !controls.locked,
-                icon = {},
-                label = { SegmentLabel("System audio") },
-            )
-            SegmentedButton(
-                selected = controls.selected == null,
-                onClick = controls.onChooseApp,
-                shape = SegmentedButtonDefaults.itemShape(index = 1, count = count),
-                enabled = !controls.locked,
-                icon = {},
-                label = { SegmentLabel("Choose app") },
-            )
-            if (hasApp) {
+    var explain by remember { mutableStateOf(false) }
+
+    Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.weight(1f).testTag("capture_source"),
+            ) {
                 SegmentedButton(
-                    selected = (controls.selected as? CaptureSource.App)?.packageName == appPackage,
-                    onClick = { controls.onSelect(CaptureSource.App(appPackage)) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = count),
+                    selected = controls.selected is CaptureSource.SystemAudio,
+                    onClick = { controls.onSelect(CaptureSource.SystemAudio) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = count),
                     enabled = !controls.locked,
                     icon = {},
-                    label = { SegmentLabel(appLabel) },
+                    label = { SegmentLabel("System audio") },
+                )
+                SegmentedButton(
+                    selected = controls.selected == null,
+                    onClick = controls.onChooseApp,
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = count),
+                    enabled = !controls.locked,
+                    icon = {},
+                    label = { SegmentLabel("Choose app") },
+                )
+                if (hasApp) {
+                    SegmentedButton(
+                        selected = (controls.selected as? CaptureSource.App)?.packageName == appPackage,
+                        onClick = { controls.onSelect(CaptureSource.App(appPackage)) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = count),
+                        enabled = !controls.locked,
+                        icon = {},
+                        label = { SegmentLabel(appLabel) },
+                    )
+                }
+            }
+            IconButton(
+                onClick = { explain = true },
+                modifier = Modifier.testTag("explain_capture_source"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = "What gets streamed",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -132,6 +156,45 @@ fun CaptureSourceRow(controls: CaptureSourceControls, modifier: Modifier = Modif
             )
         }
     }
+
+    if (explain) CaptureSourceDialog(asksConsent = controls.asksConsent, onDismiss = { explain = false })
+}
+
+/** Matched by its button label: a `testTag` does not reach into a Dialog's own window. */
+@Composable
+private fun CaptureSourceDialog(asksConsent: Boolean, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
+        title = { Text("What gets streamed") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Choose what plays on your speakers: everything your phone " +
+                        "plays (System audio), or the sound of one app.",
+                )
+                if (asksConsent) {
+                    Text(
+                        "Android has no permission for recording sound alone, so " +
+                            "AirTone has to use the screen-sharing one. That's why, " +
+                            "when you start, Android asks whether to share one app " +
+                            "or your entire screen. The question is only about the " +
+                            "picture on your screen, which AirTone never looks at.",
+                    )
+                    Text(
+                        "So pick any app there — it changes nothing. The sound " +
+                            "always comes from what you chose here.",
+                    )
+                }
+                Text(
+                    "A few apps don't allow their sound to be recorded. Those stay " +
+                        "silent on the speaker whichever option you pick.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+    )
 }
 
 @Composable

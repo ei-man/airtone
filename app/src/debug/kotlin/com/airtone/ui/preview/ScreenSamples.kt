@@ -140,9 +140,10 @@ private fun sampleControls(case: SpeakerListCase) = SpeakerControls(
     onInspect = {},
 )
 
-/** Drawn as the consent-shortcut build shows it; EMPTY stands in for a first run. */
+/** EMPTY stands in for a first run. */
 private fun sampleCaptureSource(case: SpeakerListCase) = CaptureSourceControls(
     visible = true,
+    asksConsent = true,
     selected = if (case == SpeakerListCase.EMPTY) null else CaptureSource.App(MUSIC_APP),
     lastAppPackage = if (case == SpeakerListCase.EMPTY) null else MUSIC_APP,
     lastAppLabel = if (case == SpeakerListCase.EMPTY) null else "Music",
