@@ -276,29 +276,6 @@ class AirToneSettings(context: Context) {
     }
 
     /**
-     * Whether this receiver has been observed to close its RTSP control channel
-     * shortly after a successful handshake while its audio keeps playing.
-     *
-     * Some receivers -- a Denon AVC-X3800H among them -- do not hold the RTSP
-     * connection open during streaming: they drop it within a couple of seconds
-     * of RECORD and never service it again, though the audio (carried on
-     * separate UDP ports) plays on untouched. A session that treats that as a
-     * link failure tears itself down and rebuilds on a timer, which is a
-     * needless audio gap every couple of minutes for a stream that was fine.
-     *
-     * Learning it costs one such cycle; persisting it here means the next
-     * session to the same receiver -- including after a restart -- rides out
-     * the silence from the first packet and never drops. Keyed by receiver id,
-     * like the volume and protocol above.
-     */
-    fun controlSilenceToleratedFor(receiverId: String): Flow<Boolean> =
-        store.data.map { it[booleanPreferencesKey(TOLERATE_SILENCE_PREFIX + receiverId)] ?: false }
-
-    suspend fun setControlSilenceTolerated(receiverId: String, tolerated: Boolean) {
-        store.edit { it[booleanPreferencesKey(TOLERATE_SILENCE_PREFIX + receiverId)] = tolerated }
-    }
-
-    /**
      * Reads a setting from a non-coroutine thread.
      *
      * Only for the audio/streaming path, which is plain threads by design. Never
@@ -322,7 +299,6 @@ class AirToneSettings(context: Context) {
         const val VOLUME_PREFIX = "receiver_volume."
         const val PROTOCOL_PREFIX = "receiver_protocol."
         const val DLNA_OFFSET_PREFIX = "dlna_offset."
-        const val TOLERATE_SILENCE_PREFIX = "tolerate_control_silence."
         const val AIRPLAY1_ONLY_PREFIX = "airplay1_only."
         const val SOURCE_SYSTEM = "system"
         const val SOURCE_APP = "app"

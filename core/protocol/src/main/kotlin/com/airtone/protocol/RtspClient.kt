@@ -34,19 +34,13 @@ class ReceiverUnreachableException(receiverName: String, cause: Throwable) :
 
 /**
  * The receiver went completely silent — no RTSP reply, no clock query, no
- * resend request — for long enough to call the link dead.
- *
- * Distinct from a plain timeout because it is a judgement rather than a socket
- * error, and because the service treats it specially: a receiver that keeps
- * earning it is one reconnecting cannot help. See `RaopSession.startKeepAlive`.
+ * resend request — for long enough to call the link dead. A judgement rather
+ * than a socket error; see `RaopSession.startKeepAlive`.
  */
 class ControlChannelSilentException(receiverName: String) :
     Exception("$receiverName stopped responding on every channel")
 
-/**
- * The receiver closed or reset the control connection mid-stream. Final, unlike
- * silence, but counted by the same flapping guard as [ControlChannelSilentException].
- */
+/** The receiver closed or reset the control connection mid-stream. */
 class ControlChannelClosedException(receiverName: String, cause: Throwable) :
     Exception("$receiverName closed the control connection", cause)
 

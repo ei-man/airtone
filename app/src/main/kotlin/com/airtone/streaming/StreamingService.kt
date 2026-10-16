@@ -771,7 +771,6 @@ class StreamingService : Service() {
         link.negotiatedCodec = (session as? RaopSession)?.codec ?: AudioCodec.PCM
         link.airPlayVersion = (session as? RaopSession)?.protocolVersion
         link.adoptVolume(session)
-        link.linkEstablishedAtNanos = System.nanoTime()
         link.reconnecting = false
         link.stage = ReceiverStatus.Stage.Streaming
         link.failureBeforeAdoption?.let { (reporter, cause) ->
@@ -846,16 +845,6 @@ class StreamingService : Service() {
             airPlayVersion = airPlayVersion,
         ).also {
             reporter = it
-            // Seed from what this receiver has taught us before. A receiver
-            // known to close its control channel after RECORD tolerates the
-            // silence from the first packet, so it never drops -- the learning
-            // cost is paid once, then persisted (see beginReconnect).
-            if (!link.tolerateControlSilence &&
-                settings.blockingRead(settings.controlSilenceToleratedFor(target.id))
-            ) {
-                link.tolerateControlSilence = true
-            }
-            it.tolerateControlSilence = link.tolerateControlSilence
             it.open(
                 groupTimestamp = group?.groupTimestamp,
                 groupLatencyFrames = group?.groupLatencyFrames,
@@ -889,7 +878,6 @@ class StreamingService : Service() {
      * link died may well be that its address changed.
      */
     private fun beginReconnect(link: ReceiverLink, cause: Throwable, reporter: ReceiverSession? = null) {
-        var tolerating = false
         synchronized(this) {
             if (!isCurrent(link)) return
             val session = link.session
@@ -906,7 +894,6 @@ class StreamingService : Service() {
             if (reporter != null && reporter !== session) return
             val active = streamer ?: return
 
-            tolerating = link.noteControlSilenceFailure(cause)
             link.reconnecting = true
             // Only this receiver's sink comes out. Frames it misses from here
             // until it rejoins are counted against it and dropped; buffering
@@ -919,18 +906,6 @@ class StreamingService : Service() {
             }
         }
 
-        if (tolerating) {
-            // Remember it, so future sessions to this receiver -- and sessions
-            // after a restart -- start tolerant and never pay the reconnect
-            // cost again. On the linkExecutor thread, so blocking is fine.
-            runBlocking { settings.setControlSilenceTolerated(link.receiver.id, true) }
-            protocolLog.log(
-                LogCategory.NET,
-                "${link.receiver.displayName} goes quiet on RTSP soon after every " +
-                    "handshake and reconnecting does not help; keeping the stream up " +
-                    "through it from now on and remembering it for next time",
-            )
-        }
         protocolLog.log(
             LogCategory.NET,
             "reconnecting to ${link.receiver.displayName}: ${cause.message}",

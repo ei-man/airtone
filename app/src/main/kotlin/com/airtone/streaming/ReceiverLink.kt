@@ -4,8 +4,6 @@ import com.airtone.model.AudioCodec
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverSession
 import com.airtone.model.ReceiverStatus
-import com.airtone.protocol.ControlChannelClosedException
-import com.airtone.protocol.ControlChannelSilentException
 import com.airtone.protocol.RtpClock
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -22,9 +20,8 @@ import java.util.concurrent.locks.LockSupport
  * did *this* speaker miss" is a question that only arises once there is more
  * than one.
  *
- * Deliberately free of Android imports, so the two pieces of arithmetic that
- * are easy to get wrong — the flapping-link rule and the wrap-safe frame
- * accounting — can be tested on the JVM without a device.
+ * Deliberately free of Android imports, so the wrap-safe frame accounting,
+ * which is easy to get wrong, can be tested on the JVM without a device.
  */
 class ReceiverLink(receiver: Receiver) {
 
@@ -65,27 +62,6 @@ class ReceiverLink(receiver: Receiver) {
     /** Handshakes redone after a link failure, for this receiver alone. */
     @Volatile
     var reconnects: Int = 0
-
-    /**
-     * When the session currently attached last started carrying audio. Distinct
-     * from the service's session start, which spans reconnects: this one resets
-     * on every handshake, so it measures how long the newest one survived.
-     */
-    @Volatile
-    var linkEstablishedAtNanos: Long = 0L
-
-    /**
-     * Set once this receiver has shown it goes quiet on RTSP mid-stream and
-     * that reconnecting does not cure it. From then on its sessions ride out
-     * control-channel silence instead of being rebuilt. See
-     * [noteControlSilenceFailure].
-     */
-    @Volatile
-    var tolerateControlSilence: Boolean = false
-
-    /** Consecutive short-lived sessions ended by control-channel silence. */
-    @Volatile
-    var controlSilenceFailures: Int = 0
 
     @Volatile
     var reconnecting: Boolean = false
@@ -226,41 +202,6 @@ class ReceiverLink(receiver: Receiver) {
     }
 
     /**
-     * Decides whether reconnecting to this receiver is worth doing again.
-     *
-     * A receiver that stops answering RTSP, or hangs it up, shortly after every
-     * handshake is not one a fresh handshake fixes — the new session wedges on the same
-     * schedule, and each attempt costs a real gap in the audio. Once that
-     * pattern has repeated, stop treating silence as fatal and simply keep
-     * streaming; the audio was never what failed.
-     *
-     * Requires the pattern twice rather than once, so a receiver that really
-     * did reboot still gets the reconnect that recovers it.
-     *
-     * @return true when this call is the one that flipped it, so the caller can
-     *   say so in the log exactly once.
-     */
-    @Synchronized
-    fun noteControlSilenceFailure(cause: Throwable): Boolean {
-        val controlChannelLost = cause is ControlChannelSilentException ||
-            cause is ControlChannelClosedException
-        if (!controlChannelLost || tolerateControlSilence) return false
-        val survivedMillis = (System.nanoTime() - linkEstablishedAtNanos) / 1_000_000
-        if (survivedMillis > FLAPPING_LINK_MILLIS) {
-            controlSilenceFailures = 0
-            return false
-        }
-        controlSilenceFailures++
-        if (controlSilenceFailures < CONTROL_SILENCE_FAILURES_BEFORE_TOLERATING) return false
-
-        // Only the sessions built after this point can act on it; the one that
-        // just failed has already given up. That costs this one reconnect and
-        // no more.
-        tolerateControlSilence = true
-        return true
-    }
-
-    /**
      * Closes this link down for good.
      *
      * **Blocking, and never to be called on the main thread.** `close()` sends
@@ -284,20 +225,5 @@ class ReceiverLink(receiver: Receiver) {
 
         /** Enough of the service name to tell two threads apart in a trace. */
         const val THREAD_NAME_TAIL = 8
-
-        /**
-         * A link that dies inside this was never really established. Sessions
-         * killed by control-channel silence reach it at roughly two minutes —
-         * the silence timeout plus the handshake — so the bar sits well clear
-         * of that while staying far short of any real listening session.
-         */
-        const val FLAPPING_LINK_MILLIS = 300_000L
-
-        /**
-         * How many short-lived sessions in a row must end in silence before the
-         * receiver is taken at its word. Two, so a speaker that genuinely
-         * rebooted still gets the one reconnect that brings it back.
-         */
-        const val CONTROL_SILENCE_FAILURES_BEFORE_TOLERATING = 2
     }
 }

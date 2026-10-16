@@ -204,18 +204,6 @@ class RaopSession(
     @Volatile var controlChannelDegraded: Boolean = false
         private set
 
-    /**
-     * Suppresses [ControlChannelSilentException] entirely, so only a failed
-     * send can end this session.
-     *
-     * Set by the service once it has learned, the expensive way, that this
-     * receiver stops answering RTSP mid-stream and reconnecting does not fix
-     * it. At that point tearing the session down is pure loss: it is a
-     * guaranteed gap in the audio in exchange for a session that will wedge
-     * again on the same schedule.
-     */
-    @Volatile var tolerateControlSilence: Boolean = false
-
     @Volatile var syncsSent: Long = 0L
         private set
 
@@ -411,21 +399,7 @@ class RaopSession(
         // Last, once nothing else will use the control connection from this
         // thread: it shares the socket, and a handshake slower than one
         // interval would otherwise have two threads reading the same stream.
-        //
-        // Skipped entirely for a receiver already known to close its control
-        // channel after RECORD: every keep-alive would just block a full read
-        // timeout and fail. The point of the keep-alive is to notice that
-        // silence, and here we already know it, so there is nothing to notice
-        // and no link failure to raise -- the audio simply plays on.
-        if (!tolerateControlSilence) {
-            keepAliveThread = startKeepAlive(KEEP_ALIVE_INTERVAL_MILLIS) { client.keepAlive() }
-        } else {
-            log.log(
-                LogCategory.RTSP,
-                "${receiver.displayName} is known to close RTSP after RECORD; " +
-                    "streaming without keep-alive",
-            )
-        }
+        keepAliveThread = startKeepAlive(KEEP_ALIVE_INTERVAL_MILLIS) { client.keepAlive() }
     }
 
     /**
@@ -544,8 +518,7 @@ class RaopSession(
         startStreaming(groupTimestamp)
         sendInitialParameters(initialVolumeLevel)
 
-        // The receiver keeps this channel open and expects /feedback on it, so
-        // unlike AirPlay 1 it is watched however this receiver behaved there.
+        // The receiver keeps this channel open and expects /feedback on it.
         keepAliveThread = startKeepAlive(FEEDBACK_INTERVAL_MILLIS) { client.feedback() }
 
         // A Denon AVC-X3800H woken by AirPlay 2 applies its own stored level as
@@ -1075,33 +1048,15 @@ class RaopSession(
     /**
      * Keeps the RTSP session from timing out, and watches the link.
      *
-     * The keep-alive is the only thing on the wire that must be answered — RTP
-     * is fire-and-forget — which for a long time made it the sole judge of
-     * whether the receiver was still there. It is not a good enough judge to
-     * hold that job alone.
-     *
-     * A receiver in testing (a Denon AVR on Wi-Fi) stops answering
-     * RTSP about ten seconds into every session while playing the audio
-     * perfectly well. Two missed keep-alives used to condemn the link, so it
-     * was torn down and rebuilt every 51 s, each cycle costing ~30 s of silence
-     * — a full read timeout on the doomed TEARDOWN, a fresh handshake, and a
-     * re-prime. Over eighteen minutes that was 22 reconnects and 17% of the
-     * airtime spent silent, to fix a stream that was never broken. Meanwhile
-     * every packet was going out on schedule and the receiver asked for not a
-     * single retransmission.
-     *
-     * So the control channel going quiet now means the control channel is
-     * quiet, and nothing more. Three things can still end a session: a send
-     * that actually fails, which is the audio path itself reporting; the
-     * receiver closing the control connection, which no amount of waiting
-     * undoes; and the receiver falling *completely* silent — no replies, no
-     * clock queries, no resend requests — for [LINK_SILENCE_TIMEOUT_NANOS].
-     * Anything arriving from the receiver is proof it is alive and restarts
-     * that clock.
-     *
-     * The silence backstop still exists because a receiver whose RAOP process
-     * has died leaves the host answering ARP, so sends keep succeeding and
-     * nothing else would ever notice.
+     * A missed keep-alive is not a dead link. A receiver on Wi-Fi was measured
+     * missing RTSP replies for minutes while playing every packet, and
+     * rebuilding the session each time cost 17% of the airtime in silence. So
+     * only three things end a session: a send that fails; the receiver closing
+     * the control connection; and the receiver falling *completely* silent —
+     * no replies, no clock queries, no resend requests — for
+     * [LINK_SILENCE_TIMEOUT_NANOS]. That last one is needed because a receiver
+     * whose RAOP process has died leaves the host answering ARP, so sends keep
+     * succeeding.
      */
     private fun startKeepAlive(intervalMillis: Long, probe: () -> Unit) = thread(name = "raop-keepalive", isDaemon = true) {
         var consecutiveFailures = 0
@@ -1134,10 +1089,9 @@ class RaopSession(
                     "keep-alive failed ($consecutiveFailures): ${error.message}",
                 )
 
-                // A hang-up, unlike silence, never passes. A receiver that rejoined
-                // Wi-Fi closed RTSP and went quiet while its clock queries kept the
-                // silence backstop below from ever firing.
-                if (client.closedByReceiver && !tolerateControlSilence) {
+                // A hang-up, unlike silence, never passes: no reply can come on
+                // this connection again.
+                if (client.closedByReceiver) {
                     reportLinkFailure(ControlChannelClosedException(receiver.displayName, error))
                     return@thread
                 }
@@ -1162,9 +1116,7 @@ class RaopSession(
                         // alive and listening, so start counting silence again.
                         silentSinceNanos = System.nanoTime()
                         trafficAtSilence = receiverTraffic()
-                    } else if (!tolerateControlSilence &&
-                        System.nanoTime() - silentSinceNanos >= LINK_SILENCE_TIMEOUT_NANOS
-                    ) {
+                    } else if (System.nanoTime() - silentSinceNanos >= LINK_SILENCE_TIMEOUT_NANOS) {
                         reportLinkFailure(ControlChannelSilentException(receiver.displayName))
                         return@thread
                     }
