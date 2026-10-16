@@ -68,8 +68,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Settings: local silencing, codec override, buffer depth, the Wi-Fi policy and
- * log export.
+ * Settings: local silencing, codec override, buffer depth and log export.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,7 +85,6 @@ fun SettingsScreen(onBack: () -> Unit) {
         .collectAsStateWithLifecycle(initialValue = AirPlayVersion.AUTOMATIC)
     val bufferDepth by settings.bufferDepth
         .collectAsStateWithLifecycle(initialValue = BufferDepth.AUTOMATIC)
-    val adaptiveWifi by settings.adaptiveWifiLock.collectAsStateWithLifecycle(initialValue = true)
     val reconnectWindow by settings.reconnectWindow
         .collectAsStateWithLifecycle(initialValue = ReconnectWindow.DEFAULT)
     var editingReconnectWindow by remember { mutableStateOf(false) }
@@ -142,8 +140,8 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             SwitchRow(
                 title = "Mute this phone while streaming",
-                description = "Stops the same audio coming out of the phone as well " +
-                    "as the speaker. The phone's volume is put back when you stop.",
+                description = "So the sound only comes from the speakers. Your phone's " +
+                    "volume comes back when you stop.",
                 tag = "setting_mute_phone",
                 checked = silenceThisPhone,
                 onCheckedChange = { enabled ->
@@ -155,8 +153,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             ActionRow(
                 title = "Add the speaker tile to Quick Settings",
-                description = "Stream to your speakers with 2 taps without even " +
-                    "opening the app",
+                description = "Start streaming in two taps, without opening the app.",
                 tag = "setting_add_tile",
                 onClick = { SwitchTileService.requestAdd(context) { tileAdded = true } },
             )
@@ -178,10 +175,9 @@ fun SettingsScreen(onBack: () -> Unit) {
                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
             )
             Text(
-                text = "How long a speaker that drops off — the Wi-Fi goes away, say " +
-                    "— is retried before AirTone gives up on it. Any other speakers " +
-                    "carry on meanwhile. Waiting keeps the stream ready to resume, " +
-                    "which costs some battery.",
+                text = "If a speaker drops off, for example when the Wi-Fi goes away, " +
+                    "AirTone keeps trying to reach it for this long. Other speakers " +
+                    "keep playing. Waiting longer uses a little more battery.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -217,10 +213,40 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             HorizontalDivider(Modifier.padding(top = 8.dp))
 
+            Text(
+                text = "Buffer depth",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+            )
+            Text(
+                text = "How much audio is sent ahead to the speaker. More rides out a " +
+                    "weak Wi-Fi without dropouts; less makes pausing and volume " +
+                    "changes respond faster. Automatic uses two seconds, which most " +
+                    "speakers accept. If a speaker goes silent after you raise this, " +
+                    "lower it again.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            BufferDepth.entries.forEach { depth ->
+                // From the enum name, not the label: "2 seconds" is prose and
+                // may be reworded, `AUTOMATIC` is the thing itself.
+                ChoiceRow(
+                    depth.label,
+                    tag = "buffer_${depth.name.lowercase()}",
+                    selected = bufferDepth == depth,
+                ) {
+                    scope.launch { settings.setBufferDepth(depth) }
+                }
+            }
+
+            HorizontalDivider(Modifier.padding(top = 8.dp))
+
             SwitchRow(
                 title = "Advanced mode",
-                description = "Shows technical details and unlocks advanced settings " +
-                    "as well. None of it is needed for streaming to the speakers",
+                description = "Shows technical details and more settings. You don't " +
+                    "need any of it to stream.",
                 tag = "setting_technical_details",
                 checked = showTechnicalDetails,
                 onCheckedChange = { enabled ->
@@ -289,52 +315,6 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
 
             HorizontalDivider(Modifier.padding(top = 8.dp))
-
-            Text(
-                text = "Buffer depth",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-            )
-            Text(
-                text = "How far ahead of the speaker the audio runs. Deeper survives " +
-                    "a worse network; shallower makes stopping and volume changes " +
-                    "feel more immediate. Speakers rarely say how much they can " +
-                    "hold, so Automatic uses two seconds — which both of the " +
-                    "speakers this was built against accept. If one goes silent " +
-                    "after raising this, it could not hold that much; drop back down.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            BufferDepth.entries.forEach { depth ->
-                // From the enum name, not the label: "2 seconds" is prose and
-                // may be reworded, `AUTOMATIC` is the thing itself.
-                ChoiceRow(
-                    depth.label,
-                    tag = "buffer_${depth.name.lowercase()}",
-                    selected = bufferDepth == depth,
-                ) {
-                    scope.launch { settings.setBufferDepth(depth) }
-                }
-            }
-
-            HorizontalDivider(Modifier.padding(top = 8.dp))
-
-            SwitchRow(
-                title = "Raise Wi-Fi priority when the link struggles",
-                description = "Takes the Wi-Fi radio out of power save while packets " +
-                    "are being lost, and lets it go back afterwards. Costs battery " +
-                    "only while it is engaged. Android only honours it with the " +
-                    "screen on and AirTone in the foreground.",
-                tag = "setting_wifi_priority",
-                checked = adaptiveWifi,
-                onCheckedChange = { enabled ->
-                    scope.launch { settings.setAdaptiveWifiLock(enabled) }
-                },
-            )
-
-            HorizontalDivider()
 
             ActionRow(
                 title = "Export protocol log",

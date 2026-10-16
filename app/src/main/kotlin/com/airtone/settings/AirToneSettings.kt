@@ -205,20 +205,6 @@ class AirToneSettings(context: Context) {
     }
 
     /**
-     * Whether to raise the Wi-Fi lock to low-latency mode when the link starts
-     * losing packets.
-     *
-     * On by default: a dropout is the failure this project is built to avoid,
-     * and the escalation is temporary and measured. Off pins the radio at the
-     * cheaper setting for anyone who would rather have the battery.
-     */
-    val adaptiveWifiLock: Flow<Boolean> = store.data.map { it[ADAPTIVE_WIFI] ?: true }
-
-    suspend fun setAdaptiveWifiLock(enabled: Boolean) {
-        store.edit { it[ADAPTIVE_WIFI] = enabled }
-    }
-
-    /**
      * The level last set on each speaker, keyed by [com.airtone.model.Receiver.id].
      *
      * One preference key per receiver rather than one encoded map: ids are mDNS
@@ -290,7 +276,6 @@ class AirToneSettings(context: Context) {
         val CAPTURE_EXPLAINED = booleanPreferencesKey("capture_explained")
         val THEME_COLOR = stringPreferencesKey("theme_color")
         val BUFFER_DEPTH = stringPreferencesKey("buffer_depth")
-        val ADAPTIVE_WIFI = booleanPreferencesKey("adaptive_wifi_lock")
         val RECONNECT_WINDOW = longPreferencesKey("reconnect_window_seconds")
         val SCALE_GROUP_VOLUME = booleanPreferencesKey("scale_group_volume")
         val CAPTURE_SOURCE = stringPreferencesKey("capture_source")

@@ -497,7 +497,6 @@ class StreamingService : Service() {
             // disk on the first read.
             bufferDepth = settings.blockingRead(settings.bufferDepth)
             val codecOverride = settings.blockingRead(settings.codecOverride)
-            val adaptiveWifi = settings.blockingRead(settings.adaptiveWifiLock)
             val silenceThisPhone = settings.blockingRead(settings.silenceThisPhone)
 
             var captureRate = 0
@@ -583,7 +582,7 @@ class StreamingService : Service() {
 
                         installNetworkWatch(epoch)
 
-                        wifiPolicy = WifiLockPolicy(this, protocolLog, adaptiveWifi).also { it.acquire() }
+                        wifiPolicy = WifiLockPolicy(this, protocolLog).also { it.acquire() }
                         health = SessionHealthMonitor(
                             context = this,
                             log = protocolLog,

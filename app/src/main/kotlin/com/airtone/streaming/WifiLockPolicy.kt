@@ -24,8 +24,6 @@ import com.airtone.log.ProtocolLog
 class WifiLockPolicy(
     context: Context,
     private val log: ProtocolLog,
-    /** When false the resting lock is held and never raised. */
-    private val adaptive: Boolean,
 ) {
 
     private val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
@@ -62,7 +60,7 @@ class WifiLockPolicy(
      */
     @Synchronized
     fun evaluate(resendsSinceLast: Long, intervalSeconds: Long, receivers: Int) {
-        if (!adaptive || released || intervalSeconds <= 0) return
+        if (released || intervalSeconds <= 0) return
         val perMinute = resendsSinceLast * 60 / intervalSeconds
         val group = receivers.coerceAtLeast(1)
         val escalateAt = ESCALATE_PER_MINUTE * group
