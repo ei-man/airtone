@@ -1,0 +1,39 @@
+# AirTone privacy policy
+
+Effective 16 October 2026.
+
+## In short
+
+- No accounts, no servers, no analytics, no ads, no crash reporting. Nothing is sent to the developer or anyone else.
+- Audio goes only to the speakers you pick on your own network, and is never saved. The microphone is never used, whatever Android's permission screen calls it.
+- Android's screen-sharing permission is only how AirTone gets the audio. Nothing on your screen is captured.
+- Your settings, app list, speaker passwords (encrypted) and the diagnostic log stay on your phone. Passwords and the log are left out of backups.
+
+The details follow.
+
+## What AirTone uses, and why
+
+- **The audio your apps play.** AirTone records what your apps are playing and sends it, over your local network, to the speakers you choose. It is not saved. Android calls this the microphone permission, but AirTone never records the microphone.
+- **Android's screen-sharing permission.** Android has no separate permission for recording app audio, so AirTone has to ask for screen sharing. It never captures, reads or saves anything on your screen.
+- **Your local network.** AirTone finds speakers on your Wi-Fi and talks only to them. It does not contact anything on the internet.
+- **Your list of installed apps.** If you choose to stream a single app, AirTone shows your apps so you can pick one. The list stays on your phone.
+- **Notifications.** AirTone shows a notification while it is streaming, as Android requires.
+
+## What stays on your phone
+
+- Your settings: the speakers you have used, their volumes, and the app you last chose to stream. Android's own backup may include these if you have it switched on.
+- Passwords for speakers that need one, encrypted with a key that never leaves the phone. They are left out of backups.
+- A diagnostic log of connections to your speakers, including their names and network addresses. It holds no audio and no passwords. It never leaves your phone unless you export it yourself from Settings, and it is left out of backups.
+
+Uninstalling AirTone deletes all of it.
+
+## The side-loaded build
+
+The build of AirTone published outside Google Play can also do two optional things, each only after you turn it on yourself:
+
+- **Control speaker volume with the volume keys** through an accessibility service. It reacts only to the volume keys while AirTone is streaming, and reads nothing else.
+- **Skip Android's screen-sharing prompt** using a one-time setting made through adb or the Shizuku app. This changes a setting on your phone and sends nothing anywhere.
+
+## Changes and contact
+
+The current version of this policy is always at https://github.com/ei-man/airtone/blob/main/PRIVACY.md, and its history there shows every change. For questions, open an issue at https://github.com/ei-man/airtone/issues.
