@@ -4,6 +4,7 @@ import com.airtone.model.AudioCodec
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverSession
 import com.airtone.model.ReceiverStatus
+import com.airtone.protocol.ControlChannelClosedException
 import com.airtone.protocol.ControlChannelSilentException
 import com.airtone.protocol.RtpClock
 import java.util.concurrent.ExecutorService
@@ -227,8 +228,8 @@ class ReceiverLink(receiver: Receiver) {
     /**
      * Decides whether reconnecting to this receiver is worth doing again.
      *
-     * A receiver that stops answering RTSP shortly after every handshake is not
-     * one a fresh handshake fixes — the new session wedges on the same
+     * A receiver that stops answering RTSP, or hangs it up, shortly after every
+     * handshake is not one a fresh handshake fixes — the new session wedges on the same
      * schedule, and each attempt costs a real gap in the audio. Once that
      * pattern has repeated, stop treating silence as fatal and simply keep
      * streaming; the audio was never what failed.
@@ -241,7 +242,9 @@ class ReceiverLink(receiver: Receiver) {
      */
     @Synchronized
     fun noteControlSilenceFailure(cause: Throwable): Boolean {
-        if (cause !is ControlChannelSilentException || tolerateControlSilence) return false
+        val controlChannelLost = cause is ControlChannelSilentException ||
+            cause is ControlChannelClosedException
+        if (!controlChannelLost || tolerateControlSilence) return false
         val survivedMillis = (System.nanoTime() - linkEstablishedAtNanos) / 1_000_000
         if (survivedMillis > FLAPPING_LINK_MILLIS) {
             controlSilenceFailures = 0

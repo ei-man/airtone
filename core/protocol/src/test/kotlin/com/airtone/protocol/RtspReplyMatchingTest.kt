@@ -4,6 +4,7 @@ import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -111,6 +112,33 @@ class RtspReplyMatchingTest {
                     "Reply to CSeq 9, ahead of request 1",
                     failure?.message,
                 )
+            }
+        }
+    }
+
+    @Test
+    fun `a timeout leaves the connection usable but a hang-up does not`() {
+        FakeReceiver(listOf(null)).use { receiver ->
+            client(receiver.port).use { client ->
+                runCatching { client.keepAlive() }
+                assertFalse(client.closedByReceiver)
+            }
+        }
+
+        ServerSocket(0).use { server ->
+            // Reads one request and hangs up without answering, as a receiver
+            // ending the session does.
+            thread(isDaemon = true) {
+                runCatching {
+                    server.accept().use { socket ->
+                        val input = socket.getInputStream().bufferedReader()
+                        while (input.readLine()?.isNotEmpty() == true) Unit
+                    }
+                }
+            }
+            client(server.localPort).use { client ->
+                assertTrue(runCatching { client.keepAlive() }.isFailure)
+                assertTrue(client.closedByReceiver)
             }
         }
     }

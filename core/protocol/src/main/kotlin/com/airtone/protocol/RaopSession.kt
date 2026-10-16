@@ -1091,11 +1091,13 @@ class RaopSession(
      * single retransmission.
      *
      * So the control channel going quiet now means the control channel is
-     * quiet, and nothing more. Two things can still end a session: a send that
-     * actually fails, which is the audio path itself reporting, and the
-     * receiver falling *completely* silent — no replies, no clock queries, no
-     * resend requests — for [LINK_SILENCE_TIMEOUT_NANOS]. Anything arriving
-     * from the receiver is proof it is alive and restarts that clock.
+     * quiet, and nothing more. Three things can still end a session: a send
+     * that actually fails, which is the audio path itself reporting; the
+     * receiver closing the control connection, which no amount of waiting
+     * undoes; and the receiver falling *completely* silent — no replies, no
+     * clock queries, no resend requests — for [LINK_SILENCE_TIMEOUT_NANOS].
+     * Anything arriving from the receiver is proof it is alive and restarts
+     * that clock.
      *
      * The silence backstop still exists because a receiver whose RAOP process
      * has died leaves the host answering ARP, so sends keep succeeding and
@@ -1131,6 +1133,14 @@ class RaopSession(
                     LogCategory.RTSP,
                     "keep-alive failed ($consecutiveFailures): ${error.message}",
                 )
+
+                // A hang-up, unlike silence, never passes. A receiver that rejoined
+                // Wi-Fi closed RTSP and went quiet while its clock queries kept the
+                // silence backstop below from ever firing.
+                if (client.closedByReceiver && !tolerateControlSilence) {
+                    reportLinkFailure(ControlChannelClosedException(receiver.displayName, error))
+                    return@thread
+                }
 
                 if (consecutiveFailures == KEEP_ALIVE_FAILURES_BEFORE_DEGRADED) {
                     silentSinceNanos = System.nanoTime()

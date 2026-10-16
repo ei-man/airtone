@@ -2,6 +2,7 @@ package com.airtone.protocol
 
 import java.io.BufferedInputStream
 import java.io.Closeable
+import java.io.IOException
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -42,6 +43,13 @@ class ReceiverUnreachableException(receiverName: String, cause: Throwable) :
 class ControlChannelSilentException(receiverName: String) :
     Exception("$receiverName stopped responding on every channel")
 
+/**
+ * The receiver closed or reset the control connection mid-stream. Final, unlike
+ * silence, but counted by the same flapping guard as [ControlChannelSilentException].
+ */
+class ControlChannelClosedException(receiverName: String, cause: Throwable) :
+    Exception("$receiverName closed the control connection", cause)
+
 /** Ports the receiver told us to send to. */
 data class ServerPorts(val audio: Int, val control: Int, val timing: Int)
 
@@ -79,6 +87,10 @@ class RtspClient(
      * senders do; AirPlay 1 must not (see [announceUrl]).
      */
     var addressSessionBySender = false
+
+    /** The receiver closed or reset this connection; unlike a timeout, nothing on it can succeed again. */
+    @Volatile var closedByReceiver = false
+        private set
 
     private var cSeq = 0
     private var session: String? = null
@@ -426,11 +438,11 @@ class RtspClient(
         // One line per request, headers included: enough to reconstruct a
         // failed handshake from a log after the fact.
         log("--> $method $uri " + allHeaders.entries.joinToString(" ") { "${it.key}=${it.value}" })
-        output.write(head.toByteArray(Charsets.UTF_8))
-        body?.let { output.write(it) }
-        output.flush()
-
         return try {
+            output.write(head.toByteArray(Charsets.UTF_8))
+            body?.let { output.write(it) }
+            output.flush()
+
             readReplyTo(cSeq).also { response ->
                 log("<-- ${response.status} ${response.reason} ${response.headers}")
             }
@@ -438,6 +450,11 @@ class RtspClient(
             // Distinguish "receiver said nothing" from "receiver said something
             // we mis-parsed"; they have completely different causes.
             log("<-- timeout after $method, ${input.available()} bytes buffered")
+            throw e
+        } catch (e: IOException) {
+            // Anything but a timeout on an established connection — a reset, a
+            // broken pipe — is the connection itself gone.
+            closedByReceiver = true
             throw e
         }
     }
@@ -483,8 +500,10 @@ class RtspClient(
     }
 
     private fun readResponse(): RtspResponse {
-        val statusLine = readLine()
-            ?: throw RaopProtocolException("Receiver closed the connection")
+        val statusLine = readLine() ?: run {
+            closedByReceiver = true
+            throw RaopProtocolException("Receiver closed the connection")
+        }
         val parts = statusLine.split(' ', limit = 3)
         // AirPlay 2 pairing is HTTP/1.1 on the same connection.
         if (parts.size < 2 || !(parts[0].startsWith("RTSP") || parts[0].startsWith("HTTP"))) {

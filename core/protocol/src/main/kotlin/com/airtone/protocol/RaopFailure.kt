@@ -65,6 +65,9 @@ object RaopFailure {
         is ControlChannelSilentException ->
             "$receiverName stopped responding. Check it is switched on and on this Wi-Fi."
 
+        is ControlChannelClosedException ->
+            "$receiverName closed the connection."
+
         is SocketTimeoutException ->
             "$receiverName did not answer. Check it is switched on and on this Wi-Fi."
 

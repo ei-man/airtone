@@ -2,6 +2,7 @@ package com.airtone.streaming
 
 import com.airtone.model.Capabilities
 import com.airtone.model.Receiver
+import com.airtone.protocol.ControlChannelClosedException
 import com.airtone.protocol.ControlChannelSilentException
 import java.io.IOException
 import org.junit.Assert.assertEquals
@@ -47,6 +48,18 @@ class ReceiverLinkTest {
 
         // Only the call that flipped it says so, so the log line appears once.
         assertFalse(link.noteControlSilenceFailure(silence))
+    }
+
+    @Test
+    fun aHangUpCountsLikeSilence() {
+        val link = link()
+        val hangUp = ControlChannelClosedException("Living Room", IOException("EOF"))
+
+        // A receiver that hangs up RTSP after every handshake but keeps playing
+        // must not be reconnected to forever.
+        assertFalse(link.noteControlSilenceFailure(hangUp))
+        assertTrue(link.noteControlSilenceFailure(hangUp))
+        assertTrue(link.tolerateControlSilence)
     }
 
     @Test
