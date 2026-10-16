@@ -84,7 +84,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val airPlayVersion by settings.airPlayVersion
         .collectAsStateWithLifecycle(initialValue = AirPlayVersion.AUTOMATIC)
     val bufferDepth by settings.bufferDepth
-        .collectAsStateWithLifecycle(initialValue = BufferDepth.AUTOMATIC)
+        .collectAsStateWithLifecycle(initialValue = BufferDepth.DEFAULT)
     val reconnectWindow by settings.reconnectWindow
         .collectAsStateWithLifecycle(initialValue = ReconnectWindow.DEFAULT)
     var editingReconnectWindow by remember { mutableStateOf(false) }
@@ -162,11 +162,32 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             HorizontalDivider()
 
-            if (ConsentShortcut.isSupported) {
-                ConsentShortcutRow()
-
-                HorizontalDivider()
+            Text(
+                text = "Buffer depth",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+            )
+            Text(
+                text = "How much audio is sent ahead to the speaker. More rides out a " +
+                    "weak Wi-Fi without dropouts; less makes pausing and skipping " +
+                    "respond faster. Two seconds suits most speakers. If a speaker " +
+                    "goes silent after you raise this, lower it again.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            BufferDepth.entries.forEach { depth ->
+                ChoiceRow(
+                    depth.label,
+                    tag = "buffer_${depth.name.lowercase()}",
+                    selected = bufferDepth == depth,
+                ) {
+                    scope.launch { settings.setBufferDepth(depth) }
+                }
             }
+
+            HorizontalDivider(Modifier.padding(top = 8.dp))
 
             Text(
                 text = "Keep trying to reconnect for",
@@ -213,36 +234,6 @@ fun SettingsScreen(onBack: () -> Unit) {
 
             HorizontalDivider(Modifier.padding(top = 8.dp))
 
-            Text(
-                text = "Buffer depth",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-            )
-            Text(
-                text = "How much audio is sent ahead to the speaker. More rides out a " +
-                    "weak Wi-Fi without dropouts; less makes pausing and volume " +
-                    "changes respond faster. Automatic uses two seconds, which most " +
-                    "speakers accept. If a speaker goes silent after you raise this, " +
-                    "lower it again.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            BufferDepth.entries.forEach { depth ->
-                // From the enum name, not the label: "2 seconds" is prose and
-                // may be reworded, `AUTOMATIC` is the thing itself.
-                ChoiceRow(
-                    depth.label,
-                    tag = "buffer_${depth.name.lowercase()}",
-                    selected = bufferDepth == depth,
-                ) {
-                    scope.launch { settings.setBufferDepth(depth) }
-                }
-            }
-
-            HorizontalDivider(Modifier.padding(top = 8.dp))
-
             SwitchRow(
                 title = "Advanced mode",
                 description = "Shows technical details and more settings. You don't " +
@@ -261,6 +252,12 @@ fun SettingsScreen(onBack: () -> Unit) {
             if (!showTechnicalDetails) return@Column
 
             HorizontalDivider()
+
+            if (ConsentShortcut.isSupported) {
+                ConsentShortcutRow()
+
+                HorizontalDivider()
+            }
 
             Text(
                 text = "AirPlay version",

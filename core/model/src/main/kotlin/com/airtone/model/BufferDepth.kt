@@ -5,41 +5,30 @@ package com.airtone.model
  *
  * Deeper means a lost packet has more time to be retransmitted before the gap
  * reaches the speaker, and it is also what sizes the retransmit ring; shallower
- * means stopping, switching and volume changes take effect sooner.
+ * means a pause or skip in the source app is heard sooner. Volume is not
+ * affected: it goes over RTSP, outside the audio timeline.
  *
- * ### Why this is a setting and not a calculation
+ * ### Why there is no "automatic"
  *
  * The depth is ours to choose. A SYNC packet tells the receiver which frame to
  * play at which instant, so whatever gap we put between that frame and the
  * newest one we have sent *is* the buffer depth. The receiver has no say in it
- * beyond the capacity of its own buffer — which it never states.
+ * beyond the capacity of its own buffer, which it never states. Neither the
+ * Sonos One nor the Denon AVR-X3800H sends `Audio-Latency` at RECORD, measured;
+ * shairport-sync sends 11025 on AirPlay 1 and 0 on AirPlay 2 (its `rtsp.c`).
+ * That figure is latency to add on top, not a capacity: following it gave a
+ * 250 ms buffer, or the 100 ms floor.
  *
- * `Audio-Latency` at RECORD looks like it states exactly that, and does not.
- * **Neither target receiver sends the header at all**, measured: the Sonos One
- * and the Denon AVR-X3800H both answer RECORD with nothing but `Server` and
- * `CSeq`. So [AUTOMATIC] almost always falls back to [DEFAULT_MILLIS], and any
- * clamp against the "advertised" figure would have been a clamp against our own
- * guess.
- *
- * [DEFAULT_MILLIS] is two seconds, not the 250 ms an AirPort Express used to
- * report, because both target receivers were measured accepting two seconds:
- * each reports `PLAYING` over UPnP with its position advancing in real time
- * while being sent audio timestamped two seconds ahead. A quarter of a second
- * leaves almost no room for a retransmission to arrive, which would defeat the
- * point of having one.
- *
- * An explicit depth is honoured as asked. The risk it carries is real and
- * one-directional: audio timestamped further ahead than a receiver can hold may
- * be discarded, and a receiver that discards it goes silent without complaining.
- * That is why the deeper options are presented as something to try rather than
- * something to assume.
+ * [DEFAULT] is two seconds because both were measured accepting it: each
+ * reports `PLAYING` over UPnP with its position advancing in real time while
+ * being sent audio timestamped two seconds ahead. Audio timestamped further
+ * ahead than a receiver can hold may be discarded, silently, which is why the
+ * deeper option is offered as something to try rather than assume.
  */
 enum class BufferDepth(
-    /** Null means "whatever the receiver asked for, or [DEFAULT_MILLIS] if it did not". */
-    val millis: Int?,
+    val millis: Int,
     val label: String,
 ) {
-    AUTOMATIC(null, "Automatic"),
     MILLIS_500(500, "500 ms"),
     SECONDS_1(1_000, "1 second"),
     SECONDS_2(2_000, "2 seconds"),
@@ -47,36 +36,20 @@ enum class BufferDepth(
     ;
 
     /**
-     * Frames to stay ahead by.
-     *
-     * [advertisedLatencyFrames] is null when the receiver did not say, which is
-     * the usual case, and is consulted only by [AUTOMATIC].
-     *
-     * Floored at [MINIMUM_FRAMES]: below a few packets there is not enough
-     * buffer left for a retransmission to arrive in time, which defeats the
-     * point of having one.
+     * Frames to stay ahead by, floored at [MINIMUM_FRAMES]: below a few packets
+     * there is no time left for a retransmission to arrive.
      */
-    fun framesFor(sampleRate: Int, advertisedLatencyFrames: Int?): Int {
-        val chosenMillis = millis
-        val requested = when {
-            chosenMillis != null -> (chosenMillis.toLong() * sampleRate / 1000).toInt()
-            advertisedLatencyFrames != null -> advertisedLatencyFrames
-            else -> (DEFAULT_MILLIS.toLong() * sampleRate / 1000).toInt()
-        }
-        return maxOf(requested, MINIMUM_FRAMES)
-    }
+    fun framesFor(sampleRate: Int): Int =
+        maxOf((millis.toLong() * sampleRate / 1000).toInt(), MINIMUM_FRAMES)
 
     companion object {
-        /**
-         * Used when the receiver reports no latency of its own, which both
-         * target receivers do. Measured working on each of them.
-         */
-        const val DEFAULT_MILLIS = 2_000
+        val DEFAULT = SECONDS_2
 
         /** Roughly 100 ms at 44.1 kHz — a dozen packets. */
         const val MINIMUM_FRAMES = 4_400
 
+        /** Anything unknown, including the old `AUTOMATIC`, reads as [DEFAULT]. */
         fun fromName(name: String?): BufferDepth =
-            entries.firstOrNull { it.name == name } ?: AUTOMATIC
+            entries.firstOrNull { it.name == name } ?: DEFAULT
     }
 }

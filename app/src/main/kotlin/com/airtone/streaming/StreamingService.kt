@@ -127,7 +127,7 @@ class StreamingService : Service() {
     private var groupSampleRate = 0
 
     @Volatile
-    private var bufferDepth: BufferDepth = BufferDepth.AUTOMATIC
+    private var bufferDepth: BufferDepth = BufferDepth.DEFAULT
 
     /** Wall time the session began, so elapsed survives a reconnect. */
     private var sessionStartedAtNanos = 0L

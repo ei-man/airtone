@@ -47,7 +47,7 @@ class RaopSession(
      */
     private val codecOverride: AudioCodec? = null,
     /** How far ahead of playback to run; see [BufferDepth]. */
-    private val bufferDepth: BufferDepth = BufferDepth.AUTOMATIC,
+    private val bufferDepth: BufferDepth = BufferDepth.DEFAULT,
     /**
      * Called once when the link to the receiver is judged dead — a failed send,
      * or keep-alives that stop being answered. The session does not act on it
@@ -477,7 +477,7 @@ class RaopSession(
             eventChannel = AirPlay2EventChannel(receiver.host, port, secret, log.sinkFor(LogCategory.RTSP))
         }
 
-        val depthEstimate = groupLatencyFrames ?: RtpClock.alignDown(bufferDepth.framesFor(capabilities.sampleRate, null))
+        val depthEstimate = groupLatencyFrames ?: RtpClock.alignDown(bufferDepth.framesFor(capabilities.sampleRate))
         val streamKey = ByteArray(ChaCha20Poly1305.KEY_BYTES).also { SecureRandom().nextBytes(it) }
         val reply = client.setupPlist(
             mapOf(
@@ -619,9 +619,7 @@ class RaopSession(
             // by 352 when counting the prime and quietly sent 200 frames less
             // than it reported, which a real session's RECORD and metadata
             // rtptimes were measured disagreeing by.
-            targetLatencyFrames = RtpClock.alignDown(
-                bufferDepth.framesFor(capabilities.sampleRate, advertisedLatencyFrames),
-            )
+            targetLatencyFrames = RtpClock.alignDown(bufferDepth.framesFor(capabilities.sampleRate))
         }
         log.log(
             LogCategory.RTSP,

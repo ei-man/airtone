@@ -44,7 +44,7 @@ class DlnaSession(
     private val server: LiveWavServer,
     override val sampleRate: Int,
     private val log: ProtocolLog,
-    private val bufferDepth: BufferDepth = BufferDepth.AUTOMATIC,
+    private val bufferDepth: BufferDepth = BufferDepth.DEFAULT,
     /** Trim on the leading silence, so a renderer with its own latency can be pulled into line. */
     private val offsetMillis: Int = 0,
     private val onLinkFailure: (Throwable) -> Unit = {},
@@ -106,7 +106,7 @@ class DlnaSession(
     fun open(groupTimestamp: Int? = null, groupLatencyFrames: Int? = null, initialVolumeLevel: Int) {
         check(!running) { "already open" }
         targetLatencyFrames = groupLatencyFrames
-            ?: bufferDepth.framesFor(sampleRate, null).let { it - it % AudioSink.FRAMES_PER_PACKET }
+            ?: bufferDepth.framesFor(sampleRate).let { it - it % AudioSink.FRAMES_PER_PACKET }
         nextTimestamp = groupTimestamp ?: (System.currentTimeMillis() * sampleRate / 1000).toInt()
         primeFrames = maxOf(0, targetLatencyFrames + (offsetMillis.toLong() * sampleRate / 1000).toInt())
 

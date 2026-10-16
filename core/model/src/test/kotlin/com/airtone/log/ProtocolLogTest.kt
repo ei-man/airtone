@@ -83,7 +83,9 @@ class ProtocolLogTest {
 
     @Test
     fun exportContainsBothFilesOldestFirst() {
-        val log = log(maxFileBytes = 256)
+        // ~800 bytes of entries against a 600-byte cap: exactly one rotation
+        // however the writer happens to batch them, so both ends survive.
+        val log = log(maxFileBytes = 600)
         repeat(30) { log.log(LogCategory.SYNC, "entry $it") }
         log.flush()
 
