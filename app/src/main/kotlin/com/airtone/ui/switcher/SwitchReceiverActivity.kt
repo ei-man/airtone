@@ -137,16 +137,13 @@ class SwitchReceiverActivity : ComponentActivity() {
  * The picker, built to the shape of the panels the system's own Wi-Fi and
  * Bluetooth tiles open, because it is opened from the same place, over the same
  * shade, and does the same job: pick one thing off a list of nearby things.
- * Looking like anything else was the only reason it felt like it came from
- * somewhere else.
  *
  * The frame is that shape — a wide rounded sheet, a centred noun for a title
  * with the instruction under it, a short progress track, and a filled Done in
  * the bottom corner. What sits between them is the app's own list, cards and
- * sliders and all: a panel that could only move the audio, while the app could
- * group speakers and set their levels, was a second, worse app for the same job.
- * There is no Stop button any more for the same reason — the switch on a
- * speaker's row is what turns it off, and the last one off ends the session.
+ * sliders and all, so the panel is not a second, worse app for the same job.
+ * There is no Stop button: the switch on a speaker's row is what turns it off,
+ * and the last one off ends the session.
  *
  * Built on a bare [Dialog] rather than `AlertDialog`, whose content padding is
  * fixed and would inset the cards from the sheet's edge.

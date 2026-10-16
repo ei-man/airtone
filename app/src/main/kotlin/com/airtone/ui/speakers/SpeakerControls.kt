@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 /**
  * What a speaker list draws, and what touching it does.
  *
- * One object rather than a dozen parameters because two screens now show the
+ * One object rather than a dozen parameters because two screens show the
  * same list — the app's main screen and the Quick Settings panel — and a
  * callback either of them wired differently would be a difference the user can
  * feel.

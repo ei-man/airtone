@@ -49,8 +49,8 @@ class RaopSession(
     /** How far ahead of playback to run; see [BufferDepth]. */
     private val bufferDepth: BufferDepth = BufferDepth.DEFAULT,
     /**
-     * Called once when the link to the receiver is judged dead — a failed send,
-     * or keep-alives that stop being answered. The session does not act on it
+     * Called once when the link to the receiver is judged dead; see
+     * [startKeepAlive] for what counts. The session does not act on it
      * itself: reconnecting means re-resolving the receiver and rebuilding the
      * capture pipeline, which is the service's business, not the protocol's.
      */
@@ -217,7 +217,7 @@ class RaopSession(
      * [RaopProtocolException] on failure.
      *
      * With no arguments this session anchors its own timeline: the counter
-     * starts from the NTP clock, the depth is negotiated from the buffer-depth
+     * starts from the NTP clock, the depth comes from the buffer-depth
      * setting, and priming lands it at `anchor + depth`.
      *
      * With both arguments it joins an existing one. [groupTimestamp] is the RTP
@@ -345,9 +345,9 @@ class RaopSession(
         //
         // Refusing a receiver that advertises `ch=1` would be the tidy-looking
         // move and is the wrong one. An advertised value is a candidate, not a
-        // promise -- exactly the lesson Capabilities.codecPreferenceOrder
-        // records for `cn`, where a receiver advertising PCM accepts the whole
-        // handshake and plays silence. A receiver claiming mono may well take
+        // promise -- see Capabilities.codecPreferenceOrder for `cn`, where a
+        // receiver advertising PCM accepts the whole handshake and plays
+        // silence. A receiver claiming mono may well take
         // stereo happily, and refusing on the strength of a TXT key would lock
         // out working hardware to fix a fault nobody has observed. Downmixing
         // instead would mean a mix step, single-channel encoders and a
@@ -355,7 +355,7 @@ class RaopSession(
         //
         // So: send stereo, and say so in the log when the receiver asked for
         // something else, so that if a mono receiver ever does misbehave the
-        // first clue points here instead of at another silent-receiver hunt.
+        // first clue points here.
         silenceScratch = ShortArray(RaopPackets.FRAMES_PER_PACKET * 2)
         if (capabilities.channels != 2) {
             log.log(
@@ -615,10 +615,7 @@ class RaopSession(
             // assignment, so the prime and every later join catch-up move the
             // counter in packet-sized steps and a joiner priming from
             // `group - depth` can land on the group's timestamp exactly. At the
-            // 2 s default this is 88000 frames, not 88200: the old code divided
-            // by 352 when counting the prime and quietly sent 200 frames less
-            // than it reported, which a real session's RECORD and metadata
-            // rtptimes were measured disagreeing by.
+            // 2 s default this is 88000 frames, not 88200.
             targetLatencyFrames = RtpClock.alignDown(bufferDepth.framesFor(capabilities.sampleRate))
         }
         log.log(
@@ -763,8 +760,8 @@ class RaopSession(
      * There is deliberately no path for real track information. Reading what
      * another app is playing needs `MediaSessionManager`, which needs an
      * enabled `NotificationListenerService`, which needs the user to grant
-     * notification access in Settings. That grant was judged not worth asking
-     * for on top of everything else this app already has to request.
+     * notification access in Settings. That grant is not worth asking for on
+     * top of everything else this app already has to request.
      */
     private fun sendMetadata(title: String?, artist: String?, album: String?) {
         if (!receiver.capabilities.metadata.text) return
@@ -820,8 +817,7 @@ class RaopSession(
      * makes the fault invisible from the sender's side.
      *
      * Sending exactly `latencyFrames` of silence up front puts real audio
-     * `latencyFrames` ahead of the playback point, which is the buffer depth
-     * the receiver asked for at RECORD.
+     * `latencyFrames` ahead of the playback point, which is the buffer depth.
      *
      * The same mechanism is what lets a receiver join a stream already running:
      * silence is not only cheaper than real time, it is *free* of real time, so

@@ -13,13 +13,6 @@ import java.util.concurrent.locks.LockSupport
 /**
  * Everything the service knows about one receiver in the session.
  *
- * This is the per-receiver state that used to be a dozen fields on
- * [StreamingService], given a name so there can be several of them. Nothing
- * here is speculative: every field below was one of those fields, and the only
- * genuinely new one is [detachedAtGroupTimestamp], which exists because "what
- * did *this* speaker miss" is a question that only arises once there is more
- * than one.
- *
  * Deliberately free of Android imports, so the wrap-safe frame accounting,
  * which is easy to get wrong, can be tested on the JVM without a device.
  */

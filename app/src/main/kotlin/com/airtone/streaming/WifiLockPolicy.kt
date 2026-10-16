@@ -95,7 +95,6 @@ class WifiLockPolicy(
         escalated = false
     }
 
-    /** Keeps the single-receiver wording byte-identical to what it always was. */
     private fun describeRate(perMinute: Long, group: Int): String =
         if (group == 1) {
             "$perMinute resend requests/min"

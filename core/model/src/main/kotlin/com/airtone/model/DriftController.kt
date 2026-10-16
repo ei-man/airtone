@@ -33,46 +33,28 @@ package com.airtone.model
  * anchor, so all we owe it is an anchor that does not move.
  *
  * Holding that error at zero is the same thing as holding buffer occupancy at
- * the setpoint, since occupancy is the receiver's advertised depth plus this
- * error.
+ * the setpoint, since occupancy is the buffer depth plus this error.
  *
- * ### `AudioRecord.getTimestamp()` was measured, and does not help. Do not retry it.
+ * ### Not `AudioRecord.getTimestamp()`
  *
- * The standing objection to the error signal above is that the frame count is
- * exact but *when it gets read* is not: descheduling moves the clock and not
- * the count, so the reading dips and springs back with nothing physical having
- * moved. `getTimestamp()` answers a different question — a coherent pair of
- * frame position and the instant it was captured, reported from below the app —
- * and the hope was that it would give a clean rate to feed forward and a lag
- * term to subtract.
+ * The frame count is exact but *when it gets read* is not, so the error dips
+ * and springs back as the thread is descheduled. `getTimestamp()` returns a
+ * coherent pair of frame position and capture instant, and looks like the
+ * cure. Measured on a Pixel 8 Pro (ALAC, off charger, screen off, 99 samples
+ * at 1 Hz), it is not:
  *
- * Measured on a Pixel 8 Pro streaming ALAC, off charger, screen off, 99 samples
- * at 1 Hz. It is available on a `MediaProjection` submix — every call returned
- * `SUCCESS` — so the answer is not "it does not work". It is that neither
- * benefit survives contact:
+ * - **No rate to feed forward.** The capture rate it yields is 48000.007 Hz,
+ *   +0.1 ppm from nominal.
+ * - **Its lag is a flag, not a measurement.** `framePosition` minus frames
+ *   consumed takes exactly two values, 3072 and 4096 frames, one chunk apart.
+ * - **Subtracting it makes things worse.** It correlates with this
+ *   controller's error at r = −0.751, so subtracting it takes the error's
+ *   standard deviation from 6.50 ms to 13.96 ms. The best fitted coefficient,
+ *   −0.581, gets 4.30 ms: about 2 ms on a 2000 ms setpoint, from one run on
+ *   one device.
  *
- * - **There is no rate to feed forward.** The derived capture rate was
- *   48000.007 Hz, +0.1 ppm from nominal. The hypothesis assumed something like
- *   48002.3 Hz worth discovering; on this hardware the capture clock simply is
- *   the nominal rate, and a feedforward term would carry no information.
- * - **The lag is chunk-granular, not sample-granular.** `framePosition` minus
- *   frames consumed took exactly two values, 3072 and 4096 frames — 21.3 ms
- *   steps, one chunk apart. It is closer to a one-bit flag for "did an extra
- *   chunk land this cycle" than to a measurement of scheduling lag.
- * - **Subtracting it makes things worse.** It correlates with this controller's
- *   error at r = −0.751 — *negative*, the opposite sign to the proposal — so
- *   the plain subtraction the idea calls for takes the error's standard
- *   deviation from 6.50 ms to 13.96 ms.
- *
- * A variance-minimising fit does reduce the spread, 6.50 ms to 4.30 ms, but the
- * coefficient it wants is −0.581: not a physical constant, just the best scaling
- * of a two-valued flag that happens to share a cause with the error. That is
- * curve-fitting against one run on one device, and it would buy about 2 ms of
- * jitter on a 2000 ms setpoint.
- *
- * So the design above is correct by default and this should not be revisited.
- * If it ever is, the number to beat is an error standard deviation of 6.5 ms
- * with the screen off.
+ * The number to beat is an error standard deviation of 6.5 ms with the screen
+ * off.
  *
  * ### Why a PI controller and not a step
  *
@@ -202,8 +184,8 @@ class DriftController(
         // Each reading carries a few milliseconds of scheduling jitter -- the
         // capture thread being descheduled between producing frames and reading
         // the clock -- and at this gain 3 ms of jitter is 150 ppm of ratio
-        // wobble, which was plainly visible in the first hardware run
-        // (-59, +109, +8 ppm on consecutive seconds). It is far too small to
+        // wobble, measured on the phone as -59, +109, +8 ppm on consecutive
+        // seconds. It is far too small to
         // hear, but it is noise being fed to the resampler for no reason. The
         // integral needs no such help: integrating averages the jitter away by
         // construction, and filtering it would only add lag to the term that
@@ -224,9 +206,9 @@ class DriftController(
      * difference. For a *new stream*, whose RTP counter is anchored afresh,
      * against the same two clocks as before.
      *
-     * **Not for a reconnect**, though it used to be. The RTP timeline outlives
-     * any one receiver now — it is the first anchor plus every frame produced
-     * since, whoever happened to be listening — so the error this controller
+     * **Not for a reconnect.** The RTP timeline outlives any one receiver — it
+     * is the first anchor plus every frame produced since, whoever happened to
+     * be listening — so the error this controller
      * carries *is* that timeline's error against wall time. Forgiving it each
      * time a link came back would leave the step behind permanently, which is
      * exactly the drift this exists to remove, delivered one reconnect at a
@@ -279,10 +261,10 @@ class DriftController(
          * Weight of each new reading in the proportional term's error: a
          * ten-second time constant at the once-a-second update rate.
          *
-         * Tuned against the phone, not on paper. A quarter-weight filter looked
-         * sufficient on a plugged-in device with the screen on (±80 ppm of
-         * trim), and then the phone came off the charger and the screen went
-         * off and the same code swung **±580 ppm** — the audio thread is
+         * Tuned against the phone, not on paper. A quarter-weight filter holds
+         * the trim to ±80 ppm on a plugged-in device with the screen on, and
+         * swings **±580 ppm** off the charger with the screen off — the audio
+         * thread is
          * scheduled far less predictably once the governor stops holding
          * clocks up, so a chunk arrives tens of milliseconds late and the error
          * reading moves with it.

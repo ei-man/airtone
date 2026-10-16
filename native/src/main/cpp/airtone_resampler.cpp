@@ -77,7 +77,7 @@ Java_com_airtone_dsp_Resampler_nativeProcess(
 }
 
 // Steps the ratio immediately instead of interpolating toward it over the next
-// block. Used only when re-anchoring after a reconnect, never for drift trim.
+// block. Never for drift trim, which has to ease.
 JNIEXPORT jint JNICALL
 Java_com_airtone_dsp_Resampler_nativeSetRatio(JNIEnv *, jobject, jlong handle, jdouble ratio) {
     auto *state = reinterpret_cast<SRC_STATE *>(handle);

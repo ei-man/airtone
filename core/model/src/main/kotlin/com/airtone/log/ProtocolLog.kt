@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * `HEALTH` is the periodic vital-signs line — battery, thermals, CPU, radio and
  * the session counters — which is what makes a finished soak analysable rather
- * than merely finished. `grep HEALTH` on an export gives one row per minute.
+ * than merely finished. `grep HEALTH` on an export gives one row per 30 s.
  */
 enum class LogCategory { MDNS, SSDP, RTSP, UPNP, HTTP, RTP, SYNC, RETX, AUDIO, NET, ROUTE, HEALTH }
 
@@ -62,7 +62,7 @@ class LogEntry(
  *
  * **A new process appends** rather than starting the file afresh: the session
  * worth reading is usually the one before an app update or a crash restarted
- * the process, and truncating on start threw exactly that one away.
+ * the process, and truncating on start would throw exactly that one away.
  */
 class ProtocolLog(
     directory: File,

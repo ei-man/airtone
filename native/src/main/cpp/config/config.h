@@ -32,8 +32,8 @@
 #define HAVE_UNISTD_H 1
 #define HAVE_VISIBILITY 1
 
-/* SRC_SINC_BEST_QUALITY is the converter this project actually uses; the
- * other two are kept for A/B testing and for a low-power fallback. */
+/* AudioStreamer uses SRC_SINC_MEDIUM_QUALITY; the other two are kept for
+ * A/B testing and for a low-power fallback. */
 #define ENABLE_SINC_BEST_CONVERTER 1
 #define ENABLE_SINC_MEDIUM_CONVERTER 1
 #define ENABLE_SINC_FAST_CONVERTER 1

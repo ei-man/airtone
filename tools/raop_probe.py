@@ -14,9 +14,9 @@ Run with the host address as the first argument:
 keeps taking audio while its control channel dies. Given a number of seconds, it
 answers the handshake normally and then, that long after RECORD, stops replying
 to RTSP entirely — never closing the socket, never sending a clock query, still
-reading every audio packet. That is precisely what a Denon AVR on Wi-Fi
-did, ten seconds into every session, and it is the case the sender must ride out
-instead of tearing down a stream that was playing.
+reading every audio packet. A receiver on a weak Wi-Fi link can do exactly
+that, and it is the case the sender must ride out instead of tearing down a
+stream that was playing.
 
 Not simulated by unplugging anything: the point is that TCP stays up and the
 audio keeps arriving, so nothing below the application layer reports a fault.
@@ -27,10 +27,9 @@ Several sinks at once:
 
 `--instance N` offsets every port and gives the sink its own mDNS service name
 and host alias, so two or more probes can advertise side by side and a sender
-can be pointed at all of them at once. Instance 0 is exactly what this script
-has always been — 1750/1752/1754/1756, advertised as `AirToneProbe` — so
-anything that ran before keeps running unchanged; instance 1 is
-1751/1753/1755/1757 as `AirToneProbe2`, and so on.
+can be pointed at all of them at once. Instance 0 is 1750/1752/1754/1756,
+advertised as `AirToneProbe`; instance 1 is 1751/1753/1755/1757 as
+`AirToneProbe2`, and so on.
 
 Every run writes `raop_probe_<instance>.json` when it exits: the name it
 advertised, the SSRC, the first and last (sequence, RTP timestamp) it saw, how
@@ -68,9 +67,8 @@ DURATION = args.seconds
 SILENT_AFTER = args.silent_after
 INSTANCE = args.instance
 
-# Instance 0 keeps the original identity, so an existing invocation advertises
-# and resolves exactly as it did. Later instances need a distinct MAC as well
-# as a distinct label: the MAC half of a RAOP service name is what senders key
+# Each instance needs a distinct MAC as well as a distinct label: the MAC half
+# of a RAOP service name is what senders key
 # a receiver on, and two sinks sharing one would be treated as one device that
 # kept changing address.
 LABEL = "AirToneProbe" if INSTANCE == 0 else "AirToneProbe%d" % (INSTANCE + 1)
@@ -101,13 +99,13 @@ AUDIO_SAMPLE_INTERVAL = 1.0
 #
 # That range is also why --instance cannot simply add a thousand to everything:
 # it is 51 ports and there is nothing outside it. Instances are packed inside it
-# instead. Each takes an eight-port window and keeps the historic stride of two
-# within it -- lane 0 gets w, w+2, w+4, w+6 and lane 1 the odd ports in between,
+# instead. Each takes an eight-port window with a stride of two within it --
+# lane 0 gets w, w+2, w+4, w+6 and lane 1 the odd ports in between,
 # so two instances fill one window exactly and no UDP port is ever claimed
 # twice. The window walks *down* from 1750 rather than up, because 1750+8 would
 # put instance 2's timing port past 1764 and back into the silent-drop failure
-# this comment exists to prevent. Instance 0 therefore lands on the original
-# ports, instance 9 is the last one that fits, and instance 10 is refused
+# this comment exists to prevent. Instance 9 is the last one that fits, and
+# instance 10 is refused
 # outright rather than binding a port the firewall eats.
 ALLOWED_PORTS = range(1714, 1765)  # 1714:1764/udp and /tcp must be open inbound
 
@@ -127,8 +125,8 @@ for _port in (RTSP_PORT, AUDIO_BIND, CONTROL_BIND, TIMING_BIND):
                  "is refused rather than run" %
                  (INSTANCE, _port, ALLOWED_PORTS[0], ALLOWED_PORTS[-1]))
 
-# A second sink labels its output; instance 0 prints exactly what it always did.
-# Two probes writing to one terminal are unreadable otherwise.
+# Every sink but instance 0 labels its output: two probes writing to one
+# terminal are unreadable otherwise.
 PREFIX = "" if INSTANCE == 0 else "[%d] " % INSTANCE
 
 state = {
@@ -236,8 +234,7 @@ def control_loop():
                     # 1900 offset is deliberately omitted, because that is what
                     # real RAOP senders put on the wire. Subtracting the usual
                     # 2208988800 here does not correct anything, it invents a
-                    # 1956 timestamp out of a correct one -- which is exactly
-                    # what this line used to do. Do not "fix" it back.
+                    # 1956 timestamp out of a correct one.
                     "ntp_unix": round((ntp >> 32)
                                       + (ntp & 0xFFFFFFFF) / 2.0 ** 32, 6),
                 })
@@ -339,8 +336,8 @@ def gone_quiet(started_at):
     """True once this connection's control channel is meant to have died.
 
     Per connection, not global: a sender that reconnects must get a working
-    handshake and then be let down again the same way, which is what the real
-    receiver did. Wedging the reconnect too would only test the connect path.
+    handshake and then be let down again the same way, as a real receiver on a
+    weak link is. Wedging the reconnect too would only test the connect path.
     """
     if SILENT_AFTER is None or started_at[0] is None:
         return False

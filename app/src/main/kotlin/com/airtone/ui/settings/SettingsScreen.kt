@@ -69,7 +69,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
- * Settings: local silencing, codec override, buffer depth and log export.
+ * Settings, with the diagnostic ones behind Advanced mode.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

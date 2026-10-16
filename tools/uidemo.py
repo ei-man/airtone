@@ -43,7 +43,7 @@ filter can move an image along an expression but cannot change it, and the
 pointer has to change to be understood: it stays on screen for the whole clip,
 eases between touches, shrinks and brightens while pressing, and rings on a
 tap. An overlay that blinks out between gestures leaves the viewer unable to
-tell a drag from two taps, which was the first version of this.
+tell a drag from two taps.
 
 The one thing it cannot know is how long `screenrecord` took to produce its
 first frame, which is the whole of the sync error. That is the `offset`

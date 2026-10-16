@@ -16,8 +16,7 @@
     the 24-unit box, because the glyph does not fill that box evenly.
   - 2.5 is the largest scale that keeps that circle inside the 66dp safe zone
     (13.09 x 2.5 x 2 = 65.4dp), the region every launcher mask is guaranteed to
-    show. It also happens to land the 1.6 stroke on exactly 4, the weight the
-    previous launcher glyph used.
+    show. It also happens to land the 1.6 stroke on exactly 4.
   - The translation then puts that circle's centre on the canvas centre:
     54 - 2.5 x 11.52 and 54 - 2.5 x 11.49.
 
@@ -69,7 +68,7 @@
             android:strokeColor="#FFFFFF"
             android:strokeWidth="1.2"
             android:pathData="M14.75,6.3 m-1.15,0 a1.15,1.15 0 1 1,2.3 0 a1.15,1.15 0 1 1,-2.3 0" />
-        <!-- Woofer: ring, outer extent 3.3 - unchanged from when it was filled. -->
+        <!-- Woofer: ring, outer extent 3.3. -->
         <path
             android:strokeColor="#FFFFFF"
             android:strokeWidth="1.2"

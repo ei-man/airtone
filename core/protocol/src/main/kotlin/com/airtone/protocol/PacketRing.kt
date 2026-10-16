@@ -19,8 +19,7 @@ package com.airtone.protocol
  * both go through one lock. It is essentially always uncontended — a fetch
  * happens only when a packet was actually lost — and the alternative
  * (publishing a slot with ordered volatile writes) would be a race that only
- * shows up as a rare corrupt packet, which is exactly the kind of fault this
- * milestone exists to remove.
+ * shows up as a rare corrupt packet.
  */
 class PacketRing(requestedCapacity: Int, private val maxPacketBytes: Int) {
 

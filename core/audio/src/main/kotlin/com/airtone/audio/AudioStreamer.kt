@@ -356,10 +356,10 @@ class AudioStreamer(
     /**
      * Converts resampled floats to 16-bit and emits whole packets.
      *
-     * There is no "nobody is listening" short cut here any more: the packet is
-     * assembled either way, and [emitPacket] decides whether it goes out or is
-     * counted as lost. In particular [pendingCount] is never reset from
-     * outside, because the packetisation buffer is now shared across every sink
+     * There is no "nobody is listening" short cut: the packet is assembled
+     * either way, and [emitPacket] decides whether it goes out or is counted
+     * as lost. In particular [pendingCount] is never reset from outside,
+     * because the packetisation buffer is shared across every sink
      * — dropping a partial packet on a join would truncate that packet for
      * every receiver already playing.
      */
@@ -395,10 +395,9 @@ class AudioStreamer(
      * `ts + 352` and receives the *next* packet: never this one, never twice,
      * never a gap.
      *
-     * Taking a monitor on the audio thread is established practice here rather
-     * than a new risk: `PacketRing.store` is `synchronized` and is already
-     * called from this same thread on every single packet, with a KDoc arguing
-     * this exact case. Shipped and measured.
+     * Taking a monitor on the audio thread is safe here for the reason
+     * `PacketRing` gives: it is all but uncontended, and `PacketRing.store`
+     * takes one from this same thread on every packet.
      */
     private fun emitPacket() {
         var ts = 0

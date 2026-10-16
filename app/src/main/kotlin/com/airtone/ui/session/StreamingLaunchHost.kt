@@ -309,7 +309,7 @@ private fun captureIntent(manager: MediaProjectionManager): Intent {
  *
  * Android's capture consent is another activity on top of this one, and
  * rotating or changing theme under it recreates ours. Held in the composition,
- * the receiver was gone by the time the grant came back, and the grant was
+ * the receiver would be gone by the time the grant came back, and the grant
  * thrown away.
  */
 internal class LaunchState : ViewModel() {

@@ -80,10 +80,9 @@ class StreamingController(private val context: Context) {
     /**
      * Receivers picked by the UI, waiting for the service to collect them.
      *
-     * A single slot was safe while only one start could ever be in flight. It
-     * is not any more: two receivers picked in the same frame would both write
-     * it before either intent was delivered, and the second would win twice. A
-     * map keyed by id makes each pick its own handoff, drained by [claim].
+     * A map keyed by id rather than a single slot: two receivers picked in the
+     * same frame would both write a slot before either intent was delivered,
+     * and the second would win twice. Drained by [claim].
      */
     private val handoff = ConcurrentHashMap<String, Receiver>()
 
@@ -340,10 +339,10 @@ class StreamingController(private val context: Context) {
 
     internal fun update(state: SessionState) {
         _state.value = state
-        // Levels are deliberately not pruned to the session any more. Every row
-        // in the list carries a slider now, including the speakers nothing is
-        // playing to, so the last level a speaker reported stays worth keeping
-        // after it leaves — and it is the only honest thing to show when it is
+        // Levels are deliberately not pruned to the session. Every row in the
+        // list carries a slider, including the speakers nothing is playing
+        // to, so the last level a speaker reported stays worth keeping after
+        // it leaves — and it is the only honest thing to show when it is
         // asked to come back.
     }
 

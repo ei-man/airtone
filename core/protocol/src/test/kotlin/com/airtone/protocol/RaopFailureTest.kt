@@ -80,7 +80,7 @@ class RaopFailureTest {
     /**
      * The message Android produces when a VPN's route to the LAN drops for a
      * moment, wrapped in the same type as a refusal. Saying "refused" for it
-     * sent the reader to the speaker's power switch.
+     * would send the reader to the speaker's power switch.
      */
     @Test
     fun `an unreachable host wrapped as a refusal is not called refused`() {

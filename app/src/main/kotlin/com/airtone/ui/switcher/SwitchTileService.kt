@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
  *
  * The point of it is the case the notification cannot cover: the notification
  * only exists while a session does, so moving audio to a speaker *before*
- * anything is playing meant finding and opening the app. The tile is reachable
+ * anything is playing would otherwise mean opening the app. The tile is reachable
  * from anywhere, including over another app and from a cold process — the
  * system binds this service on demand, which is what starts us.
  *
@@ -54,7 +54,7 @@ class SwitchTileService : TileService() {
      * and it is not a question that can be asked at the moment of the tap:
      * discovery is a flow, and mDNS takes longer to answer than a tile press
      * does. Both are stale by definition and both fail safe — an unexpected
-     * value only opens the picker, which is what the tile did before.
+     * value only opens the picker, which is the tile's ordinary action.
      */
     private var session: SessionState = SessionState.Idle
     private var receivers: List<Receiver> = emptyList()

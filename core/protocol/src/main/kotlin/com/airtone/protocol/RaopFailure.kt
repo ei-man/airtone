@@ -10,16 +10,15 @@ import java.net.UnknownHostException
 /**
  * Turns a failure into a sentence for the person holding the phone.
  *
- * The exception text is written for whoever is debugging the socket layer, and
- * it used to go straight into the banner:
+ * The exception text is written for whoever is debugging the socket layer:
  *
  * > failed to connect to /192.168.2.124 (port 7000) from /192.168.2.195
  * > (port 38926) after 5000ms: isConnected failed: ECONNREFUSED
  *
- * That says nothing anyone can act on. It is still kept — as
- * `ReceiverStatus.Stage.Failed.technicalDetail`, shown when technical details
- * are switched on, and in the protocol log either way — because it is exactly
- * what is needed when something really is wrong.
+ * That says nothing anyone can act on, so it is kept out of the banner and goes
+ * to `ReceiverStatus.Stage.Failed.technicalDetail` instead — shown when
+ * technical details are switched on, and in the protocol log either way —
+ * because it is exactly what is needed when something really is wrong.
  *
  * Pure, so the mapping is unit-tested without a receiver.
  */

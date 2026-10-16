@@ -48,8 +48,7 @@ import com.airtone.ui.theme.ThemeColor
  * Half of these are states a real network will not produce on demand: a speaker
  * that refuses because something else is already streaming to it, one
  * advertising a rate the running group cannot take, one that wants a password.
- * They are two lines of fixture here and an afternoon of setup on real hardware,
- * which is why they used to go unlooked-at.
+ * They are two lines of fixture here and an afternoon of setup on real hardware.
  *
  * **Debug source set**, so none of it reaches a release build. It costs the
  * debug APK a few kilobytes and buys the whole loop.

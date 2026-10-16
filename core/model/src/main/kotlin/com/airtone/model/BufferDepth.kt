@@ -14,10 +14,10 @@ package com.airtone.model
  * play at which instant, so whatever gap we put between that frame and the
  * newest one we have sent *is* the buffer depth. The receiver has no say in it
  * beyond the capacity of its own buffer, which it never states. Neither the
- * Sonos One nor the Denon AVR-X3800H sends `Audio-Latency` at RECORD, measured;
+ * Sonos One nor the Denon AVC-X3800H sends `Audio-Latency` at RECORD, measured;
  * shairport-sync sends 11025 on AirPlay 1 and 0 on AirPlay 2 (its `rtsp.c`).
- * That figure is latency to add on top, not a capacity: following it gave a
- * 250 ms buffer, or the 100 ms floor.
+ * That figure is latency to add on top, not a capacity: following it would
+ * give a 250 ms buffer, or the 100 ms floor.
  *
  * [DEFAULT] is two seconds because both were measured accepting it: each
  * reports `PLAYING` over UPnP with its position advancing in real time while
@@ -48,7 +48,7 @@ enum class BufferDepth(
         /** Roughly 100 ms at 44.1 kHz — a dozen packets. */
         const val MINIMUM_FRAMES = 4_400
 
-        /** Anything unknown, including the old `AUTOMATIC`, reads as [DEFAULT]. */
+        /** Anything unknown reads as [DEFAULT]. */
         fun fromName(name: String?): BufferDepth =
             entries.firstOrNull { it.name == name } ?: DEFAULT
     }

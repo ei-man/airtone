@@ -26,7 +26,7 @@ class VpnRouteTest {
         assertFalse(VpnRoute.carries(speaker, listOf(route("100.64.0.0/10"), route("100.64.0.2/32"))))
     }
 
-    /** The subnet route that started all this. */
+    /** A subnet route to the home LAN, as a Tailscale subnet router advertises. */
     @Test
     fun `a subnet route to the LAN carries the speaker`() {
         assertTrue(VpnRoute.carries(speaker, listOf(route("100.64.0.0/10"), route("192.168.2.0/24"))))

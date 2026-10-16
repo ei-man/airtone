@@ -63,8 +63,7 @@ object RaopPackets {
      *
      * [timestamp] is the RTP time of the next audio packet we will send;
      * `timestamp - latencyFrames` is the frame the receiver should be playing
-     * at [ntpNow]. The gap between them is the receiver's buffer depth, so it
-     * is the latency figure the receiver reported at RECORD.
+     * at [ntpNow]. The gap between them is the buffer depth.
      *
      * [isFirst] sets 0x10 in the first byte, marking the initial sync of a
      * session.

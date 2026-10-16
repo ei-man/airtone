@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
  * we are capturing from, which defeats the point. The cost is that when another
  * app is actively playing locally, the system may still route the keys to that
  * app's session instead of ours — key routing is a system decision we can
- * influence but not force. Needs verifying on hardware.
+ * influence but not force. See [reassert] and `StolenVolumeKeyRedirect`.
  */
 class RemoteVolumeSession(
     context: Context,

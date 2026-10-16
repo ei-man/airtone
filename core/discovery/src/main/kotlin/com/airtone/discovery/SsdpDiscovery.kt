@@ -141,8 +141,8 @@ class SsdpDiscovery(
                 val xml = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
                 DeviceDescription.parseRenderer(xml, location)
             } catch (e: IOException) {
-                // Once the only symptom of cleartext HTTP being blocked, which
-                // hid every renderer; see network_security_config.xml.
+                // Also where blocked cleartext HTTP lands, which would hide
+                // every renderer; see network_security_config.xml.
                 log("description at $location failed: ${e.message}")
                 null
             } finally {

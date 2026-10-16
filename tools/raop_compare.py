@@ -13,15 +13,13 @@ are unrelated, so two sinks agreeing on a sequence number would mean nothing and
 disagreeing would mean nothing either. Only the RTP timestamp says *which
 audio* a packet carries.
 
-How this is measured, and how it used to be measured
-----------------------------------------------------
-This script used to fit a least-squares line -- rate and intercept -- through
-each sink's SYNC anchors and evaluate the two fits at shared instants. Do not
-put that back. It reports drift that does not exist: two independently noisy
-fits diverge, and on a capture whose sinks had received byte-identical RTP
-timestamps it announced clock rates of 44278.5 and 44584.8 Hz against a nominal
-44100 -- both wrong by 0.4% in different directions -- and called two identical
-timelines 64.8 ms apart. A false failure is worse than no tool at all.
+How this is measured
+--------------------
+Not by fitting a line -- rate and intercept -- through each sink's SYNC anchors
+and comparing the fits. That reports drift that does not exist: two
+independently noisy fits diverge, and on a capture whose sinks had received
+byte-identical RTP timestamps a fit gives clock rates of 44278.5 and 44584.8 Hz
+against a nominal 44100 and calls two identical timelines 64.8 ms apart.
 
 The honest measurement needs no clock model whatsoever. All sinks in a group are
 fed by one emit loop: `AudioStreamer.emitPacket` takes one group timestamp and
@@ -97,9 +95,8 @@ class Stream:
     probe's own start, since each probe records `at` relative to itself. Both
     probes run on the machine the firewall range belongs to, where
     CLOCK_MONOTONIC has one system-wide origin, so this puts every instance on a
-    single axis. A summary written before that field existed is treated as
-    starting at zero -- it has no audio samples either, so it can only be
-    described, not compared.
+    single axis. A summary without that field is treated as starting at zero;
+    it has no audio samples either, so it can only be described, not compared.
     """
 
     def __init__(self, path, summary):

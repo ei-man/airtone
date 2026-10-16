@@ -111,7 +111,7 @@ class AirToneSettings(context: Context) {
 
     /**
      * Whether to show the protocol-level detail: codec and buffer figures, the
-     * capability inspector, the live stats view, the format and buffer
+     * capability inspector, the live stats view, the AirPlay version and format
      * overrides, and the protocol log.
      *
      * **Off by default, and that is the point.** Most people streaming their
@@ -185,10 +185,7 @@ class AirToneSettings(context: Context) {
     }
 
     /**
-     * How far ahead of the receiver's playback point to run.
-     *
-     * Automatic by default, which takes the depth the receiver asks for at
-     * RECORD. An explicit value can only lower it — see [BufferDepth].
+     * How far ahead of the receiver's playback point to run; see [BufferDepth].
      */
     val bufferDepth: Flow<BufferDepth> = store.data.map { BufferDepth.fromName(it[BUFFER_DEPTH]) }
 

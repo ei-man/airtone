@@ -15,9 +15,9 @@ import android.content.Intent
  * foreground and takes them itself, or its session has climbed above ours --
  * `StolenVolumeKeyRedirect` catches the change to the phone's volume and
  * forwards it, as long as the phone is being held muted. Re-asserting our
- * session on a timer was tried and made it worse — it did not reclaim the keys
- * and broke routing everywhere it had been working — and audio focus is not an
- * answer either, since taking it would pause the very app being captured.
+ * session on a timer does not reclaim the keys and breaks routing everywhere
+ * it was working, and audio focus is not an answer either, since taking it
+ * would pause the very app being captured.
  *
  * The `foss` source set provides the working implementation behind the same
  * API, so nothing outside this package needs to know which build it is in.

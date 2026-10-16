@@ -237,10 +237,6 @@ class RtspClient(
 
     /**
      * Reads the receiver's current volume in dB, or null if it declines to say.
-     *
-     * Receivers can be adjusted from their own controls or another app, so the
-     * in-app slider has to read the real value rather than assume the last one
-     * we sent is still in force.
      */
     fun getVolume(): Float? {
         val response = request(
@@ -461,7 +457,7 @@ class RtspClient(
      * connection permanently one behind — every later read returns the previous
      * request's answer — and nothing ever resynchronises it.
      *
-     * That is not hypothetical. A single transient timeout on an otherwise
+     * Seen on a real receiver: a single transient timeout on an otherwise
      * healthy receiver was followed by six keep-alives in a row that each read
      * the *previous* keep-alive's reply, in 3 ms, and reported success. The
      * check that exists to notice a dead link had become one that could no

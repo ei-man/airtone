@@ -52,8 +52,8 @@ class NtpTimeTest {
     }
 
     /**
-     * Regression guard. RTP timestamps are unsigned 32-bit but Kotlin's Int is
-     * signed, so a wall-clock anchor overflows negative. Printing that put
+     * RTP timestamps are unsigned 32-bit but Kotlin's Int is signed, so a
+     * wall-clock anchor overflows negative. Printed as is, that puts
      * `rtptime=-123…` into RTP-Info and progress headers.
      */
     @Test

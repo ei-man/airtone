@@ -73,8 +73,8 @@ class Resampler(
     }
 
     /**
-     * Jumps straight to [ratio] rather than easing into it. Only for
-     * re-anchoring after a reconnect; drift correction must use [process].
+     * Jumps straight to [ratio] rather than easing into it. Drift correction
+     * must use [process].
      */
     fun setRatio(ratio: Double) {
         check(nativeSetRatio(handle, ratio) == 0) { "setRatio failed" }

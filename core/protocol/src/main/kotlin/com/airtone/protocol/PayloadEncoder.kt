@@ -26,11 +26,9 @@ interface PayloadEncoder : AutoCloseable {
 }
 
 /**
- * Uncompressed PCM, used when the receiver advertises `cn=0`.
- *
- * Preferred over ALAC because it skips compression entirely: no encoder in the
- * path, and nothing that could alter a sample. Samples go out big-endian, which
- * is what `L16` means in RTP.
+ * Uncompressed PCM, used only when ALAC is not on offer; see
+ * `Capabilities.codecPreferenceOrder`. Samples go out big-endian, which is what
+ * `L16` means in RTP.
  */
 class PcmPayloadEncoder(
     private val channels: Int = 2,
@@ -57,10 +55,10 @@ class PcmPayloadEncoder(
 }
 
 /**
- * Apple Lossless, used when the receiver does not offer PCM.
+ * Apple Lossless, the preferred format.
  *
- * Wraps the native encoder verified in M0. The `fmtp` line is generated from
- * the encoder's own config rather than hardcoded, so the two cannot drift.
+ * Wraps the native encoder. The `fmtp` line is generated from the encoder's own
+ * config rather than hardcoded, so the two cannot drift.
  */
 class AlacPayloadEncoder(
     private val channels: Int = 2,

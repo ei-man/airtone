@@ -79,17 +79,13 @@ data class Capabilities(
      * Lossless codecs to try, best first. Lossy formats are never included, so
      * this is empty when the receiver offers nothing we will use.
      *
-     * **ALAC always leads; PCM is only used when ALAC is unavailable.** This is
-     * a deliberate, user-approved deviation from the brief, which asks for
-     * uncompressed PCM whenever a receiver advertises it.
+     * **ALAC always leads; PCM is only used when ALAC is unavailable.**
      *
-     * The evidence is an isolated A/B on real hardware. A Sonos One advertises
-     * `cn=0`, accepts the entire L16 handshake, reports itself playing, answers
-     * timing requests, requests no retransmissions — and emits nothing. ALAC
-     * plays on the same speaker. PCM was re-tested afterwards with every other
-     * protocol fix already in place (progress parameter, SDP field order,
-     * unsigned rtptime, buffer priming) and was still silent, so the codec is
-     * the cause rather than a confound.
+     * Measured on real hardware: a Sonos One advertises `cn=0`, accepts the
+     * entire L16 handshake, reports itself playing, answers timing requests,
+     * requests no retransmissions — and emits nothing. ALAC plays on the same
+     * speaker with everything else about the session identical, so the codec
+     * is the cause.
      *
      * `cn=0` is therefore a claim, not a promise. ALAC also halves the bitrate
      * (~1411 kbps to ~700-900), which means less radio airtime and better

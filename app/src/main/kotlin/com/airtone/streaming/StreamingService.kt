@@ -387,12 +387,6 @@ class StreamingService : Service() {
      * session, which releases the capture grant — and since Android 14 a
      * background service cannot obtain another, because consent needs an
      * activity. The session would be over rather than moved.
-     *
-     * Reusing the grant on every path is also what removed the parameter from
-     * [releaseSession]. The mute of local playback used to be held across a
-     * switch specifically so it would not be audibly toggled off and on again;
-     * with nothing left that tears a session down while keeping the projection,
-     * that glitch is not guarded against any more, it is unreachable.
      */
     private fun handleSwitch(id: String?) {
         synchronized(this) {
@@ -869,9 +863,8 @@ class StreamingService : Service() {
      * Android 14 every `MediaProjection` needs fresh user consent, consent needs
      * an activity, and a background service may not start one. Releasing the
      * capture to reacquire it would end the session permanently. So the
-     * `AudioRecord` runs throughout and the session underneath it is replaced —
-     * which now holds a fortiori, because the other receivers are still playing
-     * from that same capture and have done nothing wrong.
+     * `AudioRecord` runs throughout and the session underneath it is replaced,
+     * while the other receivers keep playing from that same capture.
      *
      * The receiver is re-resolved through mDNS first, because the reason the
      * link died may well be that its address changed.
@@ -1071,10 +1064,9 @@ class StreamingService : Service() {
              *
              * IPv6 privacy addresses rotate on their own timer, so the full
              * address set changes several times a day on an untouched
-             * connection — measured, during the very first roam test. Treating
-             * that as a link failure would tear down a healthy session every
-             * few hours, which is precisely the fault this milestone exists to
-             * remove. Our sockets reach these receivers over IPv4; if one is
+             * connection (measured). Treating that as a link failure would
+             * tear down a healthy session every few hours. Our sockets reach
+             * these receivers over IPv4; if one is
              * ever reached over IPv6 instead, the keep-alive is the backstop
              * and notices within half a minute.
              */
@@ -1298,12 +1290,10 @@ class StreamingService : Service() {
     /**
      * Pushes the whole session's state out, from one place.
      *
-     * This replaces the several `controller.update` calls that each described
-     * the session from wherever they happened to be. With more than one
-     * receiver there is no such thing as a partial update: one link changing
-     * stage changes the banner, the volume map and the label on the system
-     * volume bar together, and a call site that knew about only its own link
-     * would publish a state that was true of nothing.
+     * With more than one receiver there is no such thing as a partial update:
+     * one link changing stage changes the banner, the volume map and the label
+     * on the system volume bar together, and a call site that knew about only
+     * its own link would publish a state that was true of nothing.
      */
     private fun publish() {
         val statuses = ArrayList<ReceiverStatus>()
@@ -1455,15 +1445,12 @@ class StreamingService : Service() {
     /**
      * Releases everything the session owns but leaves the service running.
      *
-     * There is no "keep the projection" variant any more. Adding, removing and
+     * There is no "keep the projection" variant. Adding, removing and
      * switching all reuse the grant already held — Android 14+ will not issue a
      * second consent for the same session, and asking for one is exactly what a
      * background service cannot do — so every path that reaches here is one
      * that is genuinely finished with capture. The local-playback mute
-     * therefore comes off exactly once, at the end: it used to be held across a
-     * switch because unmuting and re-muting a moment later was audible as the
-     * phone briefly playing the audio itself, and that glitch is now not
-     * guarded against but unreachable.
+     * therefore comes off exactly once, at the end.
      */
     private fun releaseSession() {
         unregisterScreenReceiver()
@@ -1618,10 +1605,9 @@ class StreamingService : Service() {
     }
 
     /**
-     * What it says they are doing. With a single receiver this is word for word
-     * what it has always been, including the codec, which is worth the space
-     * only while there is one of it — with several the codec is per row and
-     * belongs on the screen that has rows.
+     * What it says they are doing. With a single receiver this includes the
+     * codec, which is worth the space only while there is one of it — with
+     * several the codec is per row and belongs on the screen that has rows.
      */
     private fun notificationStatus(): String {
         val alive = synchronized(this) {
@@ -1654,11 +1640,10 @@ class StreamingService : Service() {
      * audio — YT Music, say — which is precisely the app the user is streaming
      * *from*. Ours would sit underneath it, collapsed, and be hard to find at
      * the moment it is wanted, which is when the audio needs stopping or
-     * moving. The same reasoning killed the `MediaRoute2ProviderService` that
-     * once backed the system output switcher: its only entry point was a media
-     * card, and third-party routes are scoped to the app's own media session
-     * anyway, so they can never appear in another app's output picker. It was
-     * built, measured and deleted; the git history has it.
+     * moving. The same goes for a `MediaRoute2ProviderService` behind the
+     * system output switcher: its only entry point is a media card, and
+     * third-party routes are scoped to the app's own media session anyway, so
+     * they can never appear in another app's output picker.
      *
      * A plain ongoing notification with Switch and Stop keeps both actions
      * visible and keeps AirTone out of a queue it would lose.
@@ -1681,7 +1666,7 @@ class StreamingService : Service() {
 
         // A notification tap is one of the few ways a background app is allowed
         // to open a screen at all, which is what makes this picker reachable
-        // where the output switcher was not.
+        // where the output switcher is not.
         val switch = PendingIntent.getActivity(
             this,
             2,
@@ -1696,8 +1681,8 @@ class StreamingService : Service() {
             .setSmallIcon(R.drawable.ic_stat_stream)
             .setContentIntent(open)
             .addAction(
-                // Still "Switch" and not "Speakers": from the shade the thing
-                // being asked for is the picker, whatever it can now do there.
+                // "Switch" and not "Speakers": from the shade the thing being
+                // asked for is the picker.
                 Notification.Action.Builder(null, "Switch", switch).build(),
             )
             .addAction(

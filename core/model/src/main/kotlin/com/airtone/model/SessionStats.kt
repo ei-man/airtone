@@ -123,7 +123,7 @@ data class SessionStats(
 /**
  * Power and radio conditions during the session.
  *
- * Separate from [SessionStats] because it is sampled once a minute rather than
+ * Separate from [SessionStats] because it is sampled twice a minute rather than
  * twice a second: reading the battery counters is a binder call each, and the
  * numbers do not move fast enough to be worth more.
  */

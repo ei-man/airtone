@@ -239,9 +239,8 @@ class SessionHealthMonitor(
                                 current.sampleRate,
                         ),
                     )
-                    // Only with a group, so a single-receiver line is what it
-                    // always was. Counted from the packet deltas rather than
-                    // from a stage word, because that is the thing this line
+                    // Only with a group. Counted from the packet deltas rather
+                    // than from a stage word, because that is the thing this line
                     // can actually measure: a link that sent nothing in the
                     // last thirty seconds is not playing, whatever it says.
                     if (receivers.size > 1) {
@@ -257,8 +256,7 @@ class SessionHealthMonitor(
 
     /**
      * Reports a wedged control channel, naming the receivers only when there is
-     * more than one to name. With a single receiver the token is exactly what
-     * it has always been, so old logs and new ones grep the same.
+     * more than one to name.
      */
     private fun StringBuilder.appendDegraded(receivers: List<ReceiverStats>) {
         val degraded = receivers.filter { it.controlChannelDegraded }

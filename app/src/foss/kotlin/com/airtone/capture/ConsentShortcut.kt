@@ -22,7 +22,7 @@ object ConsentShortcut {
     fun isActive(context: Context): Boolean {
         val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
         // checkOpNoThrow, not unsafeCheckOpNoThrow: API 37 deprecated the
-        // unsafe* family and left this one, reversing the older advice.
+        // unsafe* family and kept this one.
         return appOps.checkOpNoThrow(
             OP_PROJECT_MEDIA,
             Process.myUid(),

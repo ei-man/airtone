@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
  *
  * The system dialog says *"AirTone will start capturing everything displayed
  * on your screen"*. For an app that only wants audio that is alarming, and
- * nothing anywhere told the user why it was being asked — which makes
+ * without this nothing tells the user why it is being asked — which makes
  * abandoning the app an entirely reasonable response.
  *
  * The reason is genuine and worth stating plainly: `MediaProjection` is the

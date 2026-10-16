@@ -221,7 +221,8 @@ private fun PlayingPanel(
                     )
                 },
                 // Beside the title rather than beside the chip it explains: on
-                // the slider row it cost the group slider a third of its length.
+                // the slider row it would cost the group slider a third of its
+                // length.
                 nameBadge = {
                     IconButton(
                         onClick = { explainVolumeModes = true },
@@ -467,7 +468,7 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                 }
                 // A switch whether or not anything is playing: starting the
                 // first speaker and adding the second are the same act, and a
-                // play button beside a switch made them look like two ideas.
+                // play button beside a switch would make them look like two ideas.
                 if (!receiver.isSupported) {
                     Box(
                         modifier = Modifier.size(BUTTON_SIZE),
