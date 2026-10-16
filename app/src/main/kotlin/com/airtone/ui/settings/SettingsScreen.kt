@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit) {
     val context = LocalContext.current
     val container = (context.applicationContext as AirToneApplication).container
     val settings = container.settings
@@ -233,6 +233,15 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
 
             HorizontalDivider(Modifier.padding(top = 8.dp))
+
+            ActionRow(
+                title = "Libraries used",
+                description = "AirTone is free software under the GPL. These are the open-source projects it is built on.",
+                tag = "setting_licences",
+                onClick = onLicences,
+            )
+
+            HorizontalDivider()
 
             SwitchRow(
                 title = "Advanced mode",
