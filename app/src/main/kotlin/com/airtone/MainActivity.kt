@@ -23,6 +23,7 @@ import com.airtone.ui.discovery.ReceiverListScreen
 import com.airtone.ui.permission.LocalNetworkPermissionGate
 import com.airtone.ui.session.StreamingLaunchHost
 import com.airtone.ui.settings.LicencesScreen
+import com.airtone.ui.settings.PrivacyPolicyScreen
 import com.airtone.ui.settings.SettingsScreen
 import com.airtone.ui.speakers.speakerControls
 import com.airtone.ui.stats.StatsScreen
@@ -61,6 +62,7 @@ private fun AirToneApp(
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showStats by rememberSaveable { mutableStateOf(false) }
     var showLicences by rememberSaveable { mutableStateOf(false) }
+    var showPrivacy by rememberSaveable { mutableStateOf(false) }
 
     StreamingLaunchHost { launch ->
         val controls = speakerControls(launch, onInspect = { selectedId = it.id })
@@ -77,9 +79,16 @@ private fun AirToneApp(
         } else if (showSettings && showLicences) {
             BackHandler { showLicences = false }
             LicencesScreen(onBack = { showLicences = false })
+        } else if (showSettings && showPrivacy) {
+            BackHandler { showPrivacy = false }
+            PrivacyPolicyScreen(onBack = { showPrivacy = false })
         } else if (showSettings) {
             BackHandler { showSettings = false }
-            SettingsScreen(onBack = { showSettings = false }, onLicences = { showLicences = true })
+            SettingsScreen(
+                onBack = { showSettings = false },
+                onLicences = { showLicences = true },
+                onPrivacy = { showPrivacy = true },
+            )
         } else if (selected != null && controls.showTechnicalDetails) {
             BackHandler { selectedId = null }
             val settings = (LocalContext.current.applicationContext as AirToneApplication).container.settings

@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
@@ -72,12 +73,13 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> Unit) {
     val context = LocalContext.current
     val container = (context.applicationContext as AirToneApplication).container
     val settings = container.settings
     val protocolLog = container.protocolLog
     val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
 
     val silenceThisPhone by settings.silenceThisPhone.collectAsStateWithLifecycle(initialValue = true)
     val codecOverride by settings.codecOverride.collectAsStateWithLifecycle(initialValue = null)
@@ -239,6 +241,24 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit) {
                 description = "AirTone is free software under the GPL. These are the open-source projects it is built on.",
                 tag = "setting_licences",
                 onClick = onLicences,
+            )
+
+            HorizontalDivider()
+
+            ActionRow(
+                title = "Privacy policy",
+                description = "No accounts, no servers, no tracking.",
+                tag = "setting_privacy",
+                onClick = onPrivacy,
+            )
+
+            HorizontalDivider()
+
+            ActionRow(
+                title = "AirTone is open source!",
+                description = "See the code, report a problem or suggest a feature on GitHub.",
+                tag = "setting_source",
+                onClick = { uriHandler.openUri("https://github.com/ei-man/airtone") },
             )
 
             HorizontalDivider()

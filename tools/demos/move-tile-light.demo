@@ -6,7 +6,7 @@
 #
 # Recorded on the `airtone-demo` AVD: Pixel 8 Pro, API 37, wallpaper set to the
 # app's own splash and notifications snoozed, so the shade is clean and
-# on-brand. See AGENTS.md, "Recording a UI demo".
+# on-brand. See tools/uidemo.py.
 #
 # The ring is dark and the dim is lighter than the dark script's: a white
 # ring on a white shade is not a ring, and black at 0.5 over a light surface

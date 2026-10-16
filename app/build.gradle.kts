@@ -92,6 +92,34 @@ android {
 
 // jvmTarget is inherited from compileOptions.targetCompatibility above.
 
+/**
+ * Puts the repository's PRIVACY.md into the app as `R.raw.privacy_policy`, so
+ * the policy Play links to and the one shown in Settings are the same file.
+ */
+abstract class CopyPrivacyPolicy : DefaultTask() {
+    @get:InputFile
+    abstract val policy: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val resources: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val raw = resources.get().dir("raw").asFile.apply { mkdirs() }
+        policy.get().asFile.copyTo(raw.resolve("privacy_policy.md"), overwrite = true)
+    }
+}
+
+val copyPrivacyPolicy = tasks.register<CopyPrivacyPolicy>("copyPrivacyPolicy") {
+    policy.set(rootProject.layout.projectDirectory.file("PRIVACY.md"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.res?.addGeneratedSourceDirectory(copyPrivacyPolicy, CopyPrivacyPolicy::resources)
+    }
+}
+
 dependencies {
     implementation(project(":native"))
     implementation(project(":core:model"))
