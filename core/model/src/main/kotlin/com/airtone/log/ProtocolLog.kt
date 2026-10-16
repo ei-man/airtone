@@ -28,7 +28,7 @@ enum class LogCategory { MDNS, SSDP, RTSP, UPNP, HTTP, RTP, SYNC, RETX, AUDIO, N
  * The timestamp is monotonic milliseconds since the log was created, not wall
  * clock: the point of this log is reconstructing the order and spacing of
  * events around a dropout, and a wall clock can step sideways mid-session. The
- * absolute time the log started is recorded in each file's header.
+ * absolute time is on the `session started` line above the entry.
  */
 class LogEntry(
     val elapsedMillis: Long,
@@ -57,10 +57,12 @@ class LogEntry(
  * for every line.
  *
  * Two files are kept, each capped at [maxFileBytes]: the current one and the
- * one before it. That bounds disk use at roughly twice the cap. At the default
- * that is ~100 MB — generous, but this is internal storage the user can clear
- * with the app's data, and a log that rotated away the interesting part is
- * worth nothing.
+ * one before it. That bounds disk use at roughly twice the cap, ~50 MB at the
+ * default, which is weeks of streaming.
+ *
+ * **A new process appends** rather than starting the file afresh: the session
+ * worth reading is usually the one before an app update or a crash restarted
+ * the process, and truncating on start threw exactly that one away.
  */
 class ProtocolLog(
     directory: File,
@@ -100,7 +102,7 @@ class ProtocolLog(
 
     init {
         directory.mkdirs()
-        startFile()
+        runCatching { currentFile.appendText(sessionLine()) }
         writerThread.start()
     }
 
@@ -142,13 +144,13 @@ class ProtocolLog(
         flush()
         val writer = out.bufferedWriter()
         writer.appendLine("AirTone protocol log")
-        writer.appendLine("session started ${formatWallClock(originWallMillis)}")
+        writer.appendLine("this session started ${formatWallClock(originWallMillis)}")
         writer.appendLine("exported       ${formatWallClock(System.currentTimeMillis())}")
         val dropped = droppedEntries.get()
         if (dropped > 0) writer.appendLine("$dropped entries dropped: the writer fell behind")
         val rolled = rotations.get()
-        if (rolled > 0) writer.appendLine("$rolled rotation(s): entries older than these files are gone")
-        writer.appendLine("times are seconds since the session started")
+        if (rolled > 0) writer.appendLine("$rolled rotation(s) this session: entries older than these files are gone")
+        writer.appendLine("times are seconds since the nearest \"session started\" line above them")
         writer.appendLine()
         writer.flush()
 
@@ -215,22 +217,18 @@ class ProtocolLog(
             previousFile.delete()
             currentFile.renameTo(previousFile)
             rotations.incrementAndGet()
-            startFile()
+            // A rotated file has to be self-describing, so it opens with the
+            // line its relative times count from.
+            currentFile.writeText(sessionLine())
         }
     }
 
-    /** A rotated file has to be self-describing, so each one gets a header. */
-    private fun startFile() {
-        runCatching {
-            currentFile.writeText(
-                "# AirTone log file, session started ${formatWallClock(originWallMillis)}\n",
-            )
-        }
-    }
+    private fun sessionLine() =
+        "# AirTone log file, session started ${formatWallClock(originWallMillis)}\n"
 
     private companion object {
-        /** Two files at this cap bound disk use at ~100 MB. */
-        const val DEFAULT_MAX_FILE_BYTES = 50L * 1024 * 1024
+        /** Two files at this cap bound disk use at ~50 MB. */
+        const val DEFAULT_MAX_FILE_BYTES = 25L * 1024 * 1024
 
         /** Entries per disk write, when they arrive faster than the timer. */
         const val DEFAULT_BATCH_SIZE = 128

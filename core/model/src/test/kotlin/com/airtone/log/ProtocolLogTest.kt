@@ -55,6 +55,22 @@ class ProtocolLogTest {
     }
 
     @Test
+    fun aRestartKeepsTheEarlierSession() {
+        log().apply {
+            log(LogCategory.RTP, "before the restart")
+            close()
+        }
+        val log = log()
+        log.log(LogCategory.RTP, "after the restart")
+        log.flush()
+
+        val text = log.currentFile.readText()
+        assertTrue(text.indexOf("before the restart") in 0 until text.indexOf("after the restart"))
+        assertEquals(2, text.lines().count { it.contains("session started") })
+        log.close()
+    }
+
+    @Test
     fun rotatesWhenTheFileGrowsPastTheCap() {
         val log = log(maxFileBytes = 512)
         repeat(40) { log.log(LogCategory.NET, "entry $it padded out to force a rotation") }
