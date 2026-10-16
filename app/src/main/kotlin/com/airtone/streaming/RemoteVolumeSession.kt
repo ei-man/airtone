@@ -144,8 +144,7 @@ class RemoteVolumeSession(
      * moves to the front only when it goes from not playing to playing, so the
      * app being captured -- started after us, or resumed since -- stays in front
      * and the keys change the phone's own volume. Setting PLAYING again changes
-     * nothing; passing through PAUSED is what moves us up. Measured on a Pixel 8
-     * Pro: YouTube Music ranked above this session, and the keys went to it.
+     * nothing; passing through PAUSED is what moves us up.
      */
     fun reassert() {
         runCatching {

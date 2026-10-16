@@ -116,8 +116,8 @@ class HapInputStream(private val raw: InputStream, key: ByteArray) : InputStream
  * AirPlay 2's event channel: a second encrypted connection the receiver opens a
  * port for in the first SETUP, on which *it* sends requests.
  *
- * Every request is answered 200 and otherwise ignored, which is what pyatv does
- * and what a Denon AVC-X3800H was measured to accept. It has to be connected
+ * Every request is answered 200 and otherwise ignored, as pyatv does. It has
+ * to be connected
  * and answered all the same: it is part of the session the receiver set up.
  */
 class AirPlay2EventChannel(

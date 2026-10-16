@@ -5,9 +5,8 @@ import java.io.ByteArrayOutputStream
 /**
  * DMAP/DAAP encoding for track metadata.
  *
- * This is not cosmetic on the target hardware: a Sonos stays silent until it
- * has received metadata, so an initial blob must be sent right after RECORD or
- * no audio is ever heard.
+ * Not cosmetic: a Sonos stays silent until it has received metadata, so an
+ * initial blob is sent right after RECORD.
  *
  * The format is nested tag/length/value: a four-character tag, a big-endian
  * 32-bit length, then the payload.

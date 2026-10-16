@@ -141,10 +141,9 @@ class AirToneSettings(context: Context) {
      * Forces a codec instead of following what the receiver advertises. Null —
      * the default — means automatic.
      *
-     * This exists because a receiver's advertised formats are a claim, not a
-     * promise: the target hardware advertises PCM and then plays nothing when
-     * sent it. Automatic already prefers ALAC for that reason; the override is
-     * for testing the other path deliberately.
+     * Advertised formats are a claim, not a promise (see
+     * `Capabilities.codecPreferenceOrder`); this is for testing the other
+     * path deliberately.
      */
     val codecOverride: Flow<AudioCodec?> = store.data.map { preferences ->
         preferences[CODEC]?.let { name -> AudioCodec.entries.firstOrNull { it.name == name } }

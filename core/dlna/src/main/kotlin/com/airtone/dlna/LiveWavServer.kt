@@ -36,11 +36,10 @@ class StreamConnection internal constructor(
  * as long as it plays; there is nothing to multiplex.
  *
  * Every GET is answered `200` with no length and `Connection: close`, whatever
- * the request says. A Sonos was measured opening the stream three times before
- * settling -- plain, then with a `Range` past the declared size, then plain
- * again -- and playing when all three were answered this way; a Denon fetches
- * once. Nothing in the reply depends on the request, so nothing is parsed
- * beyond the path.
+ * the request says. Some renderers open the stream several times before
+ * settling, one with a `Range` past the declared size, and play when every
+ * open is answered this way. Nothing in the reply depends on the request, so
+ * nothing is parsed beyond the path.
  */
 class LiveWavServer(private val log: (String) -> Unit = {}) : Closeable {
 

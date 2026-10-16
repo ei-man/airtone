@@ -206,7 +206,7 @@ class RtspClient(
 
     /**
      * Starts the stream. Returns the receiver's stated buffer depth in frames,
-     * or **null when it does not state one** — which both target receivers do.
+     * or **null when it does not state one**, which is usual.
      *
      * Null and a number are genuinely different answers: one is the receiver
      * telling us what it holds, the other is us having to choose. Collapsing
@@ -457,11 +457,9 @@ class RtspClient(
      * connection permanently one behind — every later read returns the previous
      * request's answer — and nothing ever resynchronises it.
      *
-     * Seen on a real receiver: a single transient timeout on an otherwise
-     * healthy receiver was followed by six keep-alives in a row that each read
-     * the *previous* keep-alive's reply, in 3 ms, and reported success. The
-     * check that exists to notice a dead link had become one that could no
-     * longer fail, and the round trip it publishes was measuring nothing.
+     * The keep-alive then reads the previous reply instantly and reports
+     * success, so it can no longer notice a dead link. See
+     * `RtspReplyMatchingTest`.
      *
      * Discarding costs a stale reply we never wanted. Not discarding costs the
      * liveness signal for the rest of the session.

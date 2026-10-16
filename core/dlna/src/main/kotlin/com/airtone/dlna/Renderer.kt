@@ -42,9 +42,8 @@ class RenderingControl(private val soap: SoapClient, private val controlUrl: Str
 }
 
 /**
- * The DIDL-Lite sent alongside the URI. This exact item is what both target
- * receivers were measured playing; the protocolInfo is where a renderer is
- * told the stream is live and not seekable.
+ * The DIDL-Lite sent alongside the URI; the protocolInfo is where a renderer
+ * is told the stream is live and not seekable.
  */
 object Didl {
     /** Live, not seekable, no conversion; the DLNA flags a streaming source declares. */

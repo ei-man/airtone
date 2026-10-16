@@ -24,8 +24,8 @@ data class ReceiverStats(
     val resendMisses: Long,
     /**
      * Buffer depth as reported at RECORD, or null when the receiver reported
-     * none. Both target receivers report none, so null is the normal case and
-     * is shown as such rather than as a number we invented.
+     * none. Null is the normal case and is shown as such rather than as a
+     * number we invented.
      *
      * The one genuinely per-receiver latency figure: what each device said,
      * which is not the same question as how deep we are actually running.

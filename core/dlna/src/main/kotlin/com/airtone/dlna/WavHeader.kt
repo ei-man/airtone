@@ -5,8 +5,7 @@ import java.nio.ByteOrder
 
 /**
  * The 44-byte RIFF header for 16-bit PCM of unknown length. Both size fields
- * are `0xFFFFFFFF`, the convention for a live stream: each target receiver was
- * measured playing past any real length a header could have declared.
+ * are `0xFFFFFFFF`, the convention for a live stream.
  */
 object WavHeader {
 

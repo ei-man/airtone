@@ -1637,7 +1637,7 @@ class StreamingService : Service() {
      *
      * **Deliberately not `MediaStyle`.** A media card is placed by the system
      * among the other media cards, behind whatever app is actually playing the
-     * audio — YT Music, say — which is precisely the app the user is streaming
+     * audio, which is precisely the app the user is streaming
      * *from*. Ours would sit underneath it, collapsed, and be hard to find at
      * the moment it is wanted, which is when the audio needs stopping or
      * moving. The same goes for a `MediaRoute2ProviderService` behind the

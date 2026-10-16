@@ -15,10 +15,9 @@ import android.util.Log
  * privileged audio routing that replaces the output device. Neither is open to
  * a third-party app, so the local end is all we can act on.
  *
- * **Muting the music stream does not quieten the capture.** Verified on
- * hardware: with `media volume is 0 in range [0..25]` the capture peak was
- * still 0.94, so the playback-capture tap sits upstream of stream volume. If it
- * did not, this whole approach would silence the receiver too.
+ * **Muting the music stream does not quieten the capture**: the
+ * playback-capture tap sits upstream of stream volume (measured: full-scale
+ * capture at media volume 0).
  *
  * `ADJUST_MUTE` is used rather than setting the level to zero because the
  * system remembers the level for us and `ADJUST_UNMUTE` puts it back.

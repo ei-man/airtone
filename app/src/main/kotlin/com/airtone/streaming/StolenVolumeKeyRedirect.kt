@@ -14,7 +14,7 @@ import android.util.Log
  *
  * With the screen off the keys go to the top-ranked playing media session, and
  * [RemoteVolumeSession.reassert] only puts ours there for a while: a music app
- * climbs back over it at every song change (YouTube Music, measured), and no
+ * can climb back over it at every song change, and no
  * public API reports that happening. Nor does anything in the audio path --
  * playback is gapless, so no player starts or stops. What does get announced is
  * the stolen press itself, as a change to the phone's media volume. That

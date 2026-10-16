@@ -81,11 +81,8 @@ data class Capabilities(
      *
      * **ALAC always leads; PCM is only used when ALAC is unavailable.**
      *
-     * Measured on real hardware: a Sonos One advertises `cn=0`, accepts the
-     * entire L16 handshake, reports itself playing, answers timing requests,
-     * requests no retransmissions — and emits nothing. ALAC plays on the same
-     * speaker with everything else about the session identical, so the codec
-     * is the cause.
+     * A Sonos One advertises `cn=0`, accepts the whole L16 handshake, reports
+     * itself playing — and emits nothing, while ALAC plays.
      *
      * `cn=0` is therefore a claim, not a promise. ALAC also halves the bitrate
      * (~1411 kbps to ~700-900), which means less radio airtime and better

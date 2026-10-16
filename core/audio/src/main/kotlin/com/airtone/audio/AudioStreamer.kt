@@ -59,10 +59,9 @@ class AudioStreamer(
      * we then quantise into. It is not a quality we are choosing to give up; it
      * is one the wire cannot represent either way.
      *
-     * What it buys is battery, which is a stated requirement: resampling was
-     * measured dominating this app's CPU at 37-40% of one core on a Pixel 8
-     * Pro, and it is the one cost that does not change with the number of
-     * receivers, so it is the largest single lever there is.
+     * What it buys is battery: resampling is the largest CPU cost in the app
+     * (measured at 37-40% of one core), and the one that does not change with
+     * the number of receivers.
      *
      * Drop to FASTEST only under thermal pressure — at ~97 dB it is the first
      * setting that is genuinely inside 16-bit and would be audible.

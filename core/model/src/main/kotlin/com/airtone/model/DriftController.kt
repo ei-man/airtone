@@ -261,13 +261,10 @@ class DriftController(
          * Weight of each new reading in the proportional term's error: a
          * ten-second time constant at the once-a-second update rate.
          *
-         * Tuned against the phone, not on paper. A quarter-weight filter holds
-         * the trim to ±80 ppm on a plugged-in device with the screen on, and
-         * swings **±580 ppm** off the charger with the screen off — the audio
-         * thread is
-         * scheduled far less predictably once the governor stops holding
-         * clocks up, so a chunk arrives tens of milliseconds late and the error
-         * reading moves with it.
+         * Off the charger with the screen off, the audio thread is scheduled
+         * far less predictably, so a chunk arrives tens of milliseconds late
+         * and the error reading moves with it (a quarter-weight filter swings
+         * the trim ±580 ppm there).
          *
          * That lateness is a transient lag, not a rate error: the frames did
          * arrive, just later, and chasing it bends the resample ratio for

@@ -105,7 +105,7 @@ class RaopSession(
 
     /**
      * The buffer depth the receiver reported at RECORD, or null if it reported
-     * none — which both target receivers do. Kept distinct from
+     * none, which is usual. Kept distinct from
      * [targetLatencyFrames] so the UI never presents our own default as
      * something the receiver said.
      */
@@ -405,10 +405,8 @@ class RaopSession(
     /**
      * AirPlay 2 with transient pairing and NTP timing, ALAC only.
      *
-     * Modelled on pyatv's sender, which a Denon AVC-X3800H was measured to
-     * accept end to end: its control channel then stays up and volume works
-     * mid-stream, neither of which holds for that receiver on AirPlay 1. The
-     * receiver's `/info` listed ALAC and AAC-LC only; PCM stalls stream SETUP.
+     * Modelled on pyatv's sender. ALAC because receivers' `/info` commonly
+     * lists only ALAC and AAC-LC, and PCM then stalls stream SETUP.
      * NTP rather than PTP because PTP needs UDP 319/320, which an app cannot bind.
      */
     private fun openAirPlay2(groupTimestamp: Int?, groupLatencyFrames: Int?, initialVolumeLevel: Int) {
@@ -521,11 +519,9 @@ class RaopSession(
         // The receiver keeps this channel open and expects /feedback on it.
         keepAliveThread = startKeepAlive(FEEDBACK_INTERVAL_MILLIS) { client.feedback() }
 
-        // A Denon AVC-X3800H woken by AirPlay 2 applies its own stored level as
-        // it switches to the stream. Once in five measured starts that landed
-        // after ours (its `dvlc` event came second) and silently won, so the
-        // level goes once more after the switch has settled -- unless the user
-        // has moved it since.
+        // A receiver woken by AirPlay 2 can apply its own stored level as it
+        // switches to the stream, after ours, so the level goes once more
+        // after the switch has settled -- unless the user has moved it since.
         thread(name = "airplay2-volume", isDaemon = true) {
             Thread.sleep(VOLUME_REASSERT_DELAY_MILLIS)
             if (running && volumeChanges == 0) {
@@ -909,8 +905,8 @@ class RaopSession(
         val capabilities = receiver.capabilities
         append("v=0\r\n")
         // iTunes puts the *receiver* in o= and the *sender* in c=, which reads
-        // backwards but is what receivers are built against. Captured from a
-        // sender that works on this hardware; do not "correct" it.
+        // backwards but is what receivers are built against; do not
+        // "correct" it.
         append("o=iTunes ${Random.nextInt(Int.MAX_VALUE)} 0 IN IP4 ${receiver.host}\r\n")
         append("s=iTunes\r\n")
         append("c=IN IP4 ${client.localAddress}\r\n")
@@ -1042,10 +1038,10 @@ class RaopSession(
     /**
      * Keeps the RTSP session from timing out, and watches the link.
      *
-     * A missed keep-alive is not a dead link. A receiver on Wi-Fi was measured
-     * missing RTSP replies for minutes while playing every packet, and
-     * rebuilding the session each time cost 17% of the airtime in silence. So
-     * only three things end a session: a send that fails; the receiver closing
+     * A missed keep-alive is not a dead link: a receiver on weak Wi-Fi can miss
+     * RTSP replies for minutes while playing every packet, and rebuilding the
+     * session each time is silence. So only three things end a session: a send
+     * that fails; the receiver closing
      * the control connection; and the receiver falling *completely* silent —
      * no replies, no clock queries, no resend requests — for
      * [LINK_SILENCE_TIMEOUT_NANOS]. That last one is needed because a receiver
