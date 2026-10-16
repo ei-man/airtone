@@ -8,6 +8,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Locale
 import kotlin.random.Random
 
 /** A receiver refused the session because another sender already holds it. */
@@ -231,8 +232,9 @@ class RtspClient(
     /** Volume in AirPlay's dB scale: -144 is mute, -30..0 is the usable range. */
     fun setVolume(decibels: Float) {
         // Six decimals, matching what iTunes and every sender modelled on it
-        // sends; some receivers are fussy about the format.
-        setParameter("volume: %.6f\r\n".format(decibels).toByteArray(), "text/parameters")
+        // sends; some receivers are fussy about the format. Locale.ROOT, or a
+        // phone set to Danish or German sends a decimal comma.
+        setParameter("volume: %.6f\r\n".format(Locale.ROOT, decibels).toByteArray(), "text/parameters")
     }
 
     /**
