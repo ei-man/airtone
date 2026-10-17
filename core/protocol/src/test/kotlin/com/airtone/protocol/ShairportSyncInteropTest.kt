@@ -1,0 +1,190 @@
+package com.airtone.protocol
+
+import com.airtone.log.ProtocolLog
+import com.airtone.model.AirPlayVersion
+import com.airtone.model.Receiver
+import com.airtone.model.TxtRecordParser
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+/**
+ * Streams a tone to a real shairport-sync in Docker and checks the tone comes
+ * out of its decoder. The one test here that proves a receiver *plays* what
+ * AirTone sends, rather than only accepting the session: a receiver that
+ * reports itself playing and stays silent passes every other test.
+ *
+ * shairport-sync is lenient, so passing says nothing about stricter receivers.
+ * AirPlay 1 only: the image's AirPlay 2 build needs PTP timing, which AirTone
+ * does not speak. The ALAC is escape frames ([UncompressedAlacEncoder]), as
+ * the native encoder does not load on the JVM.
+ *
+ * Skipped unless `AIRTONE_SHAIRPORT` is set; needs Docker, and pulls [IMAGE]
+ * the first time. Host networking, so the receiver's clock queries reach the
+ * session over loopback: on Docker's bridge a default-deny host firewall drops
+ * them, and shairport-sync never plays.
+ *
+ * ```
+ * AIRTONE_SHAIRPORT=1 ./gradlew :core:protocol:testDebugUnitTest --tests '*ShairportSyncInteropTest' --rerun
+ * ```
+ */
+class ShairportSyncInteropTest {
+
+    @Test
+    fun aToneSentOverAirPlay1ComesOutOfTheDecoder() {
+        assumeTrue("set AIRTONE_SHAIRPORT to run", System.getenv("AIRTONE_SHAIRPORT") != null)
+
+        val dir = Files.createTempDirectory("shairport-interop").toFile()
+        val rtspPort = freePort()
+        val name = "airtone-interop-$rtspPort"
+        File(dir, "shairport-sync.conf").writeText(
+            """
+            general = {
+              name = "AirTone interop";
+              port = $rtspPort;
+              udp_port_base = ${rtspPort + 1};
+              udp_port_range = 10;
+              output_backend = "stdout";
+            };
+            """.trimIndent(),
+        )
+
+        val pcm = ByteArrayOutputStream()
+        val receiverLog = File(dir, "shairport-sync.log")
+        val container = ProcessBuilder(
+            "docker", "run", "--rm", "--name", name, "--network", "host",
+            "-v", "${dir.absolutePath}:/conf:ro", "--entrypoint", "sh", IMAGE, "-c", START,
+        ).redirectError(receiverLog).start()
+        val reader = thread(isDaemon = true) { container.inputStream.copyTo(pcm) }
+
+        val log = ProtocolLog(dir)
+        val failures = CopyOnWriteArrayList<Throwable>()
+        try {
+            awaitAdvertised(receiverLog)
+            val session = RaopSession(
+                receiver = Receiver(
+                    id = "AABBCCDDEEFF@AirTone interop", displayName = "AirTone interop",
+                    host = "127.0.0.1", port = rtspPort,
+                    capabilities = TxtRecordParser.parse(SHAIRPORT_TXT), lastSeenAtMillis = 0,
+                ),
+                log = log,
+                onLinkFailure = { failures += it },
+                airPlayVersion = AirPlayVersion.AIRPLAY_1,
+                encoderFactory = { _, _ -> UncompressedAlacEncoder() },
+            )
+            try {
+                // Full volume, so the tone comes out at the level it went in.
+                session.open(initialVolumeLevel = 100)
+                streamTone(session, seconds = TONE_SECONDS)
+                // The receiver is still playing the last buffer depth of it.
+                Thread.sleep(session.targetLatencyFrames * 1000L / SAMPLE_RATE + 500)
+            } finally {
+                session.close()
+            }
+            assertTrue("link failed: $failures", failures.isEmpty())
+            assertTrue("the receiver never queried our clock", session.timingRequests > 0)
+        } finally {
+            ProcessBuilder("docker", "stop", "-t", "1", name).start().waitFor(20, TimeUnit.SECONDS)
+            container.waitFor(20, TimeUnit.SECONDS)
+            reader.join(5_000)
+            log.close()
+        }
+
+        val left = leftChannel(pcm.toByteArray())
+        val loud = left.indices.filter { abs(left[it]) > AMPLITUDE / 2 }
+        assertTrue("no tone came out of the decoder; see ${receiverLog.path}", loud.isNotEmpty())
+
+        // The middle second of what played, clear of the fade in and out.
+        val playedSeconds = (loud.last() - loud.first()).toDouble() / SAMPLE_RATE
+        assertTrue("played ${"%.2f".format(playedSeconds)} s of a $TONE_SECONDS s tone", playedSeconds > TONE_SECONDS - 1)
+        val middle = (loud.first() + loud.last()) / 2
+        val second = left.copyOfRange(middle - SAMPLE_RATE / 2, middle + SAMPLE_RATE / 2)
+        val crossings = second.toList().zipWithNext().count { (a, b) -> (a < 0) != (b < 0) }
+        assertEquals("frequency", TONE_HZ.toDouble(), crossings / 2.0, 3.0)
+        val peak = second.maxOf { abs(it) }
+        assertEquals("level", AMPLITUDE, peak.toDouble(), AMPLITUDE * 0.1)
+    }
+
+    private fun streamTone(session: RaopSession, seconds: Int) {
+        val pcm = ShortArray(RaopPackets.FRAMES_PER_PACKET * 2)
+        val packets = seconds * SAMPLE_RATE / RaopPackets.FRAMES_PER_PACKET
+        val start = System.nanoTime()
+        var phase = 0.0
+        for (n in 0 until packets) {
+            for (f in 0 until RaopPackets.FRAMES_PER_PACKET) {
+                val v = (AMPLITUDE * sin(phase)).toInt().toShort()
+                pcm[2 * f] = v
+                pcm[2 * f + 1] = v
+                phase += 2 * PI * TONE_HZ / SAMPLE_RATE
+            }
+            session.sendFrames(pcm, RaopPackets.FRAMES_PER_PACKET, session.nextTimestamp)
+            // Paced at real time, as capture would be.
+            val due = start + (n + 1) * RaopPackets.FRAMES_PER_PACKET * 1_000_000_000L / SAMPLE_RATE
+            val wait = due - System.nanoTime()
+            if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt())
+        }
+    }
+
+    private fun leftChannel(bytes: ByteArray): IntArray {
+        val samples = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        return IntArray(samples.remaining() / 2) { samples.get(it * 2).toInt() }
+    }
+
+    /**
+     * Waits for shairport-sync to finish registering with avahi. It listens
+     * before that, but asserts in avahi if a connection arrives first.
+     */
+    private fun awaitAdvertised(receiverLog: File) {
+        val deadline = System.currentTimeMillis() + 60_000
+        while (System.currentTimeMillis() < deadline) {
+            if (receiverLog.readText().contains("successfully added")) return
+            Thread.sleep(100)
+        }
+        throw AssertionError("shairport-sync never came up:\n${receiverLog.readText()}")
+    }
+
+    /** A free TCP port with the ten after it for the receiver's UDP; good enough for a test. */
+    private fun freePort(): Int = java.net.ServerSocket(0).use { it.localPort }.coerceAtMost(65_000)
+
+    private companion object {
+        const val IMAGE =
+            "mikebrady/shairport-sync:5.6-classic@sha256:8caaba5438236f9e6d3e4c3d87c638cfa8867794d51f86ad70ef90b0fc140751"
+        const val SAMPLE_RATE = 44_100
+        const val TONE_HZ = 440
+        const val TONE_SECONDS = 6
+        const val AMPLITUDE = 0.3 * 32767
+
+        /**
+         * The image's own start-up, minus everything on stdout but the audio:
+         * dbus and avahi, which shairport-sync will not start without, then
+         * shairport-sync. Avahi is held to loopback, under a host name of its
+         * own and publishing no address records, so it does not collide with
+         * the host's own avahi there.
+         */
+        const val START =
+            "sed -i -e 's/^#*allow-interfaces=.*/allow-interfaces=lo/' " +
+                "-e 's/^#*host-name=.*/host-name=airtone-interop/' " +
+                "-e 's/^#*publish-addresses=.*/publish-addresses=no/' /etc/avahi/avahi-daemon.conf; " +
+                "dbus-uuidgen --ensure; dbus-daemon --system; avahi-daemon --daemonize --no-chroot >&2; " +
+                "while [ ! -f /var/run/avahi-daemon/pid ]; do sleep 0.1; done; " +
+                "exec shairport-sync -c /conf/shairport-sync.conf -vv"
+
+        /** What shairport-sync advertises for AirPlay 1. */
+        val SHAIRPORT_TXT = mapOf(
+            "cn" to "0,1", "ch" to "2", "et" to "0,1", "md" to "0,1,2", "sr" to "44100",
+            "ss" to "16", "tp" to "UDP", "vn" to "3", "vs" to "366.0", "am" to "ShairportSync",
+        )
+    }
+}
