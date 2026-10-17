@@ -46,10 +46,6 @@ class PacketRing(requestedCapacity: Int, private val maxPacketBytes: Int) {
         }
     }
 
-    fun clear() {
-        synchronized(lock) { sequences.fill(EMPTY) }
-    }
-
     private companion object {
         /** Outside the 16-bit sequence range, so it can never match a request. */
         const val EMPTY = -1

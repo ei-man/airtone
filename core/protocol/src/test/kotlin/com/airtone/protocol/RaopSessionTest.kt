@@ -2,7 +2,6 @@ package com.airtone.protocol
 
 import com.airtone.log.ProtocolLog
 import com.airtone.model.AirPlayVersion
-import com.airtone.model.AirPlayVolume
 import com.airtone.model.BufferDepth
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -44,7 +43,8 @@ class RaopSessionTest {
         val parameters = fake.requests.filter { it.method == "SET_PARAMETER" }
         assertTrue(parameters[0].text.startsWith("progress: "))
         assertEquals("application/x-dmap-tagged", parameters[1].headers["content-type"])
-        assertEquals(AirPlayVolume.levelToDecibels(30), parseVolumeParameter(parameters[2].text))
+        // Level 30 is -21 dB, with a decimal point whatever the default locale.
+        assertEquals("volume: -21.000000\r\n", parameters[2].text)
 
         val depth = session.targetLatencyFrames
         assertEquals(0, depth % RaopPackets.FRAMES_PER_PACKET)

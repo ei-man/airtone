@@ -58,10 +58,6 @@ class DriftController(
     var discontinuities: Int = 0
         private set
 
-    /** Largest absolute error seen since the last [reset], in frames. */
-    var peakErrorFrames: Double = 0.0
-        private set
-
     val errorMillis: Double get() = errorFrames * 1000.0 / outputSampleRate
 
     val accumulatedCorrectionMillis: Double
@@ -101,7 +97,6 @@ class DriftController(
         }
 
         errorFrames = error
-        if (kotlin.math.abs(error) > peakErrorFrames) peakErrorFrames = kotlin.math.abs(error)
 
         val errorSeconds = error / outputSampleRate
         if (deltaSeconds > 0) integral += errorSeconds * deltaSeconds
@@ -116,27 +111,6 @@ class DriftController(
         integral = integral.coerceIn(-integralLimit, integralLimit)
 
         return ratioFor(proportionalGain * smoothedErrorSeconds + integralGain * integral)
-    }
-
-    /**
-     * Drops the position reference but keeps the learned clock difference, for
-     * a new stream anchored afresh.
-     *
-     * **Not for a reconnect:** the RTP timeline outlives any receiver, and
-     * forgiving its error at each reconnect is the drift this exists to remove.
-     */
-    fun reanchor() {
-        anchored = false
-        errorFrames = 0.0
-        peakErrorFrames = 0.0
-        smoothedErrorSeconds = 0.0
-    }
-
-    fun reset() {
-        reanchor()
-        integral = 0.0
-        correctionPpm = 0.0
-        discontinuities = 0
     }
 
     /** Positive [demand] means we are running fast, so the ratio must come down. */

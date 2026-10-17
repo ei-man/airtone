@@ -17,13 +17,6 @@ class SoapException(
     },
 )
 
-/** The response envelope, read by output argument name. */
-class SoapResponse(val body: String) {
-    fun argument(name: String): String? =
-        Regex("<$name>(.*?)</$name>", RegexOption.DOT_MATCHES_ALL).find(body)
-            ?.groupValues?.get(1)?.let(Xml::unescape)
-}
-
 /**
  * The one SOAP shape UPnP uses: an action with in-arguments, one HTTP POST
  * each. Blocking, with timeouts short enough that a renderer that has gone
@@ -39,7 +32,7 @@ class SoapClient(
         serviceType: String,
         action: String,
         arguments: List<Pair<String, String>> = emptyList(),
-    ): SoapResponse {
+    ) {
         val body = envelope(serviceType, action, arguments).toByteArray(Charsets.UTF_8)
         val connection = URL(controlUrl).openConnection() as HttpURLConnection
         try {
@@ -63,7 +56,6 @@ class SoapClient(
                 log("$action rejected: HTTP $status${code?.let { " UPnP $it" }.orEmpty()}")
                 throw SoapException(status, code, description)
             }
-            return SoapResponse(text)
         } finally {
             connection.disconnect()
         }

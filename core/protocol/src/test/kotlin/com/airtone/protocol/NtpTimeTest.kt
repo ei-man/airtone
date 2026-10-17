@@ -28,12 +28,9 @@ class NtpTimeTest {
     }
 
     @Test
-    fun convertsNanosRoundTrip() {
-        val nanos = 1_234_567_890_123_456L
-        val restored = NtpTime.toNanos(NtpTime.fromNanos(nanos))
-        // The 32-bit fraction limits resolution to ~0.23 ns; a microsecond of
-        // tolerance is far tighter than anything the protocol needs.
-        assertTrue("round trip drifted", abs(restored - nanos) < 1_000)
+    fun splitsNanosIntoSecondsAndBinaryFraction() {
+        // 3.5 s: three in the high word, half of 2^32 in the low one.
+        assertEquals((3L shl 32) or 0x8000_0000L, NtpTime.fromNanos(3_500_000_000L))
     }
 
     @Test

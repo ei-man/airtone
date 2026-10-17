@@ -70,31 +70,10 @@ Java_com_airtone_dsp_Resampler_nativeProcess(
            (static_cast<jlong>(data.output_frames_gen) & 0xFFFFFFFFLL);
 }
 
-// Steps the ratio immediately instead of interpolating toward it over the next
-// block. Never for drift trim, which has to ease.
-JNIEXPORT jint JNICALL
-Java_com_airtone_dsp_Resampler_nativeSetRatio(JNIEnv *, jobject, jlong handle, jdouble ratio) {
-    auto *state = reinterpret_cast<SRC_STATE *>(handle);
-    if (state == nullptr) return -1;
-    return src_set_ratio(state, ratio);
-}
-
-JNIEXPORT jint JNICALL
-Java_com_airtone_dsp_Resampler_nativeReset(JNIEnv *, jobject, jlong handle) {
-    auto *state = reinterpret_cast<SRC_STATE *>(handle);
-    if (state == nullptr) return -1;
-    return src_reset(state);
-}
-
 JNIEXPORT void JNICALL
 Java_com_airtone_dsp_Resampler_nativeDestroy(JNIEnv *, jobject, jlong handle) {
     auto *state = reinterpret_cast<SRC_STATE *>(handle);
     if (state != nullptr) src_delete(state);
-}
-
-JNIEXPORT jstring JNICALL
-Java_com_airtone_dsp_Resampler_nativeVersion(JNIEnv *env, jobject) {
-    return env->NewStringUTF(src_get_version());
 }
 
 } // extern "C"

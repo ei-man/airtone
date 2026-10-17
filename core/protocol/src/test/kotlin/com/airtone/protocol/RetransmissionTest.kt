@@ -113,13 +113,4 @@ class RetransmissionTest {
         // 0x56 with the marker bit: what receivers match on.
         assertEquals(0xd6.toByte(), out[1])
     }
-
-    @Test
-    fun `clearing the ring forgets everything`() {
-        val ring = PacketRing(requestedCapacity = 4, maxPacketBytes = 4)
-        ring.store(7, byteArrayOf(9, 9, 9, 9), 4)
-        assertEquals(4, ring.fetch(7, ByteArray(4), 0))
-        ring.clear()
-        assertEquals(-1, ring.fetch(7, ByteArray(4), 0))
-    }
 }

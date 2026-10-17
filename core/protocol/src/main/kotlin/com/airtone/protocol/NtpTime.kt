@@ -20,12 +20,6 @@ object NtpTime {
         return (seconds shl 32) or (fraction and 0xFFFFFFFFL)
     }
 
-    fun toNanos(ntp: Long): Long {
-        val seconds = ntp ushr 32
-        val fraction = ntp and 0xFFFFFFFFL
-        return seconds * 1_000_000_000L + (fraction * 1_000_000_000L shr 32)
-    }
-
     /** An NTP timestamp as an RTP frame counter at [sampleRate], truncated to 32 bits. */
     fun toRtpTimestamp(ntp: Long, sampleRate: Int): Int {
         val seconds = ntp ushr 32

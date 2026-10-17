@@ -30,8 +30,6 @@ class LivenessTracker(
         failures.remove(id)
     }
 
-    fun failureCount(id: String): Int = failures[id] ?: 0
-
     companion object {
         const val DEFAULT_FAILURES_BEFORE_REMOVAL = 2
     }

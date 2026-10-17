@@ -15,10 +15,7 @@ class AvTransport(private val soap: SoapClient, private val controlUrl: String) 
         call("Stop")
     }
 
-    /** `PLAYING`, `STOPPED`, `TRANSITIONING`, … as the renderer reports it. */
-    fun transportState(): String? = call("GetTransportInfo").argument("CurrentTransportState")
-
-    private fun call(action: String, vararg arguments: Pair<String, String>): SoapResponse =
+    private fun call(action: String, vararg arguments: Pair<String, String>) =
         soap.call(controlUrl, SERVICE, action, listOf("InstanceID" to "0", *arguments))
 
     companion object {

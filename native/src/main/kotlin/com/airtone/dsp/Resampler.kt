@@ -1,8 +1,6 @@
 package com.airtone.dsp
 
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.FloatBuffer
 
 /**
  * Variable-ratio sample rate converter (libsamplerate). The ratio drifts a few
@@ -35,11 +33,6 @@ class Resampler(
     /** Result of one [process] call, in frames. */
     data class Progress(val inputFramesUsed: Int, val outputFramesGenerated: Int)
 
-    fun allocateBuffer(frames: Int): FloatBuffer =
-        ByteBuffer.allocateDirect(frames * channels * Float.SIZE_BYTES)
-            .order(ByteOrder.nativeOrder())
-            .asFloatBuffer()
-
     /**
      * Converts interleaved float frames from [input] into [output] at [ratio]
      * (output rate / input rate). Neither buffer is fully consumed in general;
@@ -65,19 +58,6 @@ class Resampler(
         )
     }
 
-    /**
-     * Jumps straight to [ratio] rather than easing into it. Drift correction
-     * must use [process].
-     */
-    fun setRatio(ratio: Double) {
-        check(nativeSetRatio(handle, ratio) == 0) { "setRatio failed" }
-    }
-
-    /** Clears filter history. Use when the input stream is discontinuous. */
-    fun reset() {
-        check(nativeReset(handle) == 0) { "reset failed" }
-    }
-
     override fun close() {
         if (handle != 0L) {
             nativeDestroy(handle)
@@ -97,16 +77,5 @@ class Resampler(
         endOfInput: Boolean,
     ): Long
 
-    private external fun nativeSetRatio(handle: Long, ratio: Double): Int
-    private external fun nativeReset(handle: Long): Int
     private external fun nativeDestroy(handle: Long)
-    private external fun nativeVersion(): String
-
-    companion object {
-        /** libsamplerate version string; also proves the .so linked. */
-        fun version(): String {
-            NativeLibrary.ensureLoaded()
-            return Resampler(1, Quality.FASTEST).use { it.nativeVersion() }
-        }
-    }
 }

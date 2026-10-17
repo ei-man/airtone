@@ -2,7 +2,6 @@ package com.airtone.streaming
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import com.airtone.capture.CaptureSource
 import com.airtone.model.AirPlayVolume
 import com.airtone.model.Receiver
@@ -261,10 +260,4 @@ class StreamingController(private val context: Context) {
     }
 
     private fun serviceIntent(action: String): Intent =
-        Intent(context, StreamingService::class.java).setAction(action)
-
-    companion object {
-        /** Android 14+ requires a fresh projection consent for every session. */
-        val requiresConsentPerSession: Boolean = Build.VERSION.SDK_INT >= 34
-    }
-}
+        Intent(context, StreamingService::class.java).setAction(action)}

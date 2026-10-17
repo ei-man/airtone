@@ -201,17 +201,6 @@ class RtspClient(
         setParameter("volume: %.6f\r\n".format(Locale.ROOT, decibels).toByteArray(), "text/parameters")
     }
 
-    /** The receiver's current volume in dB, or null if it declines to say. */
-    fun getVolume(): Float? {
-        val response = request(
-            method = "GET_PARAMETER",
-            uri = announceUrl,
-            headers = mapOf("Content-Type" to "text/parameters"),
-            body = "volume\r\n".toByteArray(),
-        )
-        return parseVolumeParameter(response.body.toString(Charsets.UTF_8))
-    }
-
     /**
      * Playback position as start/current/end RTP timestamps. Without it a
      * receiver can accept the stream and stay silent.
@@ -525,18 +514,6 @@ internal fun buildDigestAuthorization(
     return """Digest username="$username", realm="$realm", nonce="$nonce", """ +
         """uri="$uri", response="$response""""
 }
-
-/**
- * Extracts the value from a `volume: -15.000000` parameter body. Receivers vary
- * in spacing, case and formatting, and some send several parameters at once.
- */
-internal fun parseVolumeParameter(body: String): Float? =
-    body.lineSequence()
-        .map { it.trim() }
-        .firstOrNull { it.startsWith("volume:", ignoreCase = true) }
-        ?.substringAfter(':')
-        ?.trim()
-        ?.toFloatOrNull()
 
 internal fun md5Hex(value: String): String =
     MessageDigest.getInstance("MD5")

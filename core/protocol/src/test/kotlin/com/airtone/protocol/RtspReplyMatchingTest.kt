@@ -126,7 +126,7 @@ class RtspReplyMatchingTest {
                 runCatching {
                     server.accept().use { socket ->
                         val input = socket.getInputStream().bufferedReader()
-                        while (input.readLine()?.isNotEmpty() == true) Unit
+                        while (input.readLine()?.isNotEmpty() == true) {}
                     }
                 }
             }

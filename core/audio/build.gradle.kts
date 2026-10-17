@@ -19,7 +19,4 @@ android {
 dependencies {
     api(project(":core:protocol"))
     implementation(project(":native"))
-    implementation(libs.kotlinx.coroutines.android)
-
-    testImplementation(libs.junit)
 }

@@ -22,12 +22,6 @@ import kotlin.math.sqrt
 class NativeDspTest {
 
     @Test
-    fun libraryLoadsAndReportsVersion() {
-        val version = Resampler.version()
-        assertTrue("empty libsamplerate version", version.isNotBlank())
-    }
-
-    @Test
     fun resamplesFortyEightToFortyFourPointOne() {
         val inFrames = 48_000
         val ratio = 44_100.0 / 48_000.0

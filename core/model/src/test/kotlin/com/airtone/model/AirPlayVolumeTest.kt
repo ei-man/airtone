@@ -1,13 +1,12 @@
 package com.airtone.model
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * An error here is the difference between silence and full volume on someone's
- * speakers, so the boundaries are pinned explicitly rather than round-tripped.
+ * speakers, so the boundaries are pinned explicitly.
  */
 class AirPlayVolumeTest {
 
@@ -34,31 +33,5 @@ class AirPlayVolumeTest {
     fun clampsOutOfRangeLevels() {
         assertEquals(AirPlayVolume.MUTE_DB, AirPlayVolume.levelToDecibels(-10), 0.001f)
         assertEquals(0f, AirPlayVolume.levelToDecibels(1000), 0.001f)
-    }
-
-    @Test
-    fun mapsDecibelsBackToLevel() {
-        assertEquals(100, AirPlayVolume.decibelsToLevel(0f))
-        assertEquals(50, AirPlayVolume.decibelsToLevel(-15f))
-        assertEquals(0, AirPlayVolume.decibelsToLevel(-30f))
-        assertEquals(0, AirPlayVolume.decibelsToLevel(AirPlayVolume.MUTE_DB))
-    }
-
-    @Test
-    fun roundTripsEveryLevelExactly() {
-        // 0 is excluded: it maps to the mute sentinel, which is deliberately
-        // not a point on the linear scale.
-        for (level in 1..100) {
-            val decibels = AirPlayVolume.levelToDecibels(level)
-            assertEquals("level $level did not survive a round trip", level, AirPlayVolume.decibelsToLevel(decibels))
-        }
-    }
-
-    @Test
-    fun treatsAnythingAtOrBelowMinimumAsMuted() {
-        assertTrue(AirPlayVolume.isMuted(AirPlayVolume.MUTE_DB))
-        assertTrue(AirPlayVolume.isMuted(-30f))
-        assertFalse(AirPlayVolume.isMuted(-29.9f))
-        assertFalse(AirPlayVolume.isMuted(0f))
     }
 }

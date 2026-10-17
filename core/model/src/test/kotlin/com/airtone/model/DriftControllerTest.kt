@@ -247,16 +247,4 @@ class DriftControllerTest {
         assertEquals(100.0, controller.accumulatedCorrectionFrames, 1e-6)
         assertEquals(100.0 * 1000 / outputRate, controller.accumulatedCorrectionMillis, 1e-6)
     }
-
-    @Test
-    fun `re-anchoring keeps the learned clock difference`() {
-        val controller = simulate(seconds = 1_800, inputPpm = 150.0)
-        val learned = controller.correctionPpm
-        controller.reanchor()
-
-        // The first update after a re-anchor only re-establishes the reference,
-        // so the trim must still reflect what was learned before it.
-        val ratio = controller.update(0, 0, 2_000_000_000_000L)
-        assertEquals(learned, (ratio / nominal - 1.0) * 1e6, 1.0)
-    }
 }

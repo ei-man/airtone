@@ -1,7 +1,6 @@
 package com.airtone.dlna
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SoapTest {
@@ -23,19 +22,6 @@ class SoapTest {
                 "</u:SetAVTransportURI></s:Body></s:Envelope>",
             body,
         )
-    }
-
-    @Test
-    fun `response arguments are read and unescaped`() {
-        val response = SoapResponse(
-            "<s:Envelope><s:Body><u:GetTransportInfoResponse>" +
-                "<CurrentTransportState>PLAYING</CurrentTransportState>" +
-                "<Track>&lt;x&gt;</Track>" +
-                "</u:GetTransportInfoResponse></s:Body></s:Envelope>",
-        )
-        assertEquals("PLAYING", response.argument("CurrentTransportState"))
-        assertEquals("<x>", response.argument("Track"))
-        assertNull(response.argument("Missing"))
     }
 
     @Test

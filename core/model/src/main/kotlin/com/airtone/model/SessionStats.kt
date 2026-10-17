@@ -53,10 +53,6 @@ data class SessionStats(
 
     val bufferOccupancyMillis: Int
         get() = if (sampleRate <= 0) 0 else bufferOccupancyFrames * 1000 / sampleRate
-
-    /** Occupancy as a fraction of the target depth; 1.0 is exactly on setpoint. */
-    val bufferOccupancyFraction: Float
-        get() = if (targetLatencyFrames <= 0) 0f else bufferOccupancyFrames.toFloat() / targetLatencyFrames
 }
 
 /** Power and radio conditions, sampled twice a minute: each counter is a binder call. */

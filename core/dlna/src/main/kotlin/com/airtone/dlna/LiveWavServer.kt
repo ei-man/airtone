@@ -21,8 +21,6 @@ class StreamConnection internal constructor(
 ) : Closeable {
     val output: OutputStream get() = socket.getOutputStream()
 
-    val remoteAddress: String get() = socket.inetAddress.hostAddress.orEmpty()
-
     override fun close() {
         runCatching { socket.close() }
     }

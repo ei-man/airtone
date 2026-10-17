@@ -1,6 +1,5 @@
 package com.airtone.discovery
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,10 +26,7 @@ class LivenessTrackerTest {
         val tracker = LivenessTracker(failuresBeforeRemoval = 3)
         tracker.record("a", reachable = false)
         tracker.record("a", reachable = false)
-        assertEquals(2, tracker.failureCount("a"))
-
         tracker.record("a", reachable = true)
-        assertEquals(0, tracker.failureCount("a"))
 
         // Needs a full new run of three, not one more.
         assertFalse(tracker.record("a", reachable = false))
@@ -44,8 +40,6 @@ class LivenessTrackerTest {
         tracker.record("a", reachable = false)
         tracker.record("b", reachable = true)
 
-        assertEquals(1, tracker.failureCount("a"))
-        assertEquals(0, tracker.failureCount("b"))
         assertFalse(tracker.record("b", reachable = false))
         assertTrue(tracker.record("a", reachable = false))
     }
@@ -56,7 +50,6 @@ class LivenessTrackerTest {
         val tracker = LivenessTracker(failuresBeforeRemoval = 2)
         tracker.record("a", reachable = false)
         tracker.forget("a")
-        assertEquals(0, tracker.failureCount("a"))
         assertFalse(tracker.record("a", reachable = false))
     }
 }
