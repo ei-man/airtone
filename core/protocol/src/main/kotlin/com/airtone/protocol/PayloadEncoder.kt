@@ -4,12 +4,7 @@ import com.airtone.dsp.AlacEncoder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/**
- * Turns a packet's worth of interleaved 16-bit PCM into an RTP payload.
- *
- * Only lossless formats are implemented, by design: AAC is never selected even
- * when a receiver advertises it.
- */
+/** Turns a packet of interleaved 16-bit PCM into an RTP payload; lossless only. */
 interface PayloadEncoder : AutoCloseable {
 
     /** Largest payload this encoder can emit, for buffer sizing. */
@@ -25,11 +20,7 @@ interface PayloadEncoder : AutoCloseable {
     fun encode(input: ShortArray, frames: Int, output: ByteArray): Int
 }
 
-/**
- * Uncompressed PCM, used only when ALAC is not on offer; see
- * `Capabilities.codecPreferenceOrder`. Samples go out big-endian, which is what
- * `L16` means in RTP.
- */
+/** Uncompressed big-endian `L16`, only when ALAC isn't on offer. */
 class PcmPayloadEncoder(
     private val channels: Int = 2,
     sampleRate: Int = 44_100,
@@ -54,12 +45,7 @@ class PcmPayloadEncoder(
     override fun close() = Unit
 }
 
-/**
- * Apple Lossless, the preferred format.
- *
- * Wraps the native encoder. The `fmtp` line is generated from the encoder's own
- * config rather than hardcoded, so the two cannot drift.
- */
+/** Apple Lossless. The `fmtp` line comes from the encoder's config, so they can't drift. */
 class AlacPayloadEncoder(
     private val channels: Int = 2,
     sampleRate: Int = 44_100,

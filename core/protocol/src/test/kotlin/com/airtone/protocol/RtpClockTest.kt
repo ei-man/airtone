@@ -4,14 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * The group clock's arithmetic, which is the part of multi-receiver streaming
- * that cannot be checked by listening to it.
- *
- * A misaligned depth or a widened subtraction both produce a session that
- * handshakes, primes and then hangs or slides — nothing logs, and the failure
- * only shows up after hours of a soak. These cases are cheap; that one is not.
- */
+/** The group clock's arithmetic, whose mistakes only show after hours. */
 class RtpClockTest {
 
     @Test
@@ -31,11 +24,7 @@ class RtpClockTest {
         assertEquals(0, RtpClock.alignDown(0))
     }
 
-    /**
-     * The whole point of the alignment: priming from [RtpClock.joinStart] has to
-     * land on the group's timestamp *exactly*, because the loop that does it
-     * terminates on equality. One frame out and it never stops.
-     */
+    /** Priming from [RtpClock.joinStart] must land exactly: the loop stops on equality. */
     @Test
     fun `priming from the join start lands exactly on the group timestamp`() {
         val group = 1_234_567
@@ -73,11 +62,7 @@ class RtpClockTest {
         assertTrue(RtpClock.framesBetween(1_352, 1_000) <= 0)
     }
 
-    /**
-     * The counter is anchored to the NTP clock, so it starts anywhere in the
-     * 32-bit space and crosses the signed boundary every 13.5 hours at 44100 Hz.
-     * Comparing with `<` or widening before subtracting both break exactly here.
-     */
+    /** Across the signed boundary, where `<` and early widening break. */
     @Test
     fun `frames between straddles the signed boundary`() {
         val before = Int.MAX_VALUE - 100

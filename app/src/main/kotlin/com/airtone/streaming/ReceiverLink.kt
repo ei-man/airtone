@@ -11,17 +11,12 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.LockSupport
 
 /**
- * Everything the service knows about one receiver in the session.
- *
- * Deliberately free of Android imports, so the wrap-safe frame accounting,
- * which is easy to get wrong, can be tested on the JVM without a device.
+ * Everything the service knows about one receiver in the session. Free of
+ * Android imports, so the frame accounting is testable on the JVM.
  */
 class ReceiverLink(receiver: Receiver) {
 
-    /**
-     * The mDNS service name, which is stable across a re-resolve. The link is
-     * keyed by this and never by the address, which moves.
-     */
+    /** The mDNS service name, stable across a re-resolve, unlike the address. */
     val id: String = receiver.id
 
     /** Replaced when a reconnect re-resolves this receiver to a new address. */
@@ -29,10 +24,8 @@ class ReceiverLink(receiver: Receiver) {
     var receiver: Receiver = receiver
 
     /**
-     * The live session, or null between a link failure and the reconnect
-     * that replaces it. Kept after [release] rather than cleared: its counters
-     * are the only record of what this link did, and the stats screen still
-     * shows the row.
+     * Null between a link failure and its reconnect. Kept after [release], as
+     * the stats screen still shows its counters.
      */
     @Volatile
     var session: ReceiverSession? = null
@@ -48,7 +41,7 @@ class ReceiverLink(receiver: Receiver) {
     @Volatile
     var airPlayVersion: Int? = null
 
-    /** Last level applied to this receiver, 0-100. See [submitVolume]. */
+    /** Last level applied, 0-100; see [submitVolume]. */
     @Volatile
     var volumeLevel: Int = 0
 
@@ -67,11 +60,7 @@ class ReceiverLink(receiver: Receiver) {
         reconnectThread?.let { LockSupport.unpark(it) }
     }
 
-    /**
-     * Where the group clock stood when this link left the fan-out, or null
-     * while it is attached. Differencing it against the rejoin is the whole of
-     * the per-receiver dropped-frame accounting; see [noteRejoined].
-     */
+    /** The group clock when this link left the fan-out; null while attached. */
     @Volatile
     var detachedAtGroupTimestamp: Int? = null
 
@@ -79,12 +68,7 @@ class ReceiverLink(receiver: Receiver) {
     @Volatile
     var framesDropped: Long = 0L
 
-    /**
-     * Set when this link is taken out of the session, under the service
-     * monitor. Half of the "is this handshake still wanted" test: a link that
-     * has been removed and re-added is a different object, so a late handshake
-     * for the old one is refused on identity as well.
-     */
+    /** Set under the service monitor when taken out of the session. */
     @Volatile
     var closed: Boolean = false
 
@@ -92,13 +76,9 @@ class ReceiverLink(receiver: Receiver) {
     val isAlive: Boolean get() = stage !is ReceiverStatus.Stage.Failed
 
     /**
-     * One RTSP volume write at a time, for this receiver alone.
-     *
-     * **One worker per link, not one per service.** The write is a blocking
-     * round trip taken under the session's `rtspLock`, and a receiver whose
-     * control channel has wedged holds that for a full ten-second read timeout.
-     * A single shared worker would freeze every other speaker's volume behind
-     * the one that stopped answering.
+     * One volume write at a time. **Per link:** a wedged receiver holds its
+     * `rtspLock` for a full read timeout, and a shared worker would freeze every
+     * other speaker's volume behind it.
      */
     private val volumeWorker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "airtone-volume-${id.takeLast(THREAD_NAME_TAIL)}").apply { isDaemon = true }
@@ -106,33 +86,22 @@ class ReceiverLink(receiver: Receiver) {
 
     private val pendingVolume = AtomicInteger(NO_VOLUME)
 
-    /** A level asked for while no session was up to take it; see [adoptVolume]. */
+    /** A level asked for while no session was up; see [adoptVolume]. */
     private val levelWhileConnecting = AtomicInteger(NO_VOLUME)
 
     /**
-     * A failure reported by a session that was open but not yet adopted, which
-     * the service had no session on this link to act on yet. Checked on
-     * adoption: sessions report once, so a report dropped here is never
-     * repeated, and the link would show as streaming on a dead session.
+     * A failure reported before adoption, acted on at adoption: sessions report
+     * once, so dropping it would leave the link streaming on a dead session.
      */
     @Volatile
     var failureBeforeAdoption: Pair<ReceiverSession, Throwable>? = null
 
     /**
-     * Sends a level to this receiver, newest request wins.
+     * Sends a level to this receiver; the newest request wins.
      *
-     * [volumeLevel] is updated here, on the caller's thread, before anything is
-     * queued. A held volume key derives its next step from it and the worker
-     * collapses the backlog to the latest value without ever writing the
-     * intermediates, so updating it lazily would leave the group stuck one step
-     * from where it started.
-     *
-     * The queue exists because each change is a blocking RTSP round trip and a
-     * held key or a dragged slider produces them faster than the receiver
-     * answers. One worker keeps them ordered — separate threads racing for
-     * `rtspLock` could apply an older level last — and collapsing the backlog
-     * to the latest value stops a long press from leaving a queue of stale
-     * writes to work through after the key is released.
+     * Each write is a blocking round trip, and a held key or dragged slider
+     * outpaces it, so one worker keeps them ordered and skips to the latest.
+     * [volumeLevel] updates at once, as a held key steps from it.
      */
     fun submitVolume(level: Int) {
         val clamped = level.coerceIn(0, 100)
@@ -143,14 +112,11 @@ class ReceiverLink(receiver: Receiver) {
             return
         }
         pendingVolume.set(clamped)
-        // A rejection here means the worker is already shut down, i.e. this
-        // link is on its way out and has no volume left to set.
+        // Rejected once the link is being released.
         runCatching {
             volumeWorker.execute {
                 val next = pendingVolume.getAndSet(NO_VOLUME)
-                // Read at execution time, not capture time: a reconnect in
-                // between replaces the session, and the level belongs to
-                // whichever one is live now.
+                // Read now: a reconnect may have replaced the session.
                 if (next != NO_VOLUME) runCatching { session?.setVolumeLevel(next) }
             }
         }
@@ -158,9 +124,7 @@ class ReceiverLink(receiver: Receiver) {
 
     /**
      * Takes the level [session] opened at, unless another was asked for during
-     * its handshake: it opened at the level current when the handshake began,
-     * and adopting that would undo the change and snap the slider back.
-     * Call once [session] is this link's.
+     * its handshake, which would otherwise snap the slider back.
      */
     fun adoptVolume(session: ReceiverSession) {
         val wanted = levelWhileConnecting.getAndSet(NO_VOLUME)
@@ -177,15 +141,9 @@ class ReceiverLink(receiver: Receiver) {
     }
 
     /**
-     * Adds what this receiver missed while it was away to [framesDropped].
-     *
-     * The subtraction happens in `Int` and is widened afterwards, never the
-     * reverse: the group counter wraps every 27 hours, and widening the
-     * operands first would turn a few seconds of outage across the boundary
-     * into four billion frames. See [RtpClock].
-     *
-     * A no-op for a receiver that never detached, which is what a fresh join
-     * is: it did not lose the audio that played before it arrived.
+     * Adds what this receiver missed while away to [framesDropped]; nothing for
+     * a fresh join. Subtracted in `Int`, then widened: the counter wraps every
+     * 27 hours ([RtpClock]).
      */
     fun noteRejoined(groupTimestamp: Int) {
         val detached = detachedAtGroupTimestamp ?: return
@@ -195,12 +153,8 @@ class ReceiverLink(receiver: Receiver) {
     }
 
     /**
-     * Closes this link down for good.
-     *
-     * **Blocking, and never to be called on the main thread.** `close()` sends
-     * TEARDOWN under `rtspLock`, which a wedged keep-alive can hold for a full
-     * ten-second read, so a handful of wedged receivers released inline would
-     * be tens of seconds of ANR.
+     * Closes this link for good. **Blocks; never on the main thread:** TEARDOWN
+     * waits on `rtspLock`, which a wedged keep-alive can hold for 10 s.
      */
     fun release() {
         closed = true

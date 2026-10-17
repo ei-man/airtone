@@ -19,12 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/**
- * That the pull still reaches [DiscoveryViewModel.refresh] is worth asserting
- * because nothing else on the screen would change if it stopped: discovery
- * carries on by itself either way, and the gesture would just quietly do
- * nothing.
- */
+/** The pull reaches [DiscoveryViewModel.refresh]; nothing visible would show if it stopped. */
 @RunWith(AndroidJUnit4::class)
 // 36 rather than the app's 37 for the reason ScreenRenderTest gives: Espresso,
 // which the Compose rule idles on, still calls InputManager.getInstance().
@@ -55,11 +50,7 @@ class ReceiverListRefreshTest {
         assertEquals(1, refreshes)
     }
 
-    /**
-     * Below the last card, which is most of the screen when one speaker has
-     * been found. The gesture reaches pull-to-refresh only through a scroll
-     * container, so this fails the moment the list stops filling its box.
-     */
+    /** Below the last card: fails if the list stops filling its box. */
     @Test
     fun `pulling the space under the last speaker asks for a scan`() {
         var refreshes = 0
@@ -84,11 +75,7 @@ class ReceiverListRefreshTest {
         }
     }
 
-    /**
-     * Stepped by hand rather than with `swipeDown`, whose default is one short
-     * drag over the node's own height -- too little to cross the threshold on a
-     * node the size of a line of text.
-     */
+    /** By hand: `swipeDown` drags only the node's height, too little on a small node. */
     private fun SemanticsNodeInteraction.pullDown(
         from: TouchInjectionScope.() -> Offset = { topCenter + Offset(0f, 20f) },
     ) {

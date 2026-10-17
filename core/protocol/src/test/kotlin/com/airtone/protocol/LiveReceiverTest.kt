@@ -18,8 +18,8 @@ import kotlin.math.sin
  * makes a noise. The desktop's firewall must let the receiver's UDP in -- its
  * clock queries -- or SETUP stalls and the test says nothing useful.
  *
- * AIRTONE_LIVE_RECEIVER  host, e.g. 192.168.2.104
- * AIRTONE_LIVE_TXT       its `_raop._tcp` TXT as k=v;k=v (defaults to the Denon's)
+ * AIRTONE_LIVE_RECEIVER  host or IP address
+ * AIRTONE_LIVE_TXT       its `_raop._tcp` TXT as k=v;k=v (defaults to an AirPlay 2 AVR's)
  * AIRTONE_LIVE_VERSION   AUTOMATIC, AIRPLAY_2 (default) or AIRPLAY_1
  * AIRTONE_LIVE_SECONDS   how long to play (default 40)
  * AIRTONE_LIVE_LEVELS    volume levels in turn, capped at 18 (default 10,16,10)

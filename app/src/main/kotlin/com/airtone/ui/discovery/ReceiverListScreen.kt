@@ -111,10 +111,7 @@ fun ReceiverListScreen(
                     is DiscoveryUiState.Receivers -> if (state.receivers.isEmpty()) {
                         EmptyState()
                     } else {
-                        // A LazyColumn is only as tall as its content, and the
-                        // pull travels up from the scroll container: left to
-                        // wrap, a list of one speaker leaves most of the screen
-                        // dead to the gesture.
+                        // Fill the box, or a short list leaves most of the screen dead to the pull.
                         SpeakerList(
                             receivers = state.receivers,
                             controls = controls,
@@ -193,16 +190,8 @@ private fun VolumeKeyTip(visible: Boolean) {
 }
 
 /**
- * Why the volume buttons sometimes stop reaching the speaker, and what can be
- * done about it in this build.
- *
- * The answer genuinely differs per distribution, so the flavour picks the text:
- * the `play` build cannot ship the accessibility service that takes the keys
- * back, and saying "grant a permission" there would send someone looking for a
- * switch that does not exist.
- *
- * Matched by its button labels: a `testTag` does not reach into a Dialog's own
- * window.
+ * Why the volume buttons sometimes miss the speaker, worded per flavour: `play`
+ * has no key filter to grant.
  */
 @Composable
 private fun VolumeKeyHelpDialog(enabled: Boolean, onDismiss: () -> Unit) {
@@ -294,12 +283,7 @@ private fun EmptyState() {
     }
 }
 
-/**
- * Scrollable although it never overflows: the pull-to-refresh gesture rides on
- * a scroll container, and this is the state someone is most likely to pull in.
- * The minimum height is what keeps the text centred once scrolling has taken
- * the height away from it.
- */
+/** Scrollable so it can be pulled to refresh; the minimum height keeps it centred. */
 @Composable
 private fun CenteredMessage(message: String, busy: Boolean) {
     BoxWithConstraints(Modifier.fillMaxSize()) {

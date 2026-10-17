@@ -5,9 +5,8 @@ import com.airtone.model.AudioSink
 /**
  * Wire formats for the RAOP RTP channels.
  *
- * All multi-byte fields are big-endian. Layouts follow what real receivers
- * parse (cross-checked against shairport-sync's reader and philippe44's
- * sender), which is the authority here -- there is no normative spec.
+ * Big-endian. There is no normative spec: layouts follow what receivers parse
+ * (shairport-sync's reader, philippe44's sender).
  */
 object RaopPackets {
 
@@ -18,11 +17,7 @@ object RaopPackets {
     const val SYNC_BYTES = 20
     const val TIMING_BYTES = 32
 
-    /**
-     * A retransmitted packet is the original wrapped in a four-byte header.
-     * Receivers strip exactly this much and parse what follows as an ordinary
-     * audio packet.
-     */
+    /** A resent packet is the original behind this header. */
     const val RETRANSMIT_HEADER_BYTES = 4
 
     /** A resend request is `0x80 0xd5`, its own sequence, then first + count. */
@@ -37,11 +32,8 @@ object RaopPackets {
     private const val MARKER = 0x80
 
     /**
-     * Writes the 12-byte audio header into [out].
-     *
-     * The marker bit is set on the very first packet of a session; receivers
-     * use it to reset their buffers, so setting it on any later packet would
-     * cause an audible glitch.
+     * Writes the 12-byte audio header into [out]. The marker resets the
+     * receiver's buffers, so only on the first packet.
      */
     fun writeAudioHeader(
         out: ByteArray,
@@ -58,15 +50,9 @@ object RaopPackets {
     }
 
     /**
-     * Builds a SYNC packet, the anchor that ties our RTP clock to our NTP
-     * clock.
-     *
-     * [timestamp] is the RTP time of the next audio packet we will send;
-     * `timestamp - latencyFrames` is the frame the receiver should be playing
-     * at [ntpNow]. The gap between them is the buffer depth.
-     *
-     * [isFirst] sets 0x10 in the first byte, marking the initial sync of a
-     * session.
+     * Builds a SYNC packet, tying our RTP clock to NTP: at [ntpNow] the receiver
+     * should play `timestamp - latencyFrames`, where [timestamp] is the next
+     * packet's. [isFirst] sets 0x10.
      */
     fun sync(
         timestamp: Int,
@@ -97,25 +83,13 @@ object RaopPackets {
     /** The first sequence number a resend request is asking for. */
     fun resendFirstSequence(packet: ByteArray): Int = readShort(packet, 4)
 
-    /**
-     * How many consecutive packets the request covers.
-     *
-     * Clamped to at least one: a receiver asking for zero packets is
-     * meaningless, and treating a malformed count as "none" would silently
-     * ignore a real loss.
-     */
+    /** At least one, so a malformed count doesn't ignore a real loss. */
     fun resendCount(packet: ByteArray, length: Int): Int =
         if (length < RESEND_REQUEST_BYTES) 1 else maxOf(1, readShort(packet, 6))
 
     /**
-     * Writes the four-byte wrapper a retransmitted packet needs, in front of
-     * space for the original packet itself.
-     *
-     * The retransmission goes out on the *control* channel, not the audio one,
-     * so it needs its own header to say what it is; the receiver strips these
-     * four bytes and parses the rest as the audio packet it missed. Nothing in
-     * the original may be rewritten — its sequence number and timestamp are
-     * how the receiver puts it back in the right place.
+     * Writes the wrapper a resent packet needs on the control channel. The
+     * original follows unchanged: its sequence and timestamp place it.
      */
     fun writeRetransmitHeader(out: ByteArray) {
         out[0] = 0x80.toByte()
@@ -126,12 +100,8 @@ object RaopPackets {
     }
 
     /**
-     * Builds the reply to a timing request.
-     *
-     * The receiver measures round-trip delay from these three values, so
-     * [receiveNtp] must be sampled when the request arrived and [transmitNtp]
-     * as close to the send as possible. The request's own transmit time (its
-     * last 8 bytes) is echoed back as the reference.
+     * The reply to a timing request: [receiveNtp] sampled on arrival,
+     * [transmitNtp] just before sending, and the request's transmit time echoed.
      */
     fun timingResponse(
         request: ByteArray,

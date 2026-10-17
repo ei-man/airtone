@@ -77,11 +77,7 @@ class RaopFailureTest {
         assertTrue(message, message.contains("permission"))
     }
 
-    /**
-     * The message Android produces when a VPN's route to the LAN drops for a
-     * moment, wrapped in the same type as a refusal. Saying "refused" for it
-     * would send the reader to the speaker's power switch.
-     */
+    /** A VPN's LAN route dropping, in the same type as a refusal: not "refused". */
     @Test
     fun `an unreachable host wrapped as a refusal is not called refused`() {
         val message = describe(

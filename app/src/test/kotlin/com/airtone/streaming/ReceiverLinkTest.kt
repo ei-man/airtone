@@ -5,11 +5,7 @@ import com.airtone.model.Receiver
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * The piece of [ReceiverLink] that is arithmetic rather than plumbing. It is
- * reachable only through a real session on real hardware, and fails silently
- * when wrong — a dropped-frame figure four billion frames out once a day.
- */
+/** [ReceiverLink]'s frame accounting, which fails silently when wrong. */
 class ReceiverLinkTest {
 
     private fun link(): ReceiverLink = ReceiverLink(
@@ -27,12 +23,8 @@ class ReceiverLinkTest {
     fun rejoiningCountsTheFramesMissedAcrossTheIntWrap() {
         val link = link()
 
-        // One packet's worth of absence straddling the signed boundary, which
-        // the 32-bit group counter crosses every 13.5 hours. Written as
-        // "rejoined, minus one packet" so the answer is not in doubt: the
-        // detach point is a large positive number and the rejoin a large
-        // negative one, and widening either before subtracting would report
-        // roughly -4.29 billion frames instead of 352.
+        // One packet's absence across the signed boundary: widening before
+        // subtracting would report about -4.29 billion frames, not 352.
         val rejoined = Int.MIN_VALUE + 176
         link.noteDetached(rejoined - 352)
         link.noteRejoined(rejoined)

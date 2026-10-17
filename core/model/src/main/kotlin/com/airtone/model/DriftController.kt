@@ -3,73 +3,32 @@ package com.airtone.model
 /**
  * Keeps the resampler's output clock locked to the sender's own clock.
  *
- * ### What actually drifts
+ * Neither the phone's nor the receiver's audio clock runs at its nominal rate,
+ * so a fixed resample ratio drifts without bound: a few ppm is seconds over a
+ * long session. SYNC states frame positions against our clock, so the
+ * receiver's buffer slowly drains or overruns, ending in a dropout.
  *
- * The phone's audio hardware does not run at exactly 48000 Hz and the
- * receiver's does not run at exactly 44100 Hz. Resampling at a fixed
- * 44100/48000 therefore produces output frames at *some* rate near 44100 but
- * not at 44100, and the error accumulates without bound: a few parts per
- * million is several seconds over a four-hour session.
- *
- * What makes that audible is the SYNC packet. Every second we tell the receiver
- * "at NTP time T, play RTP frame X", where X is derived from how many frames we
- * have produced. If frames are produced slightly faster than 44100 per second of
- * real time, that anchor keeps sliding forward and the receiver's buffer drains
- * towards empty; slightly slower and it fills until it overruns. Either way it
- * ends in a dropout, minutes or hours in.
- *
- * ### The error signal
- *
- * The correct rate is defined entirely by our own monotonic clock, because that
- * is the clock the SYNC anchor is expressed in:
+ * The error needs only our monotonic clock, which SYNC is expressed in (RAOP
+ * gives no reading of the receiver's):
  *
  * ```
  * expected frames = elapsed seconds × output sample rate
  * error           = produced − expected      (positive: running fast)
  * ```
  *
- * No measurement of the receiver is needed, and none is available: RAOP has the
- * receiver query *our* clock, never the reverse. The receiver follows our
- * anchor, so all we owe it is an anchor that does not move.
+ * Buffer occupancy is the depth plus this error.
  *
- * Holding that error at zero is the same thing as holding buffer occupancy at
- * the setpoint, since occupancy is the buffer depth plus this error.
+ * `AudioRecord.getTimestamp()` doesn't help: its capture rate is nominal to
+ * 0.1 ppm, its lag only ever reads one of two values a chunk apart, and
+ * subtracting it doubles the error's spread (measured). The number to beat is
+ * an error standard deviation of 6.5 ms with the screen off.
  *
- * ### Not `AudioRecord.getTimestamp()`
+ * PI, because only an integral term can hold the constant trim a constant
+ * clock difference needs. Corrections are a few ppm, applied continuously
+ * through libsamplerate's variable ratio, so nothing clicks; a fixed-ratio
+ * resampler would break this design.
  *
- * The frame count is exact but *when it gets read* is not, so the error dips
- * and springs back as the thread is descheduled. `getTimestamp()` returns a
- * coherent pair of frame position and capture instant, and looks like the
- * cure. Measured on a Pixel 8 Pro (ALAC, off charger, screen off, 99 samples
- * at 1 Hz), it is not:
- *
- * - **No rate to feed forward.** The capture rate it yields is 48000.007 Hz,
- *   +0.1 ppm from nominal.
- * - **Its lag is a flag, not a measurement.** `framePosition` minus frames
- *   consumed takes exactly two values, 3072 and 4096 frames, one chunk apart.
- * - **Subtracting it makes things worse.** It correlates with this
- *   controller's error at r = −0.751, so subtracting it takes the error's
- *   standard deviation from 6.50 ms to 13.96 ms. The best fitted coefficient,
- *   −0.581, gets 4.30 ms: about 2 ms on a 2000 ms setpoint, from one run on
- *   one device.
- *
- * The number to beat is an error standard deviation of 6.5 ms with the screen
- * off.
- *
- * ### Why a PI controller and not a step
- *
- * Proportional alone leaves a standing offset: a constant clock difference is a
- * constant error, and correcting it needs a constant ratio trim, which only the
- * integral term can hold. The proportional term pulls an accumulated error back
- * out; the integral term is what learns the actual clock difference and stops it
- * accruing again.
- *
- * Corrections are a few ppm and applied continuously, so no sample is ever
- * dropped or inserted and nothing clicks. That is why libsamplerate's
- * variable-ratio mode was chosen over a fixed-ratio polyphase resampler:
- * swapping it out would break this design, not merely change its quality.
- *
- * Not thread-safe: it belongs to the audio thread that owns the resampler.
+ * Not thread-safe: it belongs to the audio thread.
  */
 class DriftController(
     private val outputSampleRate: Int,
@@ -77,14 +36,9 @@ class DriftController(
     val nominalRatio: Double,
     private val proportionalGain: Double = DEFAULT_PROPORTIONAL_GAIN,
     private val integralGain: Double = DEFAULT_INTEGRAL_GAIN,
-    /** Hard limit on the trim, as a guard against a bad measurement. */
+    /** Guards against a bad measurement. */
     private val maxCorrectionPpm: Double = DEFAULT_MAX_CORRECTION_PPM,
-    /**
-     * An error this large in one step is not drift. Clock error is parts per
-     * million; a jump of tens of milliseconds is the capture having stalled or
-     * the buffer having overrun, and trimming the ratio to chase it would only
-     * bend the pitch of perfectly good audio.
-     */
+    /** A jump this large is a stall, not drift; chasing it would bend the pitch. */
     private val discontinuityMillis: Int = DEFAULT_DISCONTINUITY_MILLIS,
     /** Weight of each new reading in the proportional term. 1.0 disables it. */
     private val errorSmoothing: Double = ERROR_SMOOTHING,
@@ -109,20 +63,11 @@ class DriftController(
     var correctionPpm: Double = 0.0
         private set
 
-    /**
-     * Frames added or removed since the session began, relative to running at
-     * exactly [nominalRatio]. This is the total clock correction, and it is
-     * computed from the two running totals rather than accumulated, so it
-     * cannot itself drift.
-     */
+    /** Frames added or removed against [nominalRatio], from the running totals. */
     var accumulatedCorrectionFrames: Double = 0.0
         private set
 
-    /**
-     * Times the error jumped far enough to be a discontinuity rather than
-     * drift. Each one is an audible fault somewhere upstream — this is the
-     * count a soak is looking for.
-     */
+    /** Error jumps too big to be drift: each one an audible fault upstream. */
     var discontinuities: Int = 0
         private set
 
@@ -136,10 +81,8 @@ class DriftController(
         get() = accumulatedCorrectionFrames * 1000.0 / outputSampleRate
 
     /**
-     * Folds in the running totals and returns the ratio to resample at next.
-     *
-     * [inputFrames] and [outputFrames] are cumulative counts for the session,
-     * not per-call deltas, so a missed call cannot desynchronise the reckoning.
+     * Returns the ratio to resample at next. The counts are cumulative, so a
+     * missed call loses nothing.
      */
     fun update(inputFrames: Long, outputFrames: Long, nowNanos: Long): Double {
         accumulatedCorrectionFrames = outputFrames - inputFrames * nominalRatio
@@ -149,9 +92,7 @@ class DriftController(
             anchorNanos = nowNanos
             anchorOutputFrames = outputFrames
             lastNanos = nowNanos
-            // Keeps whatever trim has already been learned. After a reconnect
-            // the two clocks are still the same two clocks, and dropping back
-            // to the nominal ratio would re-accrue the error from scratch.
+            // Keeps the learned trim: the two clocks haven't changed.
             return ratioFor(integral * integralGain)
         }
 
@@ -164,8 +105,7 @@ class DriftController(
 
         val discontinuityFrames = discontinuityMillis.toDouble() * outputSampleRate / 1000.0
         if (kotlin.math.abs(error) > discontinuityFrames) {
-            // Re-anchor to now, keeping the integral: it holds the learned
-            // clock difference, which the discontinuity did not change.
+            // Re-anchor, keeping the integral's learned clock difference.
             discontinuities++
             anchorNanos = nowNanos
             anchorOutputFrames = outputFrames
@@ -179,22 +119,12 @@ class DriftController(
         val errorSeconds = error / outputSampleRate
         if (deltaSeconds > 0) integral += errorSeconds * deltaSeconds
 
-        // The proportional term sees a smoothed error, the integral the raw one.
-        //
-        // Each reading carries a few milliseconds of scheduling jitter -- the
-        // capture thread being descheduled between producing frames and reading
-        // the clock -- and at this gain 3 ms of jitter is 150 ppm of ratio
-        // wobble, measured on the phone as -59, +109, +8 ppm on consecutive
-        // seconds. It is far too small to
-        // hear, but it is noise being fed to the resampler for no reason. The
-        // integral needs no such help: integrating averages the jitter away by
-        // construction, and filtering it would only add lag to the term that
-        // does the real work.
+        // Proportional on a smoothed error, integral on the raw one: each
+        // reading carries milliseconds of scheduling jitter (3 ms is 150 ppm of
+        // wobble at this gain), which integrating already averages away.
         smoothedErrorSeconds += (errorSeconds - smoothedErrorSeconds) * errorSmoothing
 
-        // Anti-windup: an integral that can demand more than the clamp allows
-        // would keep growing while the output is saturated and then take just
-        // as long to unwind, overshooting badly.
+        // Anti-windup, or a saturated output would overshoot badly.
         val integralLimit = maxCorrectionPpm / 1e6 / integralGain
         integral = integral.coerceIn(-integralLimit, integralLimit)
 
@@ -202,17 +132,11 @@ class DriftController(
     }
 
     /**
-     * Drops the position reference without forgetting the learned clock
-     * difference. For a *new stream*, whose RTP counter is anchored afresh,
-     * against the same two clocks as before.
+     * Drops the position reference but keeps the learned clock difference, for
+     * a new stream anchored afresh.
      *
-     * **Not for a reconnect.** The RTP timeline outlives any one receiver — it
-     * is the first anchor plus every frame produced since, whoever happened to
-     * be listening — so the error this controller
-     * carries *is* that timeline's error against wall time. Forgiving it each
-     * time a link came back would leave the step behind permanently, which is
-     * exactly the drift this exists to remove, delivered one reconnect at a
-     * time.
+     * **Not for a reconnect:** the RTP timeline outlives any receiver, and
+     * forgiving its error at each reconnect is the drift this exists to remove.
      */
     fun reanchor() {
         anchored = false
@@ -238,46 +162,24 @@ class DriftController(
     }
 
     companion object {
-        /**
-         * Pulls an accumulated error out over roughly twenty seconds. Faster
-         * than that starts to be a measurable pitch change on a sustained note;
-         * slower lets a transient sit in the buffer long enough to matter.
-         */
+        /** Pulls an error out over ~20 s: faster bends pitch, slower lets it linger. */
         const val DEFAULT_PROPORTIONAL_GAIN = 0.05
 
         /** Learns the standing clock difference over a couple of minutes. */
         const val DEFAULT_INTEGRAL_GAIN = 0.0005
 
-        /**
-         * 1000 ppm is 0.1%, under two cents of pitch — inaudible, and far
-         * beyond any real crystal error, so the clamp only ever engages on a
-         * measurement that was wrong.
-         */
+        /** Under two cents of pitch, and far beyond any real crystal error. */
         const val DEFAULT_MAX_CORRECTION_PPM = 1000.0
 
         const val DEFAULT_DISCONTINUITY_MILLIS = 100
 
         /**
-         * Weight of each new reading in the proportional term's error: a
-         * ten-second time constant at the once-a-second update rate.
+         * A ten-second time constant at one update a second.
          *
-         * Off the charger with the screen off, the audio thread is scheduled
-         * far less predictably, so a chunk arrives tens of milliseconds late
-         * and the error reading moves with it (a quarter-weight filter swings
-         * the trim ±580 ppm there).
-         *
-         * That lateness is a transient lag, not a rate error: the frames did
-         * arrive, just later, and chasing it bends the resample ratio for
-         * nothing. Signal and noise here have similar amplitude and completely
-         * different timescales — real clock drift moves over minutes as the
-         * crystal warms — so filtering, not a lower gain, is the right tool.
-         * A lower proportional gain would also break the damping, which is set
-         * by the ratio of the two gains.
-         *
-         * At ten seconds the filter's pole is still several times faster than
-         * the loop's own natural frequency, so it costs damping margin rather
-         * than stability, and it cuts alternating jitter by about nineteen
-         * times.
+         * With the screen off, chunks arrive tens of milliseconds late: a lag,
+         * not a rate error. Real drift moves over minutes, so filtering is the
+         * tool; a lower gain would also upset the damping, set by the ratio of
+         * the two gains. The pole stays well above the loop's own frequency.
          */
         const val ERROR_SMOOTHING = 0.1
     }

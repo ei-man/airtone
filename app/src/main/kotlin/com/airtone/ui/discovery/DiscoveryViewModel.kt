@@ -22,10 +22,7 @@ sealed interface DiscoveryUiState {
     /** Discovery has started but the platform has not reported anything yet. */
     data object Starting : DiscoveryUiState
 
-    /**
-     * Current receivers. An empty list is a normal steady state, not an error:
-     * discovery never "finishes", so the UI keeps showing that it is looking.
-     */
+    /** Current receivers; empty is normal, as discovery never finishes. */
     data class Receivers(val receivers: List<Receiver>) : DiscoveryUiState
 
     data class Failed(val message: String) : DiscoveryUiState
@@ -49,15 +46,7 @@ class DiscoveryViewModel(private val discovery: ReceiverDiscovery) : ViewModel()
     /** Whether a scan asked for by hand is still running. */
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
 
-    /**
-     * Scans now, on the user's say-so.
-     *
-     * Discovery is already continuous, so this changes what is on screen only
-     * when something arrived or left inside the last interval. It is here
-     * because a list that refreshes itself invisibly gives no way to tell
-     * "nothing has changed" from "nothing is happening", and pulling answers
-     * that in the one way people already try.
-     */
+    /** Scans now, so a pull shows that discovery is alive. */
     fun refresh() {
         if (_refreshing.getAndUpdate { true }) return
         viewModelScope.launch {

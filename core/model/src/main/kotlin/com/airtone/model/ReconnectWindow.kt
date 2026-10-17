@@ -1,15 +1,8 @@
 package com.airtone.model
 
 /**
- * How long a receiver that dropped off the network is retried before it is
- * given up on.
- *
- * The attempts themselves are cheap, a connect every few seconds. What the
- * window really bounds is the session behind them: capture keeps running and
- * the wake lock stays held the whole time, possibly against a speaker somebody
- * unplugged. Five minutes covers a router reboot or a long roam, which is why
- * it is the default; the longer options are for a phone that leaves the house
- * and comes back.
+ * How long a receiver that dropped off is retried. Capture and the wake lock
+ * run all the while. The five-minute default covers a router reboot.
  */
 data class ReconnectWindow(
     /** Null means never give up. */

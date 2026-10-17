@@ -3,9 +3,8 @@ package com.airtone.model
 import java.net.URI
 
 /**
- * A UPnP MediaRenderer's control endpoints, from its device description.
- * [udn] identifies the renderer device itself (the embedded one, on a Sonos or
- * a Denon), not the root that advertises it.
+ * A UPnP MediaRenderer's control endpoints. [udn] is the renderer's own, not
+ * the root device's.
  */
 data class DlnaEndpoint(
     val udn: String,

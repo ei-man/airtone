@@ -5,14 +5,8 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 
 /**
- * Variable-ratio sample rate converter (libsamplerate).
- *
- * The ratio passed to [process] is expected to drift by a few ppm around the
- * nominal value: that is how clock difference between the phone's audio mix and
- * the receiver is corrected. The sinc converters interpolate their filter
- * across ratio changes, so continuous small adjustments are inaudible.
- *
- * Not thread-safe: one instance belongs to one audio thread.
+ * Variable-ratio sample rate converter (libsamplerate). The ratio drifts a few
+ * ppm to correct clock difference, inaudibly. Not thread-safe.
  */
 class Resampler(
     private val channels: Int = 2,
@@ -20,13 +14,13 @@ class Resampler(
 ) : AutoCloseable {
 
     enum class Quality(internal val nativeValue: Int) {
-        /** ~145 dB SNR. The default: well beyond 16-bit transparency. */
+        /** ~145 dB SNR. */
         BEST(0),
 
         /** ~120 dB SNR, roughly a third of the CPU cost. */
         MEDIUM(1),
 
-        /** ~97 dB SNR. Fallback for thermally constrained situations only. */
+        /** ~97 dB SNR. */
         FASTEST(2),
     }
 

@@ -5,13 +5,8 @@ import android.content.Context
 import android.os.Process
 
 /**
- * Side-loaded distribution: the capture prompt can be turned off.
- *
- * With the `PROJECT_MEDIA` app op allowed for this package, the permission
- * activity returns `RESULT_OK` without drawing, and the existing consent
- * request simply comes back instantly. Only a shell-privileged caller can set
- * it — writing an op needs `MANAGE_APP_OPS_MODES`, checked server-side — but
- * reading it is public API, which is what lets the row state the truth.
+ * Side-loaded build: with the `PROJECT_MEDIA` app op allowed, the consent
+ * request returns at once. Only shell can set it; reading it is public.
  */
 object ConsentShortcut {
 

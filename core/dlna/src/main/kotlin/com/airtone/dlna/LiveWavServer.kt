@@ -29,17 +29,12 @@ class StreamConnection internal constructor(
 }
 
 /**
- * The HTTP side of DLNA: renderers pull, so the phone has to serve.
+ * The HTTP side of DLNA: one server per session, one URL per receiver, a thread
+ * per request as a renderer holds it open while it plays.
  *
- * One server for the whole session, one URL per receiver. A request is
- * answered on its own thread, because a renderer holds its connection open for
- * as long as it plays; there is nothing to multiplex.
- *
- * Every GET is answered `200` with no length and `Connection: close`, whatever
- * the request says. Some renderers open the stream several times before
- * settling, one with a `Range` past the declared size, and play when every
- * open is answered this way. Nothing in the reply depends on the request, so
- * nothing is parsed beyond the path.
+ * Every GET gets `200`, no length, `Connection: close`, whatever it asks: some
+ * renderers open the stream several times, one with a `Range` past the end, and
+ * only play when answered this way.
  */
 class LiveWavServer(private val log: (String) -> Unit = {}) : Closeable {
 

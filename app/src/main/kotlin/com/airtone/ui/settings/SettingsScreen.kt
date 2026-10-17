@@ -96,8 +96,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
         .collectAsStateWithLifecycle(initialValue = ThemeColor.DEFAULT)
     var tileAdded by remember { mutableStateOf(false) }
 
-    // The user picks the destination, so the log leaves the app only where they
-    // put it. Copying happens off the main thread: this reads megabytes of file.
+    // Off the main thread: megabytes of file.
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri ->
@@ -274,10 +273,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 },
             )
 
-            // Everything past here is diagnostic. It is gated rather than
-            // deleted: this protocol cannot be debugged without it, and the
-            // codec override in particular exists because a receiver's
-            // advertised formats are a claim and not a promise.
+            // Diagnostics below.
             if (!showTechnicalDetails) return@Column
 
             HorizontalDivider()
@@ -362,15 +358,7 @@ private fun exportFileName(): String {
     return "airtone-log-$stamp.txt"
 }
 
-/**
- * A row of colour swatches.
- *
- * Swatches rather than a list of names, because the thing being chosen is the
- * colour itself — a radio list would make you pick "Teal" and then find out
- * what that meant. The selected one is marked with a tick in its own
- * contrasting colour, which is also the only way this stays usable for anyone
- * who cannot tell two of the hues apart.
- */
+/** Colour swatches; the tick on the selected one helps anyone colour-blind. */
 @Composable
 private fun ColourPicker(current: ThemeColor, onSelect: (ThemeColor) -> Unit) {
     Row(
@@ -401,8 +389,7 @@ private fun ColourPicker(current: ThemeColor, onSelect: (ThemeColor) -> Unit) {
                             shape = CircleShape,
                         )
                         .clickable(onClickLabel = colour.label) { onSelect(colour) }
-                        // Qualified: the bare name resolves to this function's
-                        // own parameter, not the semantics property.
+                        // Qualified: bare `selected` is the parameter.
                         .semantics { this.selected = colour == current },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -426,18 +413,11 @@ private fun ColourPicker(current: ThemeColor, onSelect: (ThemeColor) -> Unit) {
     }
 }
 
-/**
- * Black or white, whichever the tick will actually be visible in.
- *
- * The swatches span light amber to deep indigo, and the wallpaper one can be
- * anything at all, so a fixed tick colour disappears on some of them.
- * Luminance is the sRGB relative-luminance formula; 0.5 is about where a mid
- * grey stops reading as dark.
- */
+/** Black or white, whichever shows on [background] (sRGB relative luminance). */
 private fun contentColorOn(background: Color): Color =
     if (background.luminance() > 0.5f) Color.Black else Color.White
 
-/** [tag] goes on the radio for the same reason it goes on the switch above. */
+/** [tag] goes on the radio, as on the switch below. */
 @Composable
 private fun ChoiceRow(
     label: String,
@@ -487,12 +467,7 @@ internal fun ActionRow(title: String, description: String, tag: String, onClick:
     }
 }
 
-/**
- * [tag] lands on the switch and not on the row, even though both toggle the
- * setting. The switch is the node that carries `checked` into the accessibility
- * tree, so tagging it makes one query answer both "where do I tap this" and
- * "what is it set to now"; a tag on the row answers only the first.
- */
+/** [tag] goes on the switch, the node that carries `checked`. */
 @Composable
 private fun SwitchRow(
     title: String,

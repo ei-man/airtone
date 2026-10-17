@@ -5,14 +5,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The controller is simulated against a fake clock rather than a real one, so
- * hours of drift can be checked in milliseconds and the results are exact.
- *
- * Each test models the same physical situation: the capture device runs at some
- * true rate that is not quite nominal, the resampler produces
- * `input × ratio` output frames, and wall time advances at exactly one second
- * per second. Convergence means the output rate settles on the output sample
- * rate against that wall clock.
+ * The controller against a simulated clock, so hours run in milliseconds: a
+ * capture rate slightly off nominal, `input × ratio` output frames, and exact
+ * wall time. Converged means the output rate matches the sample rate.
  */
 class DriftControllerTest {
 
@@ -20,11 +15,7 @@ class DriftControllerTest {
     private val nominalInputRate = 48_000
     private val nominal = outputRate.toDouble() / nominalInputRate
 
-    /**
-     * Runs [seconds] of simulated streaming where the capture hardware actually
-     * runs [inputPpm] parts per million away from nominal, and returns the
-     * controller.
-     */
+    /** [seconds] of streaming with capture [inputPpm] off nominal. */
     private fun simulate(
         seconds: Int,
         inputPpm: Double,
@@ -64,11 +55,7 @@ class DriftControllerTest {
         )
     }
 
-    /**
-     * The one that matters: a fast capture clock produces too many output
-     * frames per second of wall time, and only a standing ratio trim can hold
-     * that at zero. Proportional control alone would leave a permanent offset.
-     */
+    /** Only a standing trim holds a fast clock at zero; proportional alone leaves an offset. */
     @Test
     fun `a fast capture clock is corrected to a standing trim`() {
         val controller = simulate(seconds = 3_600, inputPpm = 200.0)
@@ -104,11 +91,7 @@ class DriftControllerTest {
         assertEquals(0, controller.discontinuities)
     }
 
-    /**
-     * Without correction the same session ends seconds out. This is the
-     * comparison the whole mechanism exists for, so it is asserted rather than
-     * assumed.
-     */
+    /** Without correction the same session ends seconds out. */
     @Test
     fun `uncorrected drift over four hours is seconds not milliseconds`() {
         val hours = 4.0
@@ -164,21 +147,10 @@ class DriftControllerTest {
     }
 
     /**
-     * The capture thread is descheduled between producing frames and reading
-     * the clock, so every reading carries a few milliseconds of jitter that is
-     * not drift. On hardware, unfiltered, this swung the trim across 170 ppm on
-     * consecutive seconds while the underlying clock had not moved at all.
-     */
-    /**
-     * Runs a correct clock but reads it at instants that are late by varying
-     * amounts, which is what a descheduled capture thread produces: the frames
-     * did arrive, the reading of when simply slipped. Returns the worst trim
-     * the controller reached once past its opening transient.
-     *
-     * The loop is closed — the ratio the controller returns determines the next
-     * second's output — because an open loop leaves the integral no way to
-     * settle and would wind up against any bias in the jitter, which is an
-     * artefact of the harness rather than a property of the controller.
+     * A correct clock read late by varying amounts, as a descheduled capture
+     * thread does (unfiltered, on hardware, this swung the trim 170 ppm). Returns
+     * the worst trim after the opening transient. Closed loop, or the integral
+     * would wind up against bias in the harness's jitter.
      */
     private fun worstTrimUnderJitter(
         jitterMillis: List<Int>,
@@ -208,11 +180,7 @@ class DriftControllerTest {
     /** A few milliseconds of slip, which is what a plugged-in phone shows. */
     private val mildJitter = listOf(0, 3, -3, 4, -2, 3, -4, 2, -3, 3, -3, 2)
 
-    /**
-     * Ten times worse, which is what the same phone shows off the charger with
-     * the screen off: the governor stops holding clocks up and the audio thread
-     * is scheduled far less predictably.
-     */
+    /** Ten times worse: the same phone off the charger with the screen off. */
     private val heavyJitter = listOf(0, 25, -18, 30, -22, 15, -28, 20, -15, 24, -30, 12)
 
     @Test
@@ -230,11 +198,7 @@ class DriftControllerTest {
         )
     }
 
-    /**
-     * The trim has to stay well inside the clamp even on the bad clock: at the
-     * clamp the controller has stopped controlling and real drift would go
-     * uncorrected behind the noise.
-     */
+    /** Well inside the clamp even then: at the clamp it stops controlling. */
     @Test
     fun `heavy scheduling jitter still leaves the trim far from the clamp`() {
         val worst = worstTrimUnderJitter(heavyJitter, DriftController.ERROR_SMOOTHING)

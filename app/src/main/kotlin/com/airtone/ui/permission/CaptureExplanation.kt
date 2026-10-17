@@ -10,22 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
 /**
- * Explains the screen-capture consent before Android asks for it.
- *
- * The system dialog says *"AirTone will start capturing everything displayed
- * on your screen"*. For an app that only wants audio that is alarming, and
- * without this nothing tells the user why it is being asked — which makes
- * abandoning the app an entirely reasonable response.
- *
- * The reason is genuine and worth stating plainly: `MediaProjection` is the
- * only API Android offers for recording another app's audio. There is no
- * audio-only variant of the permission or of the dialog. AirTone reads the
- * audio stream and never the pixels.
- *
- * Shown until the user has been through it once, not every session. Android 14
- * requires fresh consent for *every* session, so the system dialog is
- * unavoidable each time; repeating a full explanation alongside it would just
- * become something to dismiss without reading.
+ * Explains, once, why Android's consent dialog says AirTone will capture the
+ * screen: `MediaProjection` is the only way to record another app's audio, and
+ * it has no audio-only variant.
  */
 @Composable
 fun CaptureExplanationDialog(

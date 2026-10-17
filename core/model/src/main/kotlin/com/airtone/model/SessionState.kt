@@ -1,12 +1,6 @@
 package com.airtone.model
 
-/**
- * One receiver's place in the session.
- *
- * A session can hold several of these at once and they do not move in step: a
- * speaker can be reconnecting while the others play, and one that fails does
- * not end the session for the rest.
- */
+/** One receiver's place in the session; each moves through its stages alone. */
 data class ReceiverStatus(
     val receiver: Receiver,
     val stage: Stage,
@@ -23,25 +17,14 @@ data class ReceiverStatus(
         data object Streaming : Stage
 
         /**
-         * The link died and is being rebuilt, with capture still running.
-         *
-         * Kept distinct from [Connecting] because the two mean opposite things to
-         * the person holding the phone: connecting is something they just asked
-         * for, reconnecting is their music having stopped for a reason they did
-         * not cause. Saying so — and saying it is being handled — is the
-         * difference between waiting and going to look for the problem.
+         * The link died and is being rebuilt. Not [Connecting]: the user didn't
+         * ask for this, and should know it is being handled.
          */
         data class Reconnecting(val attempt: Int) : Stage
 
         /**
-         * [isBusy] separates "another device is already streaming to this
-         * receiver" from a genuine fault, because it is the one failure the user
-         * can act on directly.
-         *
-         * [message] is written for the person reading it. [technicalDetail] is the
-         * underlying exception text, shown only when technical details are switched
-         * on — it is genuinely useful, and it is not something to put in front of
-         * someone who wanted to play music.
+         * [isBusy]: another device is streaming to it, which the user can act on.
+         * [technicalDetail] is the exception text, shown only in Advanced mode.
          */
         data class Failed(
             val message: String,
@@ -61,14 +44,7 @@ sealed interface SessionState {
     /** True while audio is, or is meant to be, flowing to at least one receiver. */
     val isActive: Boolean get() = this is Active
 
-    /**
-     * The receivers that have not failed.
-     *
-     * These accessors deliberately return [ReceiverStatus] and not [Receiver]:
-     * the banner, the notification and the list all need the stage as well as
-     * the device, and a parallel bare-receiver accessor is the one somebody
-     * reaches for by accident and then renders without a state.
-     */
+    /** The receivers that have not failed, with their stages. */
     val activeReceivers: List<ReceiverStatus> get() = receivers.filter { it.isLive }
 
     val streamingReceivers: List<ReceiverStatus>
@@ -82,30 +58,17 @@ sealed interface SessionState {
 
     data object Idle : SessionState
 
-    /**
-     * Capture is running and every receiver in [receivers] is somewhere between
-     * connecting and playing.
-     *
-     * The depth and the rate sit here rather than on each receiver because they
-     * describe the stream, not the link: there is one packet, stamped once, and
-     * every receiver holds it to the same depth.
-     */
+    /** Capture is running. Depth and rate are the stream's, shared by every receiver. */
     data class Active(
         override val receivers: List<ReceiverStatus>,
-        /**
-         * The depth actually being held, which is what a person can judge. Null
-         * until the first handshake has answered and there is a real figure.
-         */
+        /** The depth actually held; null until the first handshake answers. */
         val bufferFrames: Int?,
         val sampleRate: Int,
     ) : SessionState
 
     /**
-     * The session as a whole could not start or could not go on — capture was
-     * refused, or the last remaining receiver went away.
-     *
-     * A single receiver failing out of several is not this; that is
-     * [ReceiverStatus.Stage.Failed] inside a still-[Active] session.
+     * The whole session failed: capture refused, or the last receiver gone. One
+     * receiver failing is [ReceiverStatus.Stage.Failed].
      */
     data class Failed(
         val receiver: Receiver?,

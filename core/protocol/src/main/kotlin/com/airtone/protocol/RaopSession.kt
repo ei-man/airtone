@@ -21,39 +21,25 @@ import kotlin.random.Random
  * One streaming session to a receiver: RTSP control plus the three UDP
  * channels RAOP uses.
  *
- * Audio is sent as it is captured, in real time. The receiver plays
- * `latencyFrames` behind the newest packet, so that gap is its buffer and
- * fills naturally at start-up without us having to burst.
+ * Audio is sent in real time as it is captured; the receiver plays
+ * `latencyFrames` behind the newest packet.
  *
- * A session does not own its RTP timeline. Every packet's timestamp is passed
- * in by the caller, so several sessions can be driven from one counter and play
- * the same frame at the same instant; [open] takes that counter, and
- * [nextTimestamp] reports where this session has got to. A lone session is just
- * the case where the group has one member.
+ * The caller supplies every packet's timestamp, so one counter can drive
+ * several sessions that play the same frame at the same instant.
  *
- * Threading: [sendFrames] is called only from the audio thread. [primeTo] is
- * called from the thread that opened or joined the session, never the audio
- * thread. RTSP calls can also come from the UI (volume) and the keep-alive
- * thread, so they are serialised on [rtspLock]; the socket and its CSeq counter
- * are not reentrant.
+ * Threading: [sendFrames] runs on the audio thread, [primeTo] on the thread
+ * that opened or joined the session. RTSP calls also come from the UI and the
+ * keep-alive, so they are serialised on [rtspLock].
  */
 class RaopSession(
     private val receiver: Receiver,
     password: String? = null,
     private val log: ProtocolLog,
-    /**
-     * Forces the first format tried, from the settings override. Null means
-     * follow what the receiver advertises.
-     */
+    /** The first format to try, from settings; null follows the receiver. */
     private val codecOverride: AudioCodec? = null,
     /** How far ahead of playback to run; see [BufferDepth]. */
     private val bufferDepth: BufferDepth = BufferDepth.DEFAULT,
-    /**
-     * Called once when the link to the receiver is judged dead; see
-     * [startKeepAlive] for what counts. The session does not act on it
-     * itself: reconnecting means re-resolving the receiver and rebuilding the
-     * capture pipeline, which is the service's business, not the protocol's.
-     */
+    /** Called once when the link is judged dead ([startKeepAlive]); the caller reconnects. */
     private val onLinkFailure: (Throwable) -> Unit = {},
     /** Which AirPlay to speak; see [AirPlayVersion]. */
     private val airPlayVersion: AirPlayVersion = AirPlayVersion.AUTOMATIC,
@@ -68,10 +54,9 @@ class RaopSession(
     private val rtspLock = Any()
 
     /**
-     * Held for each packet built and sent, and to free the encoder. The audio
-     * thread fans out over a snapshot of the group, so a session being closed
-     * can still be mid-packet; freeing the native encoder under it would be a
-     * use-after-free.
+     * Held per packet and to free the encoder: a session being closed can still
+     * be mid-packet on the audio thread, and freeing the native encoder under it
+     * would be a use-after-free.
      */
     private val sendLock = Any()
 
@@ -90,14 +75,8 @@ class RaopSession(
     private var isFirstSync = true
 
     /**
-     * The RTP time of the next packet this session will send.
-     *
-     * Set by [open] — from the NTP clock for a first session, from the group's
-     * counter for a joiner — and advanced by every [sendFrames]. Read from
-     * another thread while a join catches up, hence volatile.
-     *
-     * Not seeded randomly: every path through [open] overwrites it before a
-     * packet goes out, and a random start would only mask a path that did not.
+     * The RTP time of the next packet. Set by [open] (from the NTP clock, or the
+     * group's counter for a joiner) and advanced by every send.
      */
     @Volatile override var nextTimestamp: Int = 0
         private set
@@ -106,19 +85,13 @@ class RaopSession(
     override val sampleRate: Int get() = receiver.capabilities.sampleRate
 
     /**
-     * The buffer depth the receiver reported at RECORD, or null if it reported
-     * none, which is usual. Kept distinct from
-     * [targetLatencyFrames] so the UI never presents our own default as
-     * something the receiver said.
+     * The depth the receiver reported at RECORD; usually null. Kept apart from
+     * [targetLatencyFrames] so the UI never shows our default as the receiver's.
      */
     var advertisedLatencyFrames: Int? = null
         private set
 
-    /**
-     * The depth actually held, after applying the buffer-depth setting. This is
-     * what goes in SYNC and what the priming fills, so it is the real answer to
-     * "how far ahead of the speaker are we".
-     */
+    /** The depth actually held: what SYNC states and priming fills. */
     override var targetLatencyFrames: Int = 0
         private set
 
@@ -151,17 +124,12 @@ class RaopSession(
 
     private lateinit var packetBuffer: ByteArray
 
-    /**
-     * The last packets sent, so a receiver that missed one can have it again.
-     * Sized from the buffer depth: a receiver can only usefully ask for
-     * something still inside its own buffer.
-     */
+    /** The last packets sent, for resends; as deep as the receiver's buffer. */
     private var packetRing: PacketRing? = null
 
     /** Scratch for a retransmission: the wrapper plus the original packet. */
     private lateinit var retransmitBuffer: ByteArray
 
-    /** Packets sent so far, for the statistics view. */
     @Volatile override var packetsSent: Long = 0L
         private set
 
@@ -169,28 +137,17 @@ class RaopSession(
     @Volatile var resendRequests: Long = 0L
         private set
 
-    /** Packets actually put back on the wire in answer to those requests. */
+    /** Packets put back on the wire in answer. */
     @Volatile var packetsResent: Long = 0L
         private set
 
-    /**
-     * Requests for packets the ring had already evicted.
-     *
-     * Distinct from a plain resend request on purpose: a served request is a
-     * dropout avoided, a miss is a dropout that will be heard. A rising miss
-     * count means the ring is too shallow for the loss pattern, which is a
-     * different problem from packet loss itself.
-     */
+    /** Requests for packets already evicted: each one is an audible dropout. */
     @Volatile var resendMisses: Long = 0L
         private set
 
     /**
-     * Round trip of the last RTSP keep-alive, or null before the first one.
-     *
-     * This is TCP rather than the audio path, so it overstates a lossy link
-     * slightly — but it is a real measurement against the real receiver, and
-     * RAOP gives the sender nothing better: the receiver queries our clock and
-     * keeps the resulting offset to itself.
+     * Round trip of the last RTSP keep-alive. TCP, not the audio path, but RAOP
+     * gives the sender nothing better.
      */
     @Volatile var roundTripMillis: Double? = null
         private set
@@ -199,17 +156,14 @@ class RaopSession(
     @Volatile var timingRequests: Long = 0L
         private set
 
-    /**
-     * True while the RTSP channel has stopped answering but audio is still
-     * going out. Reported rather than acted on: see [startKeepAlive].
-     */
+    /** RTSP has stopped answering but audio still goes out; see [startKeepAlive]. */
     @Volatile var controlChannelDegraded: Boolean = false
         private set
 
     @Volatile var syncsSent: Long = 0L
         private set
 
-    /** Audio bytes on the wire, headers included. Drives the bitrate reading. */
+    /** Audio bytes on the wire, headers included. */
     @Volatile override var bytesSent: Long = 0L
         private set
 
@@ -218,23 +172,12 @@ class RaopSession(
      * [ReceiverBusyException], [AuthenticationException] or
      * [RaopProtocolException] on failure.
      *
-     * With no arguments this session anchors its own timeline: the counter
-     * starts from the NTP clock, the depth comes from the buffer-depth
-     * setting, and priming lands it at `anchor + depth`.
+     * Without group arguments the session anchors its own timeline from the NTP
+     * clock. With them it joins: it starts [groupLatencyFrames] behind
+     * [groupTimestamp] and primes forward to stand where the group is.
      *
-     * With both arguments it joins an existing one. [groupTimestamp] is the RTP
-     * time the group's next packet will carry and [groupLatencyFrames] the
-     * depth every member of the group holds; the counter starts
-     * [groupLatencyFrames] behind and primes forward, so it finishes standing
-     * exactly where the group is. Both or neither: a joiner that negotiated its
-     * own depth would be told to play the same frame at a different instant,
-     * which is an echo.
-     *
-     * [initialVolumeLevel] is written to the receiver during the handshake, in
-     * the order a working sender uses, so the speaker never plays a note at a
-     * level nobody chose. Required, and with no default of its own: what an
-     * unheard-of speaker should start at is the app's policy, not the
-     * protocol's.
+     * [initialVolumeLevel] is written during the handshake, so the speaker
+     * never plays at a level nobody chose.
      */
     fun open(
         groupTimestamp: Int? = null,
@@ -247,9 +190,7 @@ class RaopSession(
         try {
             negotiate(groupTimestamp, groupLatencyFrames, initialVolumeLevel)
         } catch (t: Throwable) {
-            // The caller never gets a session that failed to open, so nobody
-            // else will free its sockets, threads and encoder. Not running, so
-            // no TEARDOWN and no read timeout spent on it.
+            // Nobody else will free it. Not running, so no TEARDOWN is sent.
             running = false
             close()
             throw t
@@ -282,14 +223,9 @@ class RaopSession(
             }
         }
 
-        // An advertised format is a candidate, not a promise: see
-        // Capabilities.codecPreferenceOrder for why ALAC leads.
-        //
-        // An override goes to the front of the queue even if the receiver never
-        // advertised it — the whole reason the override exists is that what a
-        // receiver advertises and what it will actually play are different
-        // questions. The remaining candidates stay as fallbacks, so a bad
-        // override cannot leave the user unable to stream at all.
+        // An override goes first even if not advertised, since advertising and
+        // playing differ (Capabilities.codecPreferenceOrder). The rest stay as
+        // fallbacks, so a bad override can't stop streaming altogether.
         val advertised = capabilities.codecPreferenceOrder
         val candidates = buildList {
             codecOverride?.let { add(it) }
@@ -310,8 +246,7 @@ class RaopSession(
             } catch (e: ReceiverBusyException) {
                 throw e // Retrying with another codec cannot help.
             } catch (e: ReceiverUnreachableException) {
-                throw e // No connection means no codec can be tried; let the
-                // reconnect layer retry the link rather than burning candidates.
+                throw e // A link fault: no codec can help.
             } catch (e: AuthenticationException) {
                 throw e
             } catch (e: Exception) {
@@ -337,27 +272,9 @@ class RaopSession(
         packetBuffer = ByteArray(RaopPackets.AUDIO_HEADER_BYTES + encoder.maxPayloadBytes)
         payloadScratch = ByteArray(encoder.maxPayloadBytes)
 
-        // Two channels, not capabilities.channels, and that is a decision
-        // rather than an oversight.
-        //
-        // We always send stereo: both encoders are constructed above without a
-        // channel argument and so default to two (PayloadEncoder.kt), the SDP
-        // advertises L16/../2, and the capture itself is stereo. `ch` is parsed
-        // and shown in the details view; it is deliberately not acted on.
-        //
-        // Refusing a receiver that advertises `ch=1` would be the tidy-looking
-        // move and is the wrong one. An advertised value is a candidate, not a
-        // promise -- see Capabilities.codecPreferenceOrder for `cn`, where a
-        // receiver advertising PCM accepts the whole handshake and plays
-        // silence. A receiver claiming mono may well take
-        // stereo happily, and refusing on the strength of a TXT key would lock
-        // out working hardware to fix a fault nobody has observed. Downmixing
-        // instead would mean a mix step, single-channel encoders and a
-        // different SDP, for hardware that has never appeared on the network.
-        //
-        // So: send stereo, and say so in the log when the receiver asked for
-        // something else, so that if a mono receiver ever does misbehave the
-        // first clue points here.
+        // Always stereo, whatever `ch` says: an advertised value is a candidate,
+        // not a promise, and refusing on a TXT key would lock out hardware that
+        // plays stereo fine. Logged, so a mono receiver that misbehaves points here.
         silenceScratch = ShortArray(RaopPackets.FRAMES_PER_PACKET * 2)
         if (capabilities.channels != 2) {
             log.log(
@@ -379,37 +296,30 @@ class RaopSession(
 
         client.announce(buildSdp())
 
-        // The timing responder must be live *before* SETUP. Receivers probe
-        // the advertised timing port as part of handling SETUP and wait for a
-        // reply before answering; with nothing listening they simply never
-        // respond, which looks identical to the request being ignored.
+        // Live before SETUP: receivers query our clock while handling it, and
+        // never answer if nothing replies.
         running = true
         startResponders()
 
         serverPorts = client.setup(controlSocket.localPort, timingSocket.localPort)
         log.log(LogCategory.RTSP, "server ports: audio=${serverPorts.audio} control=${serverPorts.control} timing=${serverPorts.timing}")
 
-        // For a joiner the reply is recorded and not consulted — the depth is
-        // already the group's. The field is still populated because it is what
-        // the UI shows as the receiver's own word, and "it did not say" has to
-        // stay distinguishable from "nobody asked".
+        // Recorded for the UI even for a joiner, whose depth is the group's.
         advertisedLatencyFrames = client.record(sequence, nextTimestamp)
         settleDepth(groupLatencyFrames)
         startStreaming(groupTimestamp)
         sendInitialParameters(initialVolumeLevel)
 
-        // Last, once nothing else will use the control connection from this
-        // thread: it shares the socket, and a handshake slower than one
-        // interval would otherwise have two threads reading the same stream.
+        // Last: it shares the control socket with the handshake.
         keepAliveThread = startKeepAlive(linkTimings.keepAliveIntervalMillis) { client.keepAlive() }
     }
 
     /**
      * AirPlay 2 with transient pairing and NTP timing, ALAC only.
      *
-     * Modelled on pyatv's sender. ALAC because receivers' `/info` commonly
-     * lists only ALAC and AAC-LC, and PCM then stalls stream SETUP.
-     * NTP rather than PTP because PTP needs UDP 319/320, which an app cannot bind.
+     * Modelled on pyatv's sender. ALAC because `/info` commonly lists only ALAC
+     * and AAC-LC, and PCM then stalls stream SETUP. NTP because PTP needs UDP
+     * 319/320, which an app can't bind.
      */
     private fun openAirPlay2(groupTimestamp: Int?, groupLatencyFrames: Int?, initialVolumeLevel: Int) {
         val capabilities = receiver.capabilities
@@ -460,8 +370,7 @@ class RaopSession(
                 "isMultiSelectAirPlay" to true,
                 "groupContainsGroupLeader" to false,
                 "macAddress" to deviceId,
-                // pyatv's identity, which the receiver accepted; the AirPlay 1
-                // path presents itself as iTunes for the same reason.
+                // pyatv's identity, which receivers accept.
                 "model" to "iPhone14,3",
                 "name" to "AirTone",
                 "osBuildVersion" to "20F66",
@@ -521,9 +430,8 @@ class RaopSession(
         // The receiver keeps this channel open and expects /feedback on it.
         keepAliveThread = startKeepAlive(FEEDBACK_INTERVAL_MILLIS) { client.feedback() }
 
-        // A receiver woken by AirPlay 2 can apply its own stored level as it
-        // switches to the stream, after ours, so the level goes once more
-        // after the switch has settled -- unless the user has moved it since.
+        // A receiver woken by AirPlay 2 can apply its stored level after ours,
+        // so send it again once settled, unless the user has moved it since.
         thread(name = "airplay2-volume", isDaemon = true) {
             Thread.sleep(VOLUME_REASSERT_DELAY_MILLIS)
             if (running && volumeChanges == 0) {
@@ -535,10 +443,9 @@ class RaopSession(
     }
 
     /**
-     * HomeKit pair-setup M1-M4 with the fixed transient PIN, which yields a
-     * shared secret without storing a pairing. Retried because the SRP byte
-     * conventions of the two sides can disagree on a value with a leading zero;
-     * a fresh key pair makes that vanishingly unlikely twice.
+     * HomeKit pair-setup M1-M4 with the transient PIN: a shared secret without a
+     * stored pairing. Retried because the two sides' SRP encodings can disagree
+     * on a value with a leading zero.
      */
     private fun pairTransient(): ByteArray {
         var lastError = "no attempt"
@@ -581,27 +488,21 @@ class RaopSession(
         try {
             client.connect(readTimeoutMillis = linkTimings.rtspReadTimeoutMillis)
         } catch (e: java.io.IOException) {
-            // A connect failure is a property of the link, not the codec, so it
-            // must not consume a codec candidate in the negotiation loop.
+            // A link fault, so it must not use up a codec candidate.
             throw ReceiverUnreachableException(receiver.displayName, e)
         }
     }
 
     private fun anchorTimeline(groupTimestamp: Int?, groupLatencyFrames: Int?) {
         if (groupLatencyFrames != null) {
-            // A joiner takes the group's depth as given, before RECORD rather
-            // than after it, because the counter it starts from is derived from
-            // the depth and RECORD has to be told where the stream starts.
+            // Before RECORD, which needs the start the depth determines.
             require(groupLatencyFrames % RaopPackets.FRAMES_PER_PACKET == 0) {
                 "group depth $groupLatencyFrames is not a whole number of packets"
             }
             targetLatencyFrames = groupLatencyFrames
             nextTimestamp = RtpClock.joinStart(groupTimestamp!!, targetLatencyFrames)
         } else {
-            // Anchor the frame counter to the NTP clock rather than starting it at
-            // random, so both clocks describe the same instant. Receivers can then
-            // relate a packet's timestamp to wall time directly, without having to
-            // rely solely on the offset carried in SYNC.
+            // From the NTP clock, so a timestamp relates to wall time directly.
             nextTimestamp = NtpTime.toRtpTimestamp(NtpTime.now(), receiver.capabilities.sampleRate)
         }
     }
@@ -609,11 +510,8 @@ class RaopSession(
     private fun settleDepth(groupLatencyFrames: Int?) {
         val capabilities = receiver.capabilities
         if (groupLatencyFrames == null) {
-            // Rounded down to a whole number of packets at the point of
-            // assignment, so the prime and every later join catch-up move the
-            // counter in packet-sized steps and a joiner priming from
-            // `group - depth` can land on the group's timestamp exactly. At the
-            // 2 s default this is 88000 frames, not 88200.
+            // Whole packets, so a joiner priming from `group - depth` lands on
+            // the group's timestamp exactly.
             targetLatencyFrames = RtpClock.alignDown(bufferDepth.framesFor(capabilities.sampleRate))
         }
         log.log(
@@ -628,40 +526,31 @@ class RaopSession(
     }
 
     private fun startStreaming(groupTimestamp: Int?) {
-        // Only as deep as the buffer: the receiver cannot usefully ask for a
-        // packet it has already played past. One extra packet of slack absorbs
-        // a request that arrives just as the oldest slot is being reused.
+        // As deep as the buffer, plus slack for a request racing slot reuse.
         val ringPackets = targetLatencyFrames / RaopPackets.FRAMES_PER_PACKET + 2
         packetRing = PacketRing(ringPackets, packetBuffer.size)
         retransmitBuffer = ByteArray(RaopPackets.RETRANSMIT_HEADER_BYTES + packetBuffer.size)
         RaopPackets.writeRetransmitHeader(retransmitBuffer)
         log.log(LogCategory.RETX, "retransmit ring holds ${packetRing!!.capacity} packets")
 
-        // Both paths prime the same distance. For a joiner the target is the
-        // group's own counter — `joinStart` put us exactly that far behind it —
-        // so this lands the session standing where every other member already is.
+        // A joiner primes to the group's counter, `joinStart` having put it one
+        // depth behind.
         val primed = groupTimestamp ?: (nextTimestamp + targetLatencyFrames)
 
-        // Anchor the clock before any audio, so the receiver knows when the
-        // first packet is meant to play: now, since the prime is a burst. Stated
-        // for where priming ends, so it agrees with every SYNC after it.
+        // Before any audio, and for where priming ends, so it agrees with every
+        // later SYNC.
         sendSync(primed)
         primeTo(primed)
     }
 
     private fun sendInitialParameters(initialVolumeLevel: Int) {
-        // Order copied from a sender proven to work on this hardware:
-        // progress first, then metadata, then volume. Receivers use progress to
-        // decide there is anything to play at all, and one that never receives
-        // it can accept the whole session and still stay silent.
+        // Progress, metadata, volume, as working senders do. A receiver that
+        // never gets progress can accept the session and stay silent.
         client.setProgress(start = nextTimestamp, current = nextTimestamp, end = nextTimestamp)
         sendMetadata(title = "AirTone", artist = "System audio", album = null)
 
-        // Written, never read back. The sender owns the level: the app shows a
-        // slider for a speaker long before there is a session to ask, so the
-        // remembered level is the only one it can offer beforehand, and a
-        // session that adopted the speaker's instead would contradict the
-        // slider the user just set.
+        // Written, never read back: the app owns the level, and shows it before
+        // any session exists.
         volumeLevel = initialVolumeLevel.coerceIn(0, 100)
         client.setVolume(AirPlayVolume.levelToDecibels(volumeLevel))
         log.log(LogCategory.RTSP, "initial volume level $volumeLevel")
@@ -671,12 +560,8 @@ class RaopSession(
     @Volatile private var volumeChanges = 0
 
     /**
-     * Encodes and sends one packet worth of interleaved 16-bit frames, stamped
+     * Encodes and sends one packet of interleaved 16-bit frames, stamped
      * [rtpTimestamp]. [frames] must be [RaopPackets.FRAMES_PER_PACKET].
-     *
-     * The timestamp is the caller's to choose rather than this session's to
-     * count, so one counter can drive several sessions and every receiver plays
-     * the same frame at the same instant.
      */
     override fun sendFrames(pcm: ShortArray, frames: Int, rtpTimestamp: Int) {
         synchronized(sendLock) {
@@ -684,10 +569,7 @@ class RaopSession(
             try {
                 emit(pcm, frames, rtpTimestamp)
             } catch (e: java.io.IOException) {
-                // UDP normally fails silently, so a send that actually throws
-                // means the route is gone -- Wi-Fi dropped, or the interface
-                // changed under an access-point roam. Worth a reconnect, not
-                // worth killing the capture over.
+                // UDP fails silently, so a throw means the route is gone: reconnect.
                 reportLinkFailure(e)
             }
         }
@@ -716,14 +598,11 @@ class RaopSession(
             end + AUDIO_NONCE_TRAILER_BYTES
         }
 
-        // Kept before the send rather than after, so a packet lost to a
-        // transient send error is still available to retransmit.
+        // Before the send, so a packet lost to a send error can still be resent.
         packetRing?.store(sequence, packetBuffer, total)
 
-        // Advanced before the send, not after it. This slot is spent either
-        // way, and a failed send that left the counter behind would anchor the
-        // next sendSync() one packet in the past -- and would stall primeTo,
-        // which advances only by watching this field.
+        // Before the send: the slot is spent either way, and a counter left
+        // behind would skew the next SYNC and stall primeTo.
         nextTimestamp = rtpTimestamp + frames
 
         audioSocket.send(DatagramPacket(packetBuffer, total, address, serverPorts.audio))
@@ -754,14 +633,8 @@ class RaopSession(
     }
 
     /**
-     * The one metadata push there is: a fixed title sent during the handshake.
-     * Called only from [openWith].
-     *
-     * There is deliberately no path for real track information. Reading what
-     * another app is playing needs `MediaSessionManager`, which needs an
-     * enabled `NotificationListenerService`, which needs the user to grant
-     * notification access in Settings. That grant is not worth asking for on
-     * top of everything else this app already has to request.
+     * A fixed title, sent during the handshake. No real track information:
+     * reading it needs notification access, not worth asking for.
      */
     private fun sendMetadata(title: String?, artist: String?, album: String?) {
         if (!receiver.capabilities.metadata.text) return
@@ -782,13 +655,11 @@ class RaopSession(
         val wasRunning = running
         running = false
         closed = true
-        // Wakes the keep-alive out of its sleep so it exits now rather than up
-        // to one interval later. The receive loops exit when their sockets close.
+        // Wakes the keep-alive so it exits now; the receive loops end with their sockets.
         keepAliveThread?.interrupt()
         keepAliveThread = null
 
-        // Only tear down a session that actually started; otherwise this
-        // blocks for a full read timeout on an unresponsive receiver.
+        // Only if started: otherwise it waits a full read timeout for nothing.
         if (wasRunning) synchronized(rtspLock) { runCatching { client.teardown() } }
         runCatching { client.close() }
         eventChannel?.close()
@@ -809,24 +680,12 @@ class RaopSession(
     /**
      * Sends silence until [nextTimestamp] reaches [target].
      *
-     * SYNC tells the receiver to play the frame from `latencyFrames` ago, but a
-     * live capture has no audio that old: the first frame we can send is the
-     * one being captured now. Without priming, the receiver waits for data at a
-     * playback point that will never arrive and stays silent -- while still
-     * reporting itself as playing and never asking for retransmission, which
-     * makes the fault invisible from the sender's side.
+     * SYNC asks for the frame from `latencyFrames` ago, which live capture
+     * doesn't have. Unprimed, the receiver waits for it and stays silent while
+     * reporting itself playing. Priming also walks a joiner forward to the
+     * group in a burst. The gap must be whole packets.
      *
-     * Sending exactly `latencyFrames` of silence up front puts real audio
-     * `latencyFrames` ahead of the playback point, which is the buffer depth.
-     *
-     * The same mechanism is what lets a receiver join a stream already running:
-     * silence is not only cheaper than real time, it is *free* of real time, so
-     * a session minutes behind the group can be walked forward to it in a
-     * burst. The gap must be a non-negative whole number of packets — which is
-     * why the depth is aligned where it is assigned.
-     *
-     * Called from the thread that opened or joined the session, never the audio
-     * thread: this blocks for as long as the burst takes.
+     * Blocks for the burst, so never on the audio thread.
      */
     override fun primeTo(target: Int) {
         val gap = RtpClock.framesBetween(nextTimestamp, target)
@@ -835,15 +694,11 @@ class RaopSession(
             "priming gap of $gap frames is not a whole number of packets"
         }
 
-        // Equality, not ordering: the counter wraps, so "have we gone past it"
-        // has no answer that survives the boundary while "are we exactly there"
-        // does.
+        // Equality, not ordering: the counter wraps.
         //
-        // A send that fails here fails the handshake or the join, and the
-        // caller deals with it. Reporting it as a link failure instead would
-        // send a session nobody has adopted yet down the reconnect path -- and
-        // since a session reports once, the adopted one could never report
-        // again: silent forever, and shown as streaming.
+        // A failed send here fails the handshake, not the link: a session
+        // reports a link failure once, and one spent before adoption would
+        // leave it silent but shown as streaming.
         var sent = 0
         while (running && nextTimestamp != target) {
             synchronized(sendLock) { emit(silenceScratch, RaopPackets.FRAMES_PER_PACKET, nextTimestamp) }
@@ -858,10 +713,8 @@ class RaopSession(
     }
 
     /**
-     * Discards a failed handshake so the next codec starts from a clean
-     * socket. No TEARDOWN is sent: the session was never established, and a
-     * receiver that just ignored SETUP will ignore TEARDOWN too, costing
-     * another full read timeout before the retry.
+     * Discards a failed handshake so the next codec starts clean. No TEARDOWN:
+     * a receiver that ignored SETUP would ignore it too, costing a read timeout.
      */
     private fun abandonAttempt() {
         running = false
@@ -873,8 +726,7 @@ class RaopSession(
         audioCipher = null
         audioNonceCounter = 0L
         protocolVersion = 1
-        // A failed attempt may have got as far as priming; the next one is a
-        // new stream to the receiver and must be marked as such.
+        // The next attempt is a new stream, even if this one got to priming.
         isFirstPacket = true
         isFirstSync = true
         runCatching { client.close() }
@@ -886,12 +738,7 @@ class RaopSession(
         if (::encoder.isInitialized) runCatching { encoder.close() }
     }
 
-    /**
-     * Once per session, not per attempt: an abandoned attempt's responders
-     * would stay blocked in `receive` on the same sockets, and every fallback
-     * would add another pair. Until [close] they keep answering, which is
-     * harmless between attempts.
-     */
+    /** Once per session, not per attempt, or every fallback would add another pair. */
     private fun startResponders() {
         if (respondersStarted) return
         respondersStarted = true
@@ -908,17 +755,13 @@ class RaopSession(
     private fun buildSdp(): String = buildString {
         val capabilities = receiver.capabilities
         append("v=0\r\n")
-        // iTunes puts the *receiver* in o= and the *sender* in c=, which reads
-        // backwards but is what receivers are built against; do not
-        // "correct" it.
+        // Receiver in o=, sender in c=, as iTunes does. Backwards, but expected.
         append("o=iTunes ${Random.nextInt(Int.MAX_VALUE)} 0 IN IP4 ${receiver.host}\r\n")
         append("s=iTunes\r\n")
         append("c=IN IP4 ${client.localAddress}\r\n")
         append("t=0 0\r\n")
         append("m=audio 0 RTP/AVP 96\r\n")
         encoder.sdpAttributes.forEach { append("a=$it\r\n") }
-        // Encryption is only negotiated when the receiver offers nothing
-        // better; all current target hardware advertises et=0.
         require(capabilities.preferredEncryption?.txtValue == 0) {
             "Only unencrypted RAOP is supported"
         }
@@ -942,9 +785,8 @@ class RaopSession(
     }
 
     /**
-     * Answers the receiver's clock queries. The receiver uses the round trip
-     * to estimate our clock offset, so the reply must be prompt and the
-     * receive timestamp taken as close to arrival as possible.
+     * Answers the receiver's clock queries. It estimates our offset from the
+     * round trip, so reply promptly and timestamp on arrival.
      */
     private fun startTimingResponder() = thread(name = "raop-timing", isDaemon = true) {
         val buffer = ByteArray(RaopPackets.TIMING_BYTES)
@@ -955,8 +797,7 @@ class RaopSession(
                 val receivedAt = NtpTime.now()
                 if (!RaopPackets.isTimingRequest(buffer, packet.length)) continue
 
-                // Timing requests are proof the receiver is engaged with our
-                // clock. Their absence means it never accepted the stream.
+                // None at all means the receiver never accepted the stream.
                 timingRequests++
                 if (timingRequests <= 3) log.log(LogCategory.SYNC, "timing request #$timingRequests from ${packet.address}")
 
@@ -971,17 +812,8 @@ class RaopSession(
     }
 
     /**
-     * Answers the receiver's requests for packets it did not get.
-     *
-     * Wi-Fi loses packets, and one lost audio packet is 8 ms of silence unless
-     * it is replaced in time. The receiver asks by sequence number as soon as it
-     * notices the gap, which is well before its buffer reaches that point, so a
-     * prompt reply is inaudible — this is the mechanism that turns ordinary
-     * packet loss into nothing at all.
-     *
-     * Requests are answered on this thread rather than handed to a worker: the
-     * reply is a copy out of the ring and one datagram, and any queue between
-     * the request and the answer is latency the receiver cannot afford.
+     * Answers the receiver's requests for packets it lost; answered in time,
+     * the loss is inaudible. On this thread, as a queue would only add latency.
      */
     private fun startControlListener() = thread(name = "raop-control", isDaemon = true) {
         val buffer = ByteArray(1024)
@@ -1002,8 +834,7 @@ class RaopSession(
                 packetsResent += served
                 resendMisses += missed
 
-                // Per request, not per packet: a lossy minute can produce
-                // hundreds of these, and the log has to stay readable.
+                // Per request, not per packet, to keep the log readable.
                 log.log(
                     LogCategory.RETX,
                     "resend seq $first x$count: $served sent" +
@@ -1022,16 +853,13 @@ class RaopSession(
         if (length < 0) return false
         val total = RaopPackets.RETRANSMIT_HEADER_BYTES + length
         if (audioCipher != null) {
-            // AirPlay 2 wants the resent packet's own sequence in the wrapper,
-            // as pyatv sends it: with the constant 1 AirPlay 1 gets away with, a
-            // Denon AVC-X3800H asked for the same packet up to seven times.
+            // AirPlay 2 wants the packet's own sequence in the wrapper, as pyatv
+            // sends; with AirPlay 1's constant 1, receivers ask again and again.
             retransmitBuffer[2] = (sequence ushr 8).toByte()
             retransmitBuffer[3] = sequence.toByte()
         }
         return runCatching {
-            // Answered on the control channel, which is where the request came
-            // from and where the receiver expects it; the audio channel has no
-            // way to express "this one is out of order and late".
+            // On the control channel, where the receiver expects it.
             controlSocket.send(
                 DatagramPacket(retransmitBuffer, total, address, serverPorts.control),
             )
@@ -1040,17 +868,14 @@ class RaopSession(
     }
 
     /**
-     * Keeps the RTSP session from timing out, and watches the link.
+     * Keeps the RTSP session alive, and watches the link.
      *
-     * A missed keep-alive is not a dead link: a receiver on weak Wi-Fi can miss
-     * RTSP replies for minutes while playing every packet, and rebuilding the
-     * session each time is silence. So only three things end a session: a send
-     * that fails; the receiver closing
-     * the control connection; and the receiver falling *completely* silent —
-     * no replies, no clock queries, no resend requests — for
-     * [LinkTimings.silenceTimeoutMillis]. That last one is needed because a receiver
-     * whose RAOP process has died leaves the host answering ARP, so sends keep
-     * succeeding.
+     * A missed keep-alive isn't a dead link: on weak Wi-Fi a receiver can miss
+     * RTSP replies for minutes while playing every packet. Only three things end
+     * a session: a failed send, the receiver closing the control connection, or
+     * total silence (no replies, clock queries or resend requests) for
+     * [LinkTimings.silenceTimeoutMillis]. The last catches a dead RAOP process
+     * on a host that still answers ARP, so sends keep succeeding.
      */
     private fun startKeepAlive(intervalMillis: Long, probe: () -> Unit) = thread(name = "raop-keepalive", isDaemon = true) {
         var consecutiveFailures = 0
@@ -1067,8 +892,6 @@ class RaopSession(
             val startNanos = System.nanoTime()
             val result = synchronized(rtspLock) { runCatching { probe() } }
             result.onSuccess {
-                // The full request-to-reply time on the control connection: the
-                // only round trip to the receiver we can actually observe.
                 roundTripMillis = (System.nanoTime() - startNanos) / 1_000_000.0
                 if (consecutiveFailures > 0) {
                     log.log(LogCategory.RTSP, "keep-alive recovered after $consecutiveFailures failure(s)")
@@ -1083,8 +906,7 @@ class RaopSession(
                     "keep-alive failed ($consecutiveFailures): ${error.message}",
                 )
 
-                // A hang-up, unlike silence, never passes: no reply can come on
-                // this connection again.
+                // A hang-up, unlike silence, never passes.
                 if (client.closedByReceiver) {
                     reportLinkFailure(ControlChannelClosedException(receiver.displayName, error))
                     return@thread
@@ -1094,8 +916,7 @@ class RaopSession(
                     silentSinceNanos = System.nanoTime()
                     trafficAtSilence = receiverTraffic()
                     controlChannelDegraded = true
-                    // A stale reading here would be worse than none: the round
-                    // trip is measured on the channel that just stopped working.
+                    // Measured on the channel that just stopped: worse than none.
                     roundTripMillis = null
                     log.log(
                         LogCategory.NET,
@@ -1106,8 +927,7 @@ class RaopSession(
 
                 if (silentSinceNanos != 0L) {
                     if (receiverTraffic() != trafficAtSilence) {
-                        // It spoke. Whatever is wrong with RTSP, the receiver is
-                        // alive and listening, so start counting silence again.
+                        // It spoke, so it's alive: count silence afresh.
                         silentSinceNanos = System.nanoTime()
                         trafficAtSilence = receiverTraffic()
                     } else if (System.nanoTime() - silentSinceNanos >= linkTimings.silenceTimeoutMillis * 1_000_000) {
@@ -1120,10 +940,7 @@ class RaopSession(
         }
     }
 
-    /**
-     * Everything the receiver has sent us, of any kind. Only the total matters:
-     * it is used as a liveness tripwire, not a rate.
-     */
+    /** Everything the receiver has sent us; only changes matter. */
     private fun receiverTraffic(): Long = timingRequests + resendRequests
 
     /** True once the link has been reported dead, so it is reported only once. */
@@ -1133,19 +950,13 @@ class RaopSession(
         if (linkFailureReported || !running) return
         linkFailureReported = true
         log.log(LogCategory.NET, "link to ${receiver.displayName} lost: ${cause.message}")
-        // Dispatched off-thread: this is reached from the audio thread on a
-        // failed send, and the handler reconnects, which must never stall
-        // capture. One receiver going away cannot be allowed to interrupt the
-        // packets still going to the others.
+        // Off-thread: this can be the audio thread, and the handler reconnects.
         thread(name = "raop-link-failure", isDaemon = true) { onLinkFailure(cause) }
     }
 
     private companion object {
         val SYNC_INTERVAL_NANOS = 1_000_000_000L
-        /**
-         * Two missed keep-alives before the channel counts as degraded. One is
-         * routine on Wi-Fi and saying anything about it would be noise.
-         */
+        /** One missed keep-alive is routine on Wi-Fi. */
         const val KEEP_ALIVE_FAILURES_BEFORE_DEGRADED = 2
 
         const val VOLUME_REASSERT_DELAY_MILLIS = 3_000L
@@ -1183,14 +994,8 @@ class LinkTimings(
     /** How long one RTSP request waits for its reply. */
     val rtspReadTimeoutMillis: Int = 10_000,
     /**
-     * How long the receiver may say nothing at all — no RTSP reply, no clock
-     * query, no resend request — before the link is called dead.
-     *
-     * Generous on purpose. It is only reached when every channel has gone
-     * quiet, and the cost of being wrong is a torn-down session that was
-     * playing fine. One that has genuinely gone takes two minutes to be
-     * declared so, which nobody is waiting on, because by then there is no
-     * audio either way.
+     * How long the receiver may say nothing at all before the link is called
+     * dead. Generous: being wrong tears down a session that was playing fine.
      */
     val silenceTimeoutMillis: Long = 120_000L,
 )

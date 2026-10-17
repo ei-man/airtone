@@ -4,10 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * The `am` strings below are the ones real hardware advertises, or the form
- * Apple documents for its own identifiers. The point of the test is less that
- * any single one is right than that the fallback holds: anything unrecognised
- * has to land on [ReceiverKind.SPEAKER] rather than on a confident wrong guess.
+ * `am` strings from real hardware or Apple's documented form. Above all,
+ * anything unrecognised must land on [ReceiverKind.SPEAKER].
  */
 class ReceiverKindTest {
 
@@ -58,12 +56,7 @@ class ReceiverKindTest {
         assertEquals(ReceiverKind.TELEVISION, kind("AppleTV6,2", "Big Speaker"))
     }
 
-    /**
-     * "tv" is read as a whole word, in any case and against any punctuation,
-     * but never out of the middle of a longer one. The cost of the rule is that
-     * "HDTV" is missed; the alternative is a substring match, and nobody can
-     * enumerate the names it would misfire on.
-     */
+    /** "tv" only as a whole word: "HDTV" is missed, but a substring would misfire. */
     @Test
     fun readsTvAsAWordOnly() {
         assertEquals(ReceiverKind.TELEVISION, kind(null, "TV"))

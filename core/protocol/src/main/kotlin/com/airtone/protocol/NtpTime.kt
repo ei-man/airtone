@@ -1,18 +1,9 @@
 package com.airtone.protocol
 
 /**
- * 64-bit NTP timestamps: seconds in the high 32 bits, binary fraction in the
- * low 32.
- *
- * The clock is seeded from wall time but advanced by a monotonic source, which
- * gives both properties we need. Magnitude matters because receivers compare
- * our timestamps against their own clock, and a clock starting near zero looks
- * like 1900; every working RAOP sender reports seconds since the Unix epoch, so
- * we do too. Monotonicity matters because a wall-clock correction mid-session
- * would otherwise jump the stream's timebase.
- *
- * Note this is not true NTP: the 1900 epoch offset is deliberately omitted, to
- * match what real senders put on the wire.
+ * 64-bit NTP timestamps: seconds high, binary fraction low. Seeded from wall
+ * time, advanced monotonically, so a clock correction can't jump the stream.
+ * Unix epoch, not 1900, as real senders do.
  */
 object NtpTime {
 
@@ -36,14 +27,7 @@ object NtpTime {
         return seconds * 1_000_000_000L + (fraction * 1_000_000_000L shr 32)
     }
 
-    /**
-     * Converts an NTP timestamp to an RTP frame counter at [sampleRate].
-     *
-     * Senders derive the stream's initial RTP timestamp this way so that the
-     * two clocks describe the same instant, rather than starting the frame
-     * counter at an arbitrary value. Truncation to 32 bits is intended: RTP
-     * timestamps are 32-bit and wrap.
-     */
+    /** An NTP timestamp as an RTP frame counter at [sampleRate], truncated to 32 bits. */
     fun toRtpTimestamp(ntp: Long, sampleRate: Int): Int {
         val seconds = ntp ushr 32
         val fraction = ntp and 0xFFFFFFFFL

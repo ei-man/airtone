@@ -4,11 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/**
- * Receivers are inconsistent about spacing, case and decimal formatting in
- * parameter bodies, and a failed parse silently leaves the slider showing a
- * stale value.
- */
+/** Receivers vary in spacing, case and decimal formatting. */
 class VolumeParameterTest {
 
     @Test

@@ -6,11 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * TXT decoding is the most receiver-specific part of discovery and the easiest
- * to get subtly wrong, so the records below are modelled on what the target
- * hardware actually advertises.
- */
+/** The records are modelled on what real hardware advertises. */
 class TxtRecordParserTest {
 
     @Test
@@ -44,9 +40,8 @@ class TxtRecordParserTest {
     }
 
     /**
-     * ALAC leads even when PCM is advertised. A Sonos One advertises cn=0,
-     * completes the L16 handshake and stays silent; ALAC plays on the same
-     * speaker. See Capabilities.codecPreferenceOrder.
+     * ALAC leads even when PCM is advertised: a Sonos One advertises cn=0,
+     * completes the L16 handshake and stays silent, while ALAC plays.
      */
     @Test
     fun prefersAlacOverAdvertisedPcm() {

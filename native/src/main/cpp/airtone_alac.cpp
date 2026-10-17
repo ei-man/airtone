@@ -1,9 +1,5 @@
-// JNI bindings for Apple's reference ALAC encoder.
-//
-// RAOP requires exactly `frameSize` (352) frames per encoded packet, 16-bit
-// signed interleaved stereo at the receiver's advertised rate. Input and
-// output both travel through direct ByteBuffers so the audio thread never
-// allocates or copies through the JVM heap.
+// JNI bindings for Apple's reference ALAC encoder: 352 frames of 16-bit
+// interleaved stereo per packet, through direct ByteBuffers.
 
 #include <jni.h>
 #include <android/log.h>
@@ -134,14 +130,8 @@ Java_com_airtone_dsp_AlacEncoder_nativeEncode(
     return numBytes;
 }
 
-// ALACSpecificConfig, in the field order RAOP's SDP `a=fmtp:` line expects:
-// frameLength, compatibleVersion, bitDepth, pb, mb, kb, numChannels, maxRun,
-// maxFrameBytes, avgBitRate, sampleRate.
-//
-// GetConfig returns the struct in big-endian, because it is designed to be
-// written straight into an 'alac' magic cookie. The SDP line needs plain
-// decimal host values, so the multi-byte fields are swapped back here. The
-// single-byte fields have no byte order and must not be touched.
+// ALACSpecificConfig in the SDP `a=fmtp:` order. GetConfig returns it
+// big-endian, for a magic cookie, so the multi-byte fields are swapped back.
 JNIEXPORT jintArray JNICALL
 Java_com_airtone_dsp_AlacEncoder_nativeConfig(JNIEnv *env, jobject, jlong handle) {
     auto *ctx = reinterpret_cast<AlacCtx *>(handle);

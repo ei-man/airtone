@@ -67,46 +67,25 @@ DURATION = args.seconds
 SILENT_AFTER = args.silent_after
 INSTANCE = args.instance
 
-# Each instance needs a distinct MAC as well as a distinct label: the MAC half
-# of a RAOP service name is what senders key
-# a receiver on, and two sinks sharing one would be treated as one device that
-# kept changing address.
+# A distinct MAC per instance too: senders key a receiver on it.
 LABEL = "AirToneProbe" if INSTANCE == 0 else "AirToneProbe%d" % (INSTANCE + 1)
 ALIAS = "%s.local" % LABEL.lower()
 MAC = "0011223344%02X" % (0x66 + INSTANCE)
 SERVICE_NAME = "%s@%s" % (MAC, LABEL)
 SAMPLE_RATE = 44100
 
-# How often the audio stream is sampled into the summary, in seconds. At 352
-# frames a packet that is one sample per ~125 packets.
-#
-# The grid is deliberately laid on the *host's* monotonic clock -- floor(now /
-# interval) -- and not on a count of this sink's own packets. Every instance
-# runs on this one machine, where CLOCK_MONOTONIC has a single system-wide
-# origin, so a shared grid makes all instances sample the same emitted packet.
-# Counting packets per sink would not: a sink that joined mid-session starts its
-# count at whatever packet it first saw, so two sinks would land up to half an
-# interval -- around sixty packets -- apart, and raop_compare.py, which pairs
-# samples by receive time, would read that sampling phase as twenty thousand
-# frames of disagreement between two perfectly synchronised sinks.
+# How often the audio is sampled into the summary, in seconds. On the host's
+# monotonic clock, not a packet count, so every instance samples the same
+# packet and raop_compare.py doesn't read the phase as disagreement.
 AUDIO_SAMPLE_INTERVAL = 1.0
 
-# Fixed ports inside 1714-1764 (the KDE Connect range, which desktop firewalls
-# commonly allow; open it if yours does not). Ephemeral ports are silently
-# dropped by a default-deny firewall and the sender
-# never notices -- UDP is fire and forget, so the session looks perfectly
-# healthy while no audio arrives at all.
+# Fixed ports inside 1714-1764 (the KDE Connect range, often allowed; open it
+# if not): a default-deny firewall silently drops ephemeral ones, and the
+# session looks healthy while no audio arrives.
 #
-# That range is also why --instance cannot simply add a thousand to everything:
-# it is 51 ports and there is nothing outside it. Instances are packed inside it
-# instead. Each takes an eight-port window with a stride of two within it --
-# lane 0 gets w, w+2, w+4, w+6 and lane 1 the odd ports in between,
-# so two instances fill one window exactly and no UDP port is ever claimed
-# twice. The window walks *down* from 1750 rather than up, because 1750+8 would
-# put instance 2's timing port past 1764 and back into the silent-drop failure
-# this comment exists to prevent. Instance 9 is the last one that fits, and
-# instance 10 is refused
-# outright rather than binding a port the firewall eats.
+# Instances pack into that range: an eight-port window per pair, the two
+# interleaved, walking down from 1750 so none passes 1764. Instance 10 doesn't
+# fit and is refused.
 ALLOWED_PORTS = range(1714, 1765)  # 1714:1764/udp and /tcp must be open inbound
 
 
@@ -175,11 +154,8 @@ def audio_loop():
             return
         if len(data) < 12:
             continue
-        # The 12-byte audio header, big-endian, per RaopPackets.writeAudioHeader:
-        # sequence at offset 2, the 32-bit RTP timestamp at 4, the SSRC at 8.
-        # The timestamp is the one that says *which audio* this packet carries;
-        # the sequence only says what order it was sent in, and its origin is
-        # arbitrary per session. Comparing two sinks needs the timestamp.
+        # The 12-byte audio header: sequence at 2, RTP timestamp at 4, SSRC at 8.
+        # Comparing sinks needs the timestamp; the sequence's origin is arbitrary.
         seq = struct.unpack(">H", data[2:4])[0]
         timestamp, ssrc = struct.unpack(">II", data[4:12])
         now = time.monotonic()
@@ -215,12 +191,8 @@ def control_loop():
             state["resent"][seq] = inner
             note("<-- resend response for seq %d, %d bytes wrapped" % (seq, len(inner)))
         elif kind == 0x54:
-            # sync, once a second -- recorded rather than ignored, because it is
-            # the only packet that ties the sender's RTP clock to a wall clock.
-            # Layout per RaopPackets.sync(): the RTP time that should be playing
-            # now at offset 4 (that is timestamp minus the latency we claimed at
-            # RECORD), the 64-bit NTP instant it should be playing at at offset
-            # 8, and the RTP time of the next audio packet at offset 16.
+            # sync, which ties the RTP clock to wall time: the RTP time playing
+            # now at 4, its NTP instant at 8, the next packet's RTP time at 16.
             if len(data) >= 20:
                 now_rtp, ntp, next_rtp = struct.unpack(">IQI", data[4:20])
                 state["syncs"].append({
@@ -229,12 +201,8 @@ def control_loop():
                     "now_rtp": now_rtp,
                     "next_rtp": next_rtp,
                     "ntp": ntp,
-                    # 32.32 fixed point, and the seconds are already seconds
-                    # since the *Unix* epoch: NtpTime's KDoc records that the
-                    # 1900 offset is deliberately omitted, because that is what
-                    # real RAOP senders put on the wire. Subtracting the usual
-                    # 2208988800 here does not correct anything, it invents a
-                    # 1956 timestamp out of a correct one.
+                    # 32.32 fixed point, already since the Unix epoch (see
+                    # NtpTime): don't subtract 2208988800.
                     "ntp_unix": round((ntp >> 32)
                                       + (ntp & 0xFFFFFFFF) / 2.0 ** 32, 6),
                 })
@@ -256,11 +224,9 @@ threading.Thread(target=audio_loop, daemon=True).start()
 threading.Thread(target=control_loop, daemon=True).start()
 threading.Thread(target=timing_loop, daemon=True).start()
 
-# A publisher that outlives this process advertises a receiver with nothing
-# listening behind it, for as long as the machine stays up. The `finally` below
-# cannot be relied on -- a SIGKILL or a closed terminal never runs it -- so the
-# kernel is asked to do it instead. libc is resolved before the fork because
-# preexec_fn runs in a threaded child, where only the bare syscall is safe.
+# An orphaned publisher would advertise a dead receiver until reboot, and
+# `finally` doesn't run on SIGKILL, so the kernel kills it. libc is resolved
+# before the fork: preexec_fn runs in a threaded child.
 _libc = ctypes.CDLL("libc.so.6", use_errno=True)
 
 
@@ -309,9 +275,7 @@ def probe(sender_ip):
     if ok:
         note("RESULT payload %d bytes, seq matches request" % len(state["resent"][recent]))
 
-    # Three packets at once, to check the count field is honoured. Re-read the
-    # arrival list first: two seconds have passed since the snapshot above, and
-    # at a two-second buffer depth that is the whole ring.
+    # Three at once, to check the count field. Re-read: two seconds is the whole ring.
     seen = list(state["seqs"])
     burst = seen[-10]
     note("PROBE: asking for seq %d x3" % burst)
@@ -376,9 +340,7 @@ def handle(conn, sender_ip):
             note("--> %s" % lines[0])
 
             if gone_quiet(started_at):
-                # Read it, act on nothing, answer nothing. The socket stays
-                # open, so the sender sees a read timeout rather than a reset
-                # and has no way to tell this from a wedged receiver.
+                # Answer nothing, socket open: a read timeout, like a wedged receiver.
                 note("    (silent: no reply to CSeq %s)" % cseq)
                 del body
                 continue
@@ -430,10 +392,7 @@ def write_summary():
     stamps = state["stamps"]
     summary = {
         "instance": INSTANCE,
-        # Where this run's `at` values sit on the host's monotonic clock. Every
-        # `at` is relative to this process's own start, so two summaries cannot
-        # be laid side by side without it; CLOCK_MONOTONIC is system-wide, so
-        # adding it back puts every instance on one axis.
+        # Puts every instance's `at` values on the shared monotonic axis.
         "monotonic_start": round(START, 6),
         "mdns_name": SERVICE_NAME,
         "label": LABEL,
@@ -479,9 +438,7 @@ finally:
         unique = len(set(seqs))
         note("unique sequences: %d, duplicates: %d" % (unique, len(seqs) - unique))
         note("first seq %d, last seq %d" % (seqs[0], seqs[-1]))
-        # Subtracted in 32 bits and then signed, because RTP timestamps wrap and
-        # a long session can straddle the wrap. Widening first would turn the
-        # step across it into a four-billion-frame jump.
+        # In 32 bits, then signed: RTP timestamps wrap.
         span_frames = ((stamps[-1] - stamps[0] + 0x80000000) & 0xFFFFFFFF) - 0x80000000
         note("first rtp %u, last rtp %u, span %d frames (%.1fs)"
              % (stamps[0], stamps[-1], span_frames, span_frames / float(SAMPLE_RATE)))

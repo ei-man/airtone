@@ -1,18 +1,12 @@
 # Moving the AirTone tile to the front of Quick Settings — dark theme.
 #
-# Played in the "Tile added" dialog, because Android appends the tile and gives
-# apps no way to place it or to open the editor — the gesture is the only thing
-# left to hand the user, and it is a drag-and-drop that prose does not carry.
+# Played in the "Tile added" dialog. Recorded on the `airtone-demo` AVD (Pixel 8
+# Pro, API 37, the app's splash as wallpaper, notifications snoozed). See
+# tools/uidemo.py.
 #
-# Recorded on the `airtone-demo` AVD: Pixel 8 Pro, API 37, wallpaper set to the
-# app's own splash and notifications snoozed, so the shade is clean and
-# on-brand. See tools/uidemo.py.
-#
-# Fixed coordinates are raw device pixels at 1344x2992, read off a screenshot.
-# Anything whose position is the point of the demo is found instead: `locate`
-# reads it out of the accessibility tree and `$NAME` expands to it. Those dumps
-# cost about three seconds each, so every one of them is in the setup half —
-# mid-recording it would be three seconds of frozen screen.
+# Fixed coordinates are device pixels at 1344x2992. What the demo is about is
+# found with `locate` (`$NAME` expands to it), only during setup: each dump
+# takes about three seconds.
 
 serial   emulator-5556
 out      build/uidemo/move_tile_dark
@@ -39,11 +33,8 @@ spotscrim 0.5
 
 # --- Setup: the starting state, un-recorded. ---
 #
-# The demo is what moves the tile, so it has to be put back each run. The size
-# has to come from the real prompt: `set-tiles` can place a tile but not size
-# one, and the clip wants the labelled tile rather than the bare icon.
-# Whatever the last run left open — the shade sits over `am start`, and then
-# every `locate` below matches the scrim instead of the app.
+# The demo moves the tile, so put it back each run, sized by the real prompt
+# (`set-tiles` can't size one). Collapse first, or `locate` matches the scrim.
 shell    cmd statusbar collapse
 home
 wait     800
@@ -51,9 +42,7 @@ wait     800
 shell    cmd uimode night yes
 wait     2500
 
-# The status bar is the tell that separates a product shot from a screen
-# recording: a carrier name, somebody's battery, whatever time it happened to
-# be. Demo mode fixes all three, and survives until `exit`.
+# Demo mode fixes the status bar's time, battery and signal until `exit`.
 shell    settings put global sysui_demo_allowed 1
 shell    am broadcast -a com.android.systemui.demo -e command enter
 shell    am broadcast -a com.android.systemui.demo -e command clock -e hhmm 1000
@@ -84,20 +73,12 @@ wait     2800
 key      BACK                     # dismiss our own "Tile added" dialog
 wait     1200
 
-# An explicit tile list, so the clip is not a tour of whatever this AVD had:
-# four labelled tiles, four bare ones, and Speakers last where Android puts it.
-# The four are the ones a Pixel ships with, and Modes is the fourth because the
-# tile is dropped on it — that is what puts Speakers at four and Modes at five.
-# Demo mode leaves the carrier name in the status bar as the price of a Mobile
-# data tile that is not greyed out and "Unavailable": hiding the radio is the
-# only thing that removes the name, and it breaks the tile.
+# A fixed tile list, Speakers last as Android adds it; dropped on Modes, it
+# lands fourth. The carrier name stays: hiding the radio greys out Mobile data.
 shell    cmd statusbar set-tiles 'wifi,bt,cell,dnd,flashlight,battery,alarm,cast,custom(com.airtone.debug/com.airtone.ui.switcher.SwitchTileService)'
 wait     3000
 
-# Read every position the recording needs. `AFTER` is where Modes sits now,
-# which is the slot the tile lands in — the shade reflows so that the thing
-# being displaced ends up one along, and that is cheaper to read here than to
-# work out from a layout that does not exist yet.
+# Every position the recording needs. `AFTER` is Modes now: where the tile lands.
 home
 wait     900
 shell    cmd statusbar expand-settings
@@ -114,21 +95,14 @@ wait     900
 home
 wait     1200
 
-# Open the shade for the clip to start on. It used to open with two swipes on
-# camera, which cost four and a half seconds to teach a gesture nobody needs
-# taught — the subject is the editor, and the clip now starts at it.
+# The clip starts with the shade open: the subject is the editor.
 shell    cmd statusbar expand-settings
 wait     2000
 
 record
 
-# Every control is ringed before it is touched, and held long enough to be
-# found. The gesture is three controls most people have never used, and a hand
-# that arrives somewhere already moving is a hand that has to be watched twice.
-#
-# The rings go in the order the hand does. Ringing the tile first, before the
-# pencil that has to be pressed to reach it, is showing someone the destination
-# before the door.
+# Each control is ringed, long enough to find, before the hand touches it, and
+# in the order the hand goes.
 wait      700
 highlight $PENCIL 1200           # the edit pencil, which is the first thing
 wait      250

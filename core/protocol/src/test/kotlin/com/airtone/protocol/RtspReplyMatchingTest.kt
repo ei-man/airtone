@@ -9,18 +9,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Replies must be paired with requests by CSeq, not by arrival order.
+ * Replies are paired with requests by CSeq, not arrival order. On a loopback
+ * socket, since what's under test is what a timeout leaves in it.
  *
- * These run against a socket on loopback rather than a mock, because the thing
- * under test is exactly what is left sitting in that socket after a read times
- * out — which a mock would have to invent, and would then be testing its own
- * invention.
- *
- * The scenario in [a late reply does not answer the next request] is taken from
- * a real log: one transient timeout on a healthy receiver left every later
- * keep-alive reading the previous one's reply, in single-digit milliseconds,
- * and reporting success. The liveness check had quietly become incapable of
- * failing.
+ * [a late reply does not answer the next request] is from a real log: one
+ * timeout left every later keep-alive reading the previous reply and reporting
+ * success.
  */
 class RtspReplyMatchingTest {
 

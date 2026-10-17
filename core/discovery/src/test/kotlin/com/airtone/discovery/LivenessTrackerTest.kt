@@ -5,11 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * This is what actually retires a receiver that vanished without sending mDNS
- * goodbye packets, so the thresholds matter: too eager and receivers flap on a
- * momentary Wi-Fi stall, too lax and a dead speaker lingers.
- */
+/** Too eager and receivers flap on a Wi-Fi stall; too lax and dead ones linger. */
 class LivenessTrackerTest {
 
     @Test

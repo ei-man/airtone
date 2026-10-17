@@ -260,10 +260,8 @@ def run_step(serial, step):
     step.end = time.monotonic()
 
 
-# How the pointer behaves. A hand does not blink out of existence between
-# touches, and an overlay that does is the thing that makes a demo unreadable:
-# it appears somewhere, jumps, appears somewhere else, and the viewer never
-# learns whether a move was a drag or two separate taps.
+# How the pointer behaves. It stays on screen between touches, or the viewer
+# can't tell a drag from two taps.
 CONTACT_RAMP = 0.10     # seconds to press down or lift, so contact is legible
 TRAVEL_PAD = 0.09       # a beat of stillness either side of moving between touches
 TAP_DWELL = 0.22        # a tap is instantaneous; hold it long enough to be seen
@@ -296,16 +294,9 @@ def gestures_of(steps, settings):
         t1 = step.end + offset
         if step.kind in ("tap", "press"):
             t1 = max(t1, t0 + TAP_DWELL)
-        # The shade does not follow an injected swipe — it opens as a fling once
-        # the gesture ends. Left alone the finger crosses a frozen screen and
-        # then stops dead as the screen finally moves. `delay` holds it at the
-        # start until the fling fires and `linger` keeps it going through the
-        # animation, so the two line up. Both are drawing-only.
-        #
-        # A longer swipe command is still worth having, even though nothing
-        # tracks it: the fling it ends in is gentler, and the shade's own
-        # animation stretches from about 0.4 s to 0.7 s, which is the actual
-        # "slower" everybody can see.
+        # The shade opens as a fling after an injected swipe ends, so `delay`
+        # and `linger` (drawing only) line the finger up with it. A longer swipe
+        # still makes a gentler fling.
         t0 += float(step.opts.get("delay", 0)) / 1000.0
         t1 += float(step.opts.get("linger", 0)) / 1000.0
         t1 = max(t1, t0 + 0.05)
@@ -491,11 +482,8 @@ def _hand_parts(u):
     Origin is the fingertip, which is also the touch point. The hand hangs down
     and to the right, the way a right hand does, clear of what it is pressing.
     """
-    # The index and the palm share a left edge and read as one continuous
-    # stroke, which is what stops the finger looking like it rises out of the
-    # middle of a fist. The other three are short curls resting on the palm,
-    # drawn over it so the lines between them stay visible. There is no thumb:
-    # in this style the left side is simply the palm's curve.
+    # Index and palm share a left edge, so the finger doesn't rise out of a
+    # fist; the other three curl over the palm. No thumb.
     return [
         (-0.30 * u, 1.30 * u, 1.72 * u, 3.30 * u, 0.86 * u),   # palm
         (1.24 * u, 1.38 * u, 1.66 * u, 1.98 * u, 0.21 * u),    # curled: little
@@ -545,9 +533,7 @@ def pointer_sprite(radius, contact, ripples):
             d.ellipse([cx - r, cy - r, cx + r, cy + r],
                       outline=(255, 255, 255, fade), width=max(1, int(0.14 * radius * ss)))
 
-    # Drawn upright and then rotated about the fingertip. A hand with one finger
-    # straight up over a round palm is not read as pointing — the tilt is what
-    # makes it a hand reaching in from off-screen.
+    # Drawn upright, then tilted about the fingertip so it reads as pointing.
     hand = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     _draw_hand(ImageDraw.Draw(hand), cx, cy, u, 0.075 * u, (26, 26, 30, 255),
                (255, 255, 255, 255))
@@ -725,10 +711,7 @@ def main():
     args = ap.parse_args()
 
     settings, all_steps = parse(args.script)
-    # Everything before a bare `record` line puts the device into the state the
-    # demo starts from, un-recorded. A demo that changes what it demonstrates —
-    # this one moves the tile it is telling you to move — cannot be run twice
-    # without it.
+    # Steps before a bare `record` line set up the starting state, unrecorded.
     if any(s.kind == "record" for s in all_steps):
         cut = next(i for i, s in enumerate(all_steps) if s.kind == "record")
         setup, steps = all_steps[:cut], all_steps[cut + 1:]
@@ -739,18 +722,15 @@ def main():
     if not serial:
         sys.exit("no serial: set one in the script or in ANDROID_SERIAL")
 
-    # Intermediates stay in the work directory. `install` is the one file that
-    # ships, copied out at the end — res/ rejects a name like move_tile.raw.mp4
-    # outright, so the two cannot share a directory.
+    # Intermediates stay in the work directory: res/ rejects names like
+    # move_tile.raw.mp4. Only `install` is copied out.
     out = Path(settings["out"])
     out.parent.mkdir(parents=True, exist_ok=True)
     raw = out.with_suffix(".raw.mp4")
 
-    # `screenrecord` left to itself picks a standard encoder size and pillarboxes
-    # a tall screen into it, which silently breaks every coordinate below. A
-    # fixed fraction of the display, rounded to even, keeps the aspect exactly.
-    # `capture` is that fraction, and it is what a `camera` push-in eats into —
-    # ask for too little and the zoomed frames are upscaled mush.
+    # Left alone, `screenrecord` pillarboxes and breaks every coordinate. A
+    # fraction of the display (`capture`), rounded to even, keeps the aspect;
+    # too little and a `camera` push-in upscales.
     size = adb(serial, "shell", "wm", "size", capture_output=True, text=True).stdout
     device_w, device_h = (int(v) for v in size.strip().split()[-1].split("x"))
     grab = float(settings["capture"])
@@ -806,9 +786,7 @@ def main():
         adb(serial, "shell", "pkill", "-INT", "-x", "screenrecord", capture_output=True)
         rec.wait(timeout=30)
         adb(serial, "pull", "/sdcard/uidemo.mp4", str(raw), check=True, capture_output=True)
-        # Kept so --no-record can re-render with different overlay settings.
-        # The arguments go in resolved, or a `$MARK` would have to be looked up
-        # again against a screen that has since moved on.
+        # For --no-record re-renders, with arguments already resolved.
         Path(str(out) + ".times").write_text(
             "\n".join(
                 f"{s.start}\t{s.end}\t{' '.join(s.args)}"
@@ -822,11 +800,8 @@ def main():
             step.start, step.end, step.args = float(start), float(end), args.split()
             step.box = tuple(int(v) for v in box.split(",")) if box else None
 
-    # The clip does not have to be a whole phone, and mostly should not be. Two
-    # thirds of this screen is wallpaper below the tiles, and every pixel spent
-    # on it is a pixel not spent on the grid — the dialog scales the clip to fit
-    # a fixed box, so a shorter clip is a *bigger* one. `frame` is the part of
-    # the display that is worth showing, and it sets the output aspect.
+    # `frame` is the part of the display worth showing, and sets the aspect: the
+    # dialog fits the clip to a fixed box, so a shorter clip shows bigger.
     if settings["frame"]:
         base = tuple(float(v) for v in settings["frame"].split())
     else:
@@ -838,16 +813,8 @@ def main():
     scale = rec_w / float(device_w)
     fps = int(settings["fps"])
 
-    # `screenrecord` emits a frame only when the screen changes, so a demo that
-    # ends on a still — this one ends showing where the tile landed — simply has
-    # no tail in the file. Cloning the last frame puts it back. Gaps *between*
-    # changes survive, because those frames carry their true timestamps, which
-    # is why the pointer still lines up.
-    # The container is longer than the picture: `screenrecord` runs on until it
-    # is killed and pads the track to that length, so a recording that stopped
-    # changing at 12.3 s can be declared 14.4 s long and end on two seconds of
-    # frozen frame. Cut to the last frame that actually carries a picture and
-    # let `hold` be the only tail there is.
+    # `screenrecord` only emits frames on change, and pads the container to when
+    # it was killed. Cut at the last real frame and let `hold` be the only tail.
     stamps = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v",
          "-show_entries", "frame=pts_time", "-of", "csv=p=0", str(raw)],
@@ -856,9 +823,7 @@ def main():
     last_frame = max(float(s) for s in stamps if s)
 
     trim = float(settings["trim"])
-    # No `scale` here: the compositor is given the recording at its own size and
-    # does the crop and the resize itself, because the pointer and the
-    # spotlights have to be placed with the same camera that moved the picture.
+    # No `scale`: the compositor crops and resizes, with the same camera as the overlays.
     decode = (
         f"trim=start={trim}:end={last_frame + 1.0 / fps:.3f},setpts=PTS-STARTPTS,"
         f"fps={fps},"

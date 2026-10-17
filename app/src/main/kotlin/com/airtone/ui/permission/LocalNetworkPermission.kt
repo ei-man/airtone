@@ -55,13 +55,7 @@ object LocalNetworkPermission {
             ContextCompat.checkSelfPermission(context, NAME) == PackageManager.PERMISSION_GRANTED
 }
 
-/**
- * Renders [content] once local network access is available, and an explanation
- * with a request button otherwise.
- *
- * The grant is re-checked on every resume so returning from system settings
- * takes effect without a restart.
- */
+/** [content] once local network access is granted (re-checked on resume), else a request. */
 @Composable
 fun LocalNetworkPermissionGate(content: @Composable () -> Unit) {
     val context = LocalContext.current

@@ -61,9 +61,7 @@ BOUNDS_RE = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
 DUMP_ATTEMPTS = 4
 DUMP_RETRY_DELAY = 0.4
 
-# How long a tap is given to change something before the screen is reported as
-# unchanged. Long enough for a screen transition, short enough that a toggle
-# that genuinely did nothing is not waited on.
+# How long a tap may take to change the screen: enough for a transition.
 SETTLE_TIMEOUT = 2.5
 SETTLE_POLL = 0.25
 
@@ -293,9 +291,7 @@ def print_screen(nodes, serial, header=True):
 def current_activity(serial):
     """Cheap orientation — a quarter of a second, against a dump's two and a half."""
     try:
-        # `; true` because grep exits 1 when nothing matches — on the keyguard
-        # there is no resumed activity at all, and that is not an error worth
-        # failing the whole command over.
+        # `; true`: on the keyguard nothing is resumed, and grep exits 1.
         out = adb(
             [
                 "shell",
@@ -526,18 +522,13 @@ def pick_serial(explicit):
     from_env = os.environ.get("ANDROID_SERIAL")
     if from_env:
         return from_env
-    # Left to adb to decide, which it will refuse to do with an emulator also
-    # attached — the error it prints then says exactly that, so it is a better
-    # message than one invented here.
+    # Left to adb, whose error says so if an emulator is also attached.
     return None
 
 
 def main(argv=None):
-    # Shared options are defined on the top-level parser *and* on every
-    # subcommand, so `ui.py -e tap Gym` and `ui.py tap -e Gym` both work.
-    # Suppressed defaults are what makes that safe: without them argparse would
-    # have the subparser overwrite an option given before the subcommand with
-    # its own default, silently dropping it.
+    # On the top-level parser and every subcommand, so `-e` works either side;
+    # suppressed defaults stop a subparser overwriting one given earlier.
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "-s", "--serial", default=argparse.SUPPRESS,

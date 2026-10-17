@@ -27,31 +27,11 @@ import com.airtone.ui.theme.AirToneTheme
 import com.airtone.ui.theme.ThemeColor
 
 /**
- * The two screens that show the speaker list — the app's own and the Quick
- * Settings panel — in each of the states worth looking at, with fixtures
- * instead of a network.
- *
- * Two things read this, and that is the point of it being here rather than in
- * either of them:
- *
- * - **Android Studio's preview pane**, off the `@Preview` functions at the
- *   bottom. Nothing is built, installed or launched, and Live Edit re-renders
- *   as the code is typed — the fastest loop there is for anyone with the IDE
- *   open.
- * - **`ScreenRenderTest`**, which draws these same composables to PNGs on the
- *   JVM for anyone who cannot see that pane.
- *
- * One set of fixtures for both, so a state that has been looked at in the IDE is
- * the state that comes out of the render, and neither drifts into describing a
- * screen the other does not have.
- *
- * Half of these are states a real network will not produce on demand: a speaker
- * that refuses because something else is already streaming to it, one
- * advertising a rate the running group cannot take, one that wants a password.
- * They are two lines of fixture here and an afternoon of setup on real hardware.
- *
- * **Debug source set**, so none of it reaches a release build. It costs the
- * debug APK a few kilobytes and buys the whole loop.
+ * The speaker list on the main screen and the Quick Settings panel, in the
+ * states worth looking at, from fixtures. Read by Android Studio's preview pane
+ * (the `@Preview` functions below) and by `ScreenRenderTest`, so both show the
+ * same states, including ones a real network won't produce on demand. Debug
+ * source set only.
  */
 enum class SpeakerListCase {
     /** Nothing playing: the list as a first-time user meets it. */
@@ -77,11 +57,7 @@ enum class SpeakerListCase {
     EMPTY,
 }
 
-/**
- * Draws [case], themed as the phone it is developed on is: dark, and taking its
- * colours from the wallpaper. Both are one argument each — change them here to
- * look at the light scheme or one of the fixed palettes.
- */
+/** Draws [case], dark and from the wallpaper; change either argument to see others. */
 @Composable
 fun ReceiverListSample(case: SpeakerListCase) {
     AirToneTheme(themeColor = ThemeColor.MATCH_WALLPAPER, darkTheme = true) {

@@ -1,30 +1,18 @@
 #!/usr/bin/env sh
 # Reconnect adb to the phone over Wi-Fi, no USB cable involved.
 #
-# Android's wireless debugging picks a fresh TLS port every time adbd restarts,
-# so the port cannot be written down anywhere — it has to be discovered. The
-# phone advertises it as _adb-tls-connect._tcp; this asks avahi for that record
-# and hands the result to `adb connect`.
+# The TLS port changes whenever adbd restarts, so this finds the phone's
+# _adb-tls-connect._tcp record with avahi. Not `adb mdns services`: it stops
+# answering after a server restart and can't filter by serial.
 #
-# adb has its own mDNS client (`adb mdns services`) which does the same thing,
-# but it silently stops answering — `error: unknown host service 'mdns:services'`
-# after a server restart — and it cannot filter by serial. avahi puts the serial
-# in the TXT record, so this script targets one specific phone on a network that
-# may have several.
-#
-# One-time setup on the phone, needing a cable exactly once:
-#   Developer options -> Wireless debugging -> on.
-# The host key authorised over USB already counts as paired, so the pairing code
-# is not needed. The toggle survives reboots as long as the phone rejoins the
-# Wi-Fi network it was enabled on.
+# One-time setup, with a cable once: Developer options -> Wireless debugging ->
+# on. A host key authorised over USB counts as paired.
 #
 #   ./tools/adb_wifi.sh              # connect the phone in AIRTONE_SERIAL, or the only one found
 #   ./tools/adb_wifi.sh <serial>     # connect a particular phone by USB serial
 #
-# Prints the adb target on success, so a shell can capture it:
+# Prints the adb target, for Gradle and adb when an emulator is also attached:
 #   export ANDROID_SERIAL=$(./tools/adb_wifi.sh)
-# which matters because Gradle and bare `adb` both refuse to guess when an
-# emulator is also attached.
 
 set -eu
 

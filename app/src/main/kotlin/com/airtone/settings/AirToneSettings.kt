@@ -24,61 +24,33 @@ import kotlinx.coroutines.runBlocking
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "airtone")
 
-/**
- * Persisted user settings.
- *
- * Each setting is exposed twice: as a [Flow] for the UI to observe, and as a
- * blocking read for the streaming path, which runs on plain threads rather than
- * coroutines and needs an answer at the moment it connects.
- */
+/** Persisted user settings: [Flow]s for the UI, [blockingRead] for the streaming threads. */
 class AirToneSettings(context: Context) {
 
     private val store = context.applicationContext.dataStore
 
-    /**
-     * Whether to mute this phone's own music output while streaming.
-     *
-     * On by default: hearing the same audio from the phone and the receiver a
-     * fraction of a second apart is worse than either alone, and it is what a
-     * user expects "streaming to the speaker" to mean.
-     */
+    /** Mutes the phone while streaming; on by default, as the speaker lags it. */
     val silenceThisPhone: Flow<Boolean> = store.data.map { it[SILENCE] ?: true }
 
     suspend fun setSilenceThisPhone(enabled: Boolean) {
         store.edit { it[SILENCE] = enabled }
     }
 
-    /**
-     * The accent colour, from the fixed set in [ThemeColor].
-     *
-     * Stored by enum name rather than as a packed colour so the palettes can be
-     * regenerated or retuned without a saved preference turning into a colour
-     * nobody chose.
-     */
+    /** Stored by name, so retuning a palette doesn't change a saved choice. */
     val themeColor: Flow<ThemeColor> = store.data.map { ThemeColor.fromName(it[THEME_COLOR]) }
 
     suspend fun setThemeColor(color: ThemeColor) {
         store.edit { it[THEME_COLOR] = color.name }
     }
 
-    /**
-     * Whether the user has been through the screen-capture explanation.
-     *
-     * Shown once, not every session. Android 14 requires fresh capture consent
-     * for *every* session, so the system's alarming dialog is unavoidable each
-     * time; repeating a full explanation beside it would become something to
-     * dismiss without reading.
-     */
+    /** The screen-capture explanation is shown once; the system dialog, every session. */
     val captureExplained: Flow<Boolean> = store.data.map { it[CAPTURE_EXPLAINED] ?: false }
 
     suspend fun setCaptureExplained(explained: Boolean) {
         store.edit { it[CAPTURE_EXPLAINED] = explained }
     }
 
-    /**
-     * Only the package name is kept: the label is the launcher's to change and
-     * would go stale on a rename or a change of phone language.
-     */
+    /** Only the package name: the label goes stale on a rename or language change. */
     val captureChoice: Flow<CaptureChoice> = store.data.map { preferences ->
         val app = preferences[CAPTURE_APP]
         val source = when (preferences[CAPTURE_SOURCE]) {
@@ -110,16 +82,8 @@ class AirToneSettings(context: Context) {
     }
 
     /**
-     * Whether to show the protocol-level detail: codec and buffer figures, the
-     * capability inspector, the live stats view, the AirPlay version and format
-     * overrides, and the protocol log.
-     *
-     * **Off by default, and that is the point.** Most people streaming their
-     * phone to a speaker do not need to know which lossless codec was
-     * negotiated or how many milliseconds of buffer are being held; showing it
-     * makes a working app look like a diagnostic tool. None of it is deleted —
-     * this project cannot be debugged without it — it is just not the first
-     * thing a new user meets.
+     * Shows the protocol detail: codecs, buffers, stats, overrides and the log.
+     * Off by default, so a working app doesn't look like a diagnostic tool.
      */
     val showTechnicalDetails: Flow<Boolean> = store.data.map { it[TECHNICAL] ?: false }
 
@@ -127,24 +91,14 @@ class AirToneSettings(context: Context) {
         store.edit { it[TECHNICAL] = enabled }
     }
 
-    /**
-     * Whether the group volume slider moves the speakers by a delta from their
-     * mean, keeping the balance between them, or writes one level to all.
-     */
+    /** The group slider keeps the balance between speakers, or sets one level. */
     val scaleGroupVolume: Flow<Boolean> = store.data.map { it[SCALE_GROUP_VOLUME] ?: true }
 
     suspend fun setScaleGroupVolume(scale: Boolean) {
         store.edit { it[SCALE_GROUP_VOLUME] = scale }
     }
 
-    /**
-     * Forces a codec instead of following what the receiver advertises. Null —
-     * the default — means automatic.
-     *
-     * Advertised formats are a claim, not a promise (see
-     * `Capabilities.codecPreferenceOrder`); this is for testing the other
-     * path deliberately.
-     */
+    /** Forces a codec, to test what the receiver didn't advertise; null is automatic. */
     val codecOverride: Flow<AudioCodec?> = store.data.map { preferences ->
         preferences[CODEC]?.let { name -> AudioCodec.entries.firstOrNull { it.name == name } }
     }
@@ -171,11 +125,7 @@ class AirToneSettings(context: Context) {
         }
     }
 
-    /**
-     * A receiver whose AirPlay 2 handshake failed where AirPlay 1 then worked --
-     * most likely one that insists on PTP timing. Remembered so Automatic stops
-     * paying for the failed attempt on every connect.
-     */
+    /** AirPlay 2 failed where AirPlay 1 worked: skip the failing attempt from now on. */
     fun airPlay1OnlyFor(receiverId: String): Flow<Boolean> =
         store.data.map { it[booleanPreferencesKey(AIRPLAY1_ONLY_PREFIX + receiverId)] ?: false }
 
@@ -183,9 +133,7 @@ class AirToneSettings(context: Context) {
         store.edit { it[booleanPreferencesKey(AIRPLAY1_ONLY_PREFIX + receiverId)] = true }
     }
 
-    /**
-     * How far ahead of the receiver's playback point to run; see [BufferDepth].
-     */
+    /** How far ahead of the receiver's playback point to run; see [BufferDepth]. */
     val bufferDepth: Flow<BufferDepth> = store.data.map { BufferDepth.fromName(it[BUFFER_DEPTH]) }
 
     suspend fun setBufferDepth(depth: BufferDepth) {
@@ -201,11 +149,8 @@ class AirToneSettings(context: Context) {
     }
 
     /**
-     * The level last set on each speaker, keyed by [com.airtone.model.Receiver.id].
-     *
-     * One preference key per receiver rather than one encoded map: ids are mDNS
-     * service names and carry `@`, spaces and whatever else the owner typed, so
-     * there is no delimiter an encoded form could be trusted with.
+     * The last level per speaker. One key per receiver: ids are mDNS names, with
+     * no safe delimiter for an encoded map.
      */
     val receiverVolumes: Flow<Map<String, Int>> = store.data.map { preferences ->
         buildMap {
@@ -257,12 +202,7 @@ class AirToneSettings(context: Context) {
         store.edit { it[intPreferencesKey(DLNA_OFFSET_PREFIX + receiverId)] = millis }
     }
 
-    /**
-     * Reads a setting from a non-coroutine thread.
-     *
-     * Only for the audio/streaming path, which is plain threads by design. Never
-     * call this from the main thread: the first read touches disk.
-     */
+    /** For the streaming threads. Never on the main thread: the first read touches disk. */
     fun <T> blockingRead(setting: Flow<T>): T = runBlocking { setting.first() }
 
     private companion object {

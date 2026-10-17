@@ -1,11 +1,5 @@
-// JNI bindings for libsamplerate.
-//
-// This is the drift-correction mechanism, not just a rate converter. The
-// nominal ratio is fixed (e.g. 44100/48000), but the caller nudges it by a few
-// parts per million every cycle so the output frame rate tracks the receiver's
-// clock exactly. SRC_SINC_* converters interpolate the filter continuously
-// across ratio changes, so these adjustments produce no clicks -- which is why
-// a variable-ratio converter is used here rather than a fixed polyphase one.
+// JNI bindings for libsamplerate, which also corrects drift: the caller nudges
+// the ratio by a few ppm, and the sinc converters follow without clicks.
 
 #include <jni.h>
 #include <android/log.h>

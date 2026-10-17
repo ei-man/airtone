@@ -16,24 +16,14 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Draws the screens to PNGs, on the JVM, with no device involved.
- *
- * **This asserts nothing.** It exists so that working on the UI costs a compile
- * rather than an assemble, an install, a launch and a hand-driven trip into
- * whichever state was worth looking at — minutes each time, and impossible for
- * half the states without the right hardware misbehaving on the network. It is
- * the same loop Android Studio's preview pane gives, for anyone who has no
- * preview pane: the states come from `ReceiverListSamples`, which is what the
- * pane renders too.
+ * Draws the screens to PNGs on the JVM. **Asserts nothing:** it is the preview
+ * pane's loop without the IDE, from the same `ScreenSamples`.
  *
  * ```
  * ./gradlew :app:recordRoborazziFossDebug     # writes into app/build/renders
  * ```
  *
- * What comes out is a real Compose render, so a decision taken from it does not
- * have to be taken again on the phone. It is still worth one last look on the
- * device before calling a change done: Robolectric paints the layout, and not
- * the system bars, the insets or a single frame of animation.
+ * No system bars, insets or animation, so take one last look on the device.
  */
 @RunWith(AndroidJUnit4::class)
 // Robolectric's own renderer rather than the no-op canvas: without NATIVE every
@@ -65,12 +55,8 @@ class ScreenRenderTest {
     fun trouble() = render("05-trouble", SpeakerListCase.TROUBLE)
 
     /**
-     * Nothing found yet, and then nothing found for long enough that the
-     * message gives up and changes.
-     *
-     * The clock is driven by hand because the spinner never stops: with the
-     * rule advancing time on its own, "wait until nothing is animating" is a
-     * wait that never ends.
+     * Nothing found yet, then for long enough that the message changes. The
+     * clock is driven by hand, as the spinner never stops animating.
      */
     @Test
     fun searching() {

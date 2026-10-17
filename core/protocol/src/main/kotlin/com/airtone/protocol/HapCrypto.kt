@@ -78,11 +78,9 @@ object Tlv8 {
  * The client half of SRP-6a as HomeKit uses it: the RFC 5054 3072-bit group,
  * SHA-512, username "Pair-Setup".
  *
- * Byte encodings follow srptools, which pyatv pairs with and which a Denon
- * AVC-X3800H accepted: integers are hashed in their minimal big-endian form,
- * except A and B in `u` and g in `k`, which are padded to the modulus. The two
- * conventions differ only when a value has a leading zero byte, so the constructor
- * picks an A without one and the caller retries a pairing that fails.
+ * Byte encodings follow srptools, as pyatv does: integers hashed minimal
+ * big-endian, except A and B in `u` and g in `k`, padded to the modulus. These
+ * differ only with a leading zero byte, so A avoids one and failures retry.
  */
 class SrpClient(
     private val password: String,

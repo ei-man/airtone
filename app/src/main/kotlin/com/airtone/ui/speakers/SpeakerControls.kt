@@ -13,15 +13,9 @@ import com.airtone.ui.session.StreamingLaunch
 import kotlinx.coroutines.launch
 
 /**
- * What a speaker list draws, and what touching it does.
- *
- * One object rather than a dozen parameters because two screens show the
- * same list — the app's main screen and the Quick Settings panel — and a
- * callback either of them wired differently would be a difference the user can
- * feel.
- *
- * [onInspect] is null where there is nowhere to inspect from, which is what
- * keeps the details button off the Quick Settings panel.
+ * What a speaker list draws and what touching it does, so the main screen and
+ * the Quick Settings panel can't wire it differently. [onInspect] is null on
+ * the panel.
  */
 class SpeakerControls(
     val session: SessionState,
@@ -43,15 +37,9 @@ class SpeakerControls(
 )
 
 /**
- * Binds a [SpeakerControls] to the process-wide controller and settings.
- *
- * [onPlay] is overridable only because the Quick Settings panel has to hide
- * itself as a cold start begins; everything else is identical in both hosts by
- * construction.
- *
- * Not remembered, for the same reason [StreamingLaunch] is not: it closes over
- * state that changes every recomposition, and rebuilding it is cheaper than
- * reasoning about whether a stale copy could still be correct.
+ * Binds [SpeakerControls] to the controller and settings. [onPlay] is
+ * overridable so the panel can hide as a cold start begins. Not remembered: it
+ * closes over state that changes every recomposition.
  */
 @Composable
 fun speakerControls(
@@ -79,10 +67,8 @@ fun speakerControls(
         showTechnicalDetails = showTechnicalDetails,
         onVolumeChange = { id, level ->
             controller.setVolume(id, level)
-            // Moving one of several playing speakers off the others is what
-            // Different means, so the mode follows the gesture. Only the setting
-            // is written, never setGroupVolumeSpread: that would restore the
-            // offsets Same replaced and undo the drag that got here.
+            // Moving one playing speaker means Different. Only the setting:
+            // setGroupVolumeSpread would undo the drag.
             val playing = session.activeReceivers
             if (!scaleVolume && playing.size > 1 && playing.any { it.receiver.id == id }) {
                 scope.launch { settings.setScaleGroupVolume(true) }
@@ -97,9 +83,7 @@ fun speakerControls(
         onAdd = launch::add,
         onRemove = controller::remove,
         onStop = controller::stop,
-        // A password asked for while something is playing belongs to a receiver
-        // joining that session; one asked for from a whole-session failure has
-        // no session left to join.
+        // While playing, the receiver is joining; after a session failure, starting.
         onEnterPassword = { receiver ->
             launch.promptForPassword(receiver, join = session.isActive)
         },

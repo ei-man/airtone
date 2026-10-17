@@ -20,10 +20,8 @@ data class RendererDescription(
 )
 
 /**
- * Reads UPnP device descriptions. The renderer is usually not the root: a
- * Sonos advertises a `ZonePlayer` and a Denon an `AiosDevice`, each with the
- * `MediaRenderer` as one of several embedded devices, so the whole tree is
- * searched.
+ * Reads UPnP device descriptions. The renderer is often embedded under another
+ * root device, so the whole tree is searched.
  */
 object DeviceDescription {
 
@@ -32,9 +30,8 @@ object DeviceDescription {
     private const val RENDERING_CONTROL = "urn:schemas-upnp-org:service:RenderingControl:"
 
     /**
-     * The first MediaRenderer in [xml] that has an AVTransport service, or null.
-     * Relative control URLs resolve against `URLBase` when present and
-     * otherwise against [location], the URL the description came from.
+     * The first MediaRenderer with AVTransport, or null. Relative URLs resolve
+     * against `URLBase`, else [location].
      */
     fun parseRenderer(xml: String, location: String): RendererDescription? {
         val root = runCatching { parse(xml).documentElement }.getOrNull() ?: return null
@@ -66,10 +63,7 @@ object DeviceDescription {
         )
     }
 
-    /**
-     * A Sonos names its renderer `Gym - Sonos One Media Renderer - RINCON_…`;
-     * only the room is worth showing. Anything else is used as it comes.
-     */
+    /** Sonos's `Room - Model - RINCON_…` gives just the room; anything else is used as is. */
     fun displayNameFrom(friendlyName: String): String =
         SONOS_NAME.matchEntire(friendlyName)?.groupValues?.get(1)?.trim()
             ?.ifBlank { null } ?: friendlyName.trim()

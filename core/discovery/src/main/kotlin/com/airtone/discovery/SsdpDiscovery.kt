@@ -26,13 +26,9 @@ import java.net.URI
 import java.net.URL
 
 /**
- * Discovery of UPnP MediaRenderers by periodic SSDP search.
- *
- * Each round is one M-SEARCH and a short wait for unicast replies, which
- * needs no multicast lock and leaves the radio alone between rounds. A
- * renderer's description is fetched once per location and kept until it stops
- * answering; [missesBeforeRemoval] consecutive silent rounds drop it, since
- * a reply to a search is a single multicast round trip and Wi-Fi loses those.
+ * Discovery of UPnP MediaRenderers by periodic SSDP search: no multicast lock.
+ * Descriptions are fetched once per location; [missesBeforeRemoval] silent
+ * rounds drop a renderer, as Wi-Fi loses multicast.
  */
 class SsdpDiscovery(
     private val searchIntervalMillis: Long = SEARCH_INTERVAL_MILLIS,
@@ -49,10 +45,7 @@ class SsdpDiscovery(
 
     private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /**
-     * Cuts the wait between rounds short. Conflated because two pulls in a row
-     * still only mean "search now".
-     */
+    /** Cuts the wait between rounds short. */
     private val searchNow = Channel<Unit>(Channel.CONFLATED)
 
     /** Counted up after every round, which is how [refresh] knows one ran. */

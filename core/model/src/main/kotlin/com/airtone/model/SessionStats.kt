@@ -1,11 +1,6 @@
 package com.airtone.model
 
-/**
- * What one receiver's link is doing, within a session that may have several.
- *
- * Everything here is counted on that link alone. Anything shared by the whole
- * group — the rate, the depth, the drift lock — lives on [SessionStats].
- */
+/** One receiver's link; what the group shares is on [SessionStats]. */
 data class ReceiverStats(
     val receiver: Receiver,
     val codec: AudioCodec,
@@ -18,95 +13,44 @@ data class ReceiverStats(
     val timingRequests: Long,
     /** Resend requests received from the receiver. */
     val resendRequests: Long,
-    /** Packets actually re-sent in answer to those requests. */
+    /** Packets re-sent in answer. */
     val packetsResent: Long,
     /** Requests for packets already evicted from the ring, i.e. asked too late. */
     val resendMisses: Long,
-    /**
-     * Buffer depth as reported at RECORD, or null when the receiver reported
-     * none. Null is the normal case and is shown as such rather than as a
-     * number we invented.
-     *
-     * The one genuinely per-receiver latency figure: what each device said,
-     * which is not the same question as how deep we are actually running.
-     */
+    /** Buffer depth reported at RECORD; null, the usual case, if none. */
     val advertisedLatencyFrames: Int?,
     /** Handshakes redone after a network loss or an access-point roam. */
     val reconnects: Int,
-    /**
-     * Audio *this* speaker lost, in frames — measured from the group clock,
-     * as the distance it travelled while this receiver was not attached to it.
-     *
-     * Per receiver because that is what it costs: one speaker reconnecting out
-     * of three is a gap on that one and nothing at all on the others.
-     */
+    /** Audio *this* speaker lost, in frames, from the group clock while it was detached. */
     val framesDropped: Long,
     /** Measured RTSP round trip, or null before the first keep-alive answered. */
     val roundTripMillis: Double?,
-    /**
-     * The RTSP channel has stopped answering while audio still flows.
-     *
-     * Worth showing because it is the one state where the app knowingly keeps
-     * streaming to a receiver it cannot talk to: volume and metadata will not
-     * get through, and the round trip above reads as unknown.
-     */
+    /** RTSP has stopped answering while audio flows: volume won't get through. */
     val controlChannelDegraded: Boolean = false,
 ) {
-    /**
-     * Advertised receiver latency in milliseconds, or null if it said nothing.
-     *
-     * Takes the rate rather than carrying one, because the rate is the
-     * session's and a copy here would be a second field that must always equal
-     * the first — which is a field that will one day disagree.
-     */
+    /** Advertised latency in milliseconds; the rate is the session's. */
     fun advertisedLatencyMillisAt(sampleRate: Int): Int? =
         advertisedLatencyFrames?.takeIf { sampleRate > 0 }?.let { it * 1000 / sampleRate }
 }
 
-/**
- * A point-in-time reading of the running session.
- *
- * Everything here is measured. Where a figure cannot be measured yet — the
- * round trip before the first keep-alive has completed, say — it is null rather
- * than zero, because a zero would be indistinguishable from a real reading.
- */
+/** A reading of the running session. Not yet measurable means null, not zero. */
 data class SessionStats(
-    /**
-     * The rate the whole session streams at. Shared, not per receiver: there is
-     * one resampler and one packet, and a receiver at another rate is refused
-     * rather than accommodated.
-     */
     val sampleRate: Int,
     val elapsedMillis: Long,
     /** Ratio trim being applied right now, in parts per million. */
     val driftPpm: Double,
-    /** Total time added or removed by the drift controller since the session began. */
+    /** Total time the drift controller has added or removed. */
     val clockCorrectionMillis: Double,
     /** Error jumps too large to be drift: each one is an audible fault. */
     val discontinuities: Int,
     val framesCaptured: Long,
     /** Peak level of the captured mix, 0..1. Zero means we are sending silence. */
     val capturePeak: Float,
-    /**
-     * The depth actually being held, after the buffer-depth setting.
-     *
-     * Shared, not per receiver, because the depth is a property of the stream:
-     * it is the gap between the newest frame sent and the frame SYNC says to
-     * play, and every receiver is sent the same packets with the same SYNC.
-     * Duplicating it per receiver would show one number N times and invite the
-     * copies to disagree.
-     */
+    /** The depth actually held; one for the whole group. */
     val targetLatencyFrames: Int,
-    /**
-     * How far ahead of the receiver's playback point the newest audio is.
-     *
-     * This is the target depth plus the drift controller's current error, so a
-     * value drifting away from the target is the controller losing the lock.
-     * Shared for the same reason as [targetLatencyFrames], and one more: there
-     * is exactly one [DriftController], so there is exactly one error.
-     */
+    /** The depth plus the drift error: straying from the target means a lost lock. */
     val bufferOccupancyFrames: Int,
-    /** One entry per receiver in the session, in the order they were added. */
+    /** In the order added. */
     val receivers: List<ReceiverStats>,
 ) {
     val targetLatencyMillis: Int
@@ -120,13 +64,7 @@ data class SessionStats(
         get() = if (targetLatencyFrames <= 0) 0f else bufferOccupancyFrames.toFloat() / targetLatencyFrames
 }
 
-/**
- * Power and radio conditions during the session.
- *
- * Separate from [SessionStats] because it is sampled twice a minute rather than
- * twice a second: reading the battery counters is a binder call each, and the
- * numbers do not move fast enough to be worth more.
- */
+/** Power and radio conditions, sampled twice a minute: each counter is a binder call. */
 data class SessionHealth(
     val batteryPercent: Int,
     val charging: Boolean,
@@ -145,17 +83,8 @@ data class SessionHealth(
 )
 
 /**
- * Bits per second between two readings, or null if there is nothing to compare
- * against yet.
- *
- * Measured across the sampling interval rather than the whole session, so it
- * reflects what the link is doing now — a session average would hide a stall.
- *
- * Bytes are counted per link, so this takes a [receiverId]; the interval is the
- * session's, since every link is sampled at the same instant. A receiver
- * missing from [previous] joined part-way through the interval and returns
- * null, which is the same "nothing to compare against" as the very first
- * sample rather than a different case.
+ * One link's bits per second between two readings, so a stall shows; null when
+ * there is nothing to compare against yet, including a receiver that just joined.
  */
 fun bitrateBetween(
     previous: SessionStats?,

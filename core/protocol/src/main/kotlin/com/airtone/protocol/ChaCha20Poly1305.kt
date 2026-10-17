@@ -1,12 +1,8 @@
 package com.airtone.protocol
 
 /**
- * ChaCha20-Poly1305 AEAD (RFC 8439), for AirPlay 2's control channel and audio.
- *
- * Written out rather than taken from JCA: the provider name differs between
- * Android ("ChaCha20/Poly1305/NoPadding") and the JDK ("ChaCha20-Poly1305"),
- * and every JCA init allocates, which the audio path must not do at 125
- * packets/s. Not thread-safe; one instance per thread that uses it.
+ * ChaCha20-Poly1305 AEAD (RFC 8439), for AirPlay 2. Not JCA: the provider name
+ * differs between Android and the JDK, and every init allocates. Not thread-safe.
  */
 class ChaCha20Poly1305(key: ByteArray) {
 

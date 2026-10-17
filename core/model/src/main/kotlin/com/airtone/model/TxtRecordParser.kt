@@ -1,12 +1,6 @@
 package com.airtone.model
 
-/**
- * Decodes a `_raop._tcp` TXT record into [Capabilities].
- *
- * Kept free of Android types so it can be unit-tested on the JVM -- TXT
- * decoding is the single most receiver-specific part of discovery and the
- * easiest to get subtly wrong.
- */
+/** Decodes a `_raop._tcp` TXT record into [Capabilities]. */
 object TxtRecordParser {
 
     private val KNOWN_KEYS = setOf(

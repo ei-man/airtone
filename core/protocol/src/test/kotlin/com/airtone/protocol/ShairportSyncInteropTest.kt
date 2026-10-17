@@ -21,20 +21,15 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Streams a tone to a real shairport-sync in Docker and checks the tone comes
- * out of its decoder. The one test here that proves a receiver *plays* what
- * AirTone sends, rather than only accepting the session: a receiver that
- * reports itself playing and stays silent passes every other test.
+ * Streams a tone to shairport-sync in Docker and checks the tone comes out of
+ * its decoder: the one test that proves a receiver *plays* what AirTone sends.
  *
- * shairport-sync is lenient, so passing says nothing about stricter receivers.
- * AirPlay 1 only: the image's AirPlay 2 build needs PTP timing, which AirTone
- * does not speak. The ALAC is escape frames ([UncompressedAlacEncoder]), as
- * the native encoder does not load on the JVM.
+ * shairport-sync is lenient, so this says nothing about stricter receivers.
+ * AirPlay 1 only: the image's AirPlay 2 needs PTP. The ALAC is escape frames
+ * ([UncompressedAlacEncoder]).
  *
- * Skipped unless `AIRTONE_SHAIRPORT` is set; needs Docker, and pulls [IMAGE]
- * the first time. Host networking, so the receiver's clock queries reach the
- * session over loopback: on Docker's bridge a default-deny host firewall drops
- * them, and shairport-sync never plays.
+ * Skipped unless `AIRTONE_SHAIRPORT` is set; needs Docker. Host networking: on
+ * Docker's bridge a default-deny firewall drops the clock queries.
  *
  * ```
  * AIRTONE_SHAIRPORT=1 ./gradlew :core:protocol:testDebugUnitTest --tests '*ShairportSyncInteropTest' --rerun
@@ -167,11 +162,9 @@ class ShairportSyncInteropTest {
         const val AMPLITUDE = 0.3 * 32767
 
         /**
-         * The image's own start-up, minus everything on stdout but the audio:
-         * dbus and avahi, which shairport-sync will not start without, then
-         * shairport-sync. Avahi is held to loopback, under a host name of its
-         * own and publishing no address records, so it does not collide with
-         * the host's own avahi there.
+         * The image's start-up with only audio on stdout: dbus, avahi, then
+         * shairport-sync. Avahi stays on loopback under its own name, publishing
+         * no addresses, so it doesn't collide with the host's.
          */
         const val START =
             "sed -i -e 's/^#*allow-interfaces=.*/allow-interfaces=lo/' " +

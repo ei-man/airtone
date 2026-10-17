@@ -31,54 +31,36 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
 /**
- * Discovery backed by the platform's mDNS responder.
- *
- * `registerServiceInfoCallback` (API 34+) is used rather than the deprecated
- * one-shot `resolveService`, because it keeps delivering updates for the life
- * of the registration: a receiver that changes its TXT record -- or its address
- * after a DHCP renewal or access-point roam -- is reflected without a rescan.
- * Sharing the system responder also avoids holding a `MulticastLock`, which
- * matters for battery over long sessions.
+ * Discovery backed by the platform's mDNS responder, which needs no
+ * `MulticastLock`. `registerServiceInfoCallback` keeps delivering TXT and
+ * address changes, unlike the one-shot `resolveService`.
  */
 class NsdRaopDiscovery(
     context: Context,
     private val probe: ReachabilityProbe = TcpReachabilityProbe(),
     private val probeIntervalMillis: Long = PROBE_INTERVAL_MILLIS,
     private val failuresBeforeRemoval: Int = LivenessTracker.DEFAULT_FAILURES_BEFORE_REMOVAL,
-    /** Defaults to discarding: the tests do not need a log. */
     private val log: (String) -> Unit = {},
 ) : ReceiverDiscovery {
 
     private val nsdManager =
         context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
 
-    /**
-     * Hosts the shared discovery. Process-lifetime because this class is a
-     * process-wide singleton; nothing runs in it unless something is collecting.
-     */
+    /** Hosts the shared discovery; idle unless something is collecting. */
     private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /**
-     * Cuts the wait between probe rounds short. Conflated because two pulls in
-     * a row still only mean "probe now".
-     */
+    /** Cuts the wait between probe rounds short. */
     private val probeNow = Channel<Unit>(Channel.CONFLATED)
 
-    /** Counted up after every probe round, which is how [refresh] knows one ran. */
+    /** Counts probe rounds, so [refresh] knows one ran. */
     private val rounds = MutableStateFlow(0L)
 
     override val receivers: Flow<List<Receiver>> = callbackFlow {
-        // Every callback and every mutation of `found` runs on this single
-        // thread, which is what makes the map safe without synchronisation.
+        // One thread for every callback and every change to `found`.
         //
-        // DiscardPolicy is load-bearing, not a detail. stopServiceDiscovery and
-        // unregisterServiceInfoCallback are asynchronous: the platform confirms
-        // them by posting onDiscoveryStopped / onServiceInfoCallbackUnregistered
-        // back to this same executor, which can happen after teardown has shut
-        // it down. Executors.newSingleThreadExecutor uses AbortPolicy, so those
-        // late posts throw RejectedExecutionException on NsdManager's internal
-        // handler thread and take the process with them. Discarding them is
-        // correct -- by then we no longer care what they say.
+        // DiscardPolicy matters: the platform confirms a stop by posting back
+        // here, possibly after shutdown, and AbortPolicy's exception would kill
+        // the process from NsdManager's thread.
         val executor = ThreadPoolExecutor(
             /* corePoolSize = */ 1,
             /* maximumPoolSize = */ 1,
@@ -99,8 +81,7 @@ class NsdRaopDiscovery(
 
         fun stopTracking(serviceName: String) {
             serviceCallbacks.remove(serviceName)?.let { callback ->
-                // Throws if the callback is already unregistered, which races
-                // with the service disappearing on its own.
+                // Throws if the service already went away on its own.
                 runCatching { nsdManager.unregisterServiceInfoCallback(callback) }
             }
             liveness.forget(serviceName)
@@ -121,8 +102,7 @@ class NsdRaopDiscovery(
                         log("ignoring $serviceName: no usable address or port")
                         return
                     }
-                    // A fresh advertisement is proof of life; forget any
-                    // probe failures accumulated against the old address.
+                    // A fresh advertisement is proof of life.
                     liveness.forget(serviceName)
                     found[serviceName] = receiver
                     publish()
@@ -169,11 +149,8 @@ class NsdRaopDiscovery(
                 }
 
                 /**
-                 * Not fatal. Closing the flow with an exception would fail the
-                 * sharing coroutine -- a `shareIn` subscriber is never handed the
-                 * error -- and an unhandled failure there takes the process down.
-                 * The platform's reasons are transient (an internal error, or the
-                 * per-app listener limit while stale ones drain), so try again.
+                 * Retried, not fatal: the reasons are transient, and failing the
+                 * flow would fail the `shareIn` coroutine and the process with it.
                  */
                 override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                     log("could not start discovery (error $errorCode); retrying")
@@ -190,9 +167,7 @@ class NsdRaopDiscovery(
             }
             discoveryListener = listener
 
-            // Passing a null Network means "all networks". There is no
-            // (String, int, Executor, Listener) overload, so this is the only way
-            // to keep callbacks off the main thread.
+            // Null Network means all networks; the only overload taking an Executor.
             nsdManager.discoverServices(
                 ReceiverDiscovery.RAOP_SERVICE_TYPE,
                 NsdManager.PROTOCOL_DNS_SD,
@@ -202,34 +177,19 @@ class NsdRaopDiscovery(
             )
         }
 
-        // Emit an empty list immediately so the UI can distinguish "searching"
-        // from "nothing found yet" without waiting on the first callback.
         publish()
 
-        // mDNS alone cannot retire a receiver that vanished abruptly. A device
-        // that loses power never sends goodbye packets, so its records sit in
-        // the resolver cache until their TTL expires -- 75 minutes for a
-        // typical RAOP PTR record. Verified: after a Sonos was unplugged, both
-        // NsdManager and avahi kept listing it. So liveness is checked
-        // directly.
-        //
-        // The probe is a bare TCP connect to the RAOP port, which is exactly
-        // the socket streaming would open, making it a truthful availability
-        // signal -- and unlike ICMP it is not silently dropped by receivers.
-        // It is opened and closed without sending anything, so it does not
-        // disturb a receiver that is busy serving another sender.
-        //
-        // Cost is bounded: this loop runs only while the flow is collected,
-        // and a handful of connects per interval is negligible next to the
-        // audio stream itself.
+        // A receiver that loses power sends no goodbye, and mDNS caches it for
+        // its TTL (75 minutes for a typical PTR). So probe it: a bare TCP
+        // connect to the RAOP port, sending nothing, so a busy receiver isn't
+        // disturbed. Runs only while the flow is collected.
         val probeJob = launch(stateDispatcher) {
             while (coroutineContext.isActive) {
                 withTimeoutOrNull(probeIntervalMillis) { probeNow.receive() }
 
                 val candidates = found.values.toList()
                 if (candidates.isNotEmpty()) {
-                    // Probing suspends on IO; results come back here, on the
-                    // state thread, so touching the maps stays safe.
+                    // Results land back on the state thread.
                     val results = candidates.map { it.id to probe.isReachable(it) }
 
                     var unreachableCount = 0
@@ -242,8 +202,7 @@ class NsdRaopDiscovery(
                     }
                     log("probed ${results.size}, unreachable $unreachableCount")
                 }
-                // Counted even with nothing to probe, so that a refresh over an
-                // empty list returns instead of waiting out its timeout.
+                // Even with nothing to probe, so a refresh doesn't wait out its timeout.
                 rounds.value++
             }
         }
@@ -251,8 +210,7 @@ class NsdRaopDiscovery(
         startDiscovery()
 
         awaitClose {
-            // Cancel before shutting the executor down: the probe loop runs on
-            // it and would otherwise be rejected mid-flight.
+            // Before the executor shuts down: the probe loop runs on it.
             probeJob.cancel()
             discoveryListener?.let { runCatching { nsdManager.stopServiceDiscovery(it) } }
             serviceCallbacks.values.forEach { callback ->
@@ -262,35 +220,20 @@ class NsdRaopDiscovery(
             executor.shutdown()
         }
     }
-        // Only the newest list matters, and dropping an intermediate snapshot
-        // is harmless -- unlike trySend silently failing on a full buffer.
         .conflate()
         .distinctUntilChanged()
-        // One platform discovery no matter how many collectors there are. The
-        // receiver list and the switch dialog can be on screen together, and
-        // without this each would start its own scan and its own probe loop --
-        // twice the radio wakeups for identical results.
-        //
-        // replay = 1 also means a screen opening onto an already-running
-        // discovery gets the current list immediately instead of showing
-        // "looking for receivers" for a beat.
+        // One platform discovery however many screens collect it; replay = 1
+        // gives a new one the current list at once.
         .shareIn(
             scope = sharingScope,
-            // Outliving the last collector by a few seconds covers a
-            // configuration change or a hop between screens without tearing
-            // the platform discovery down and starting it again.
+            // Survives a configuration change or a hop between screens.
             started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
             replay = 1,
         )
 
     /**
-     * Probes every known receiver now.
-     *
-     * This is all a pull can usefully do here: `NsdManager` browses
-     * continuously and reports an arrival within a second of the receiver
-     * advertising itself, so there is no query to repeat. What is worth
-     * hurrying is the other direction -- a receiver switched off seconds ago
-     * still sits in the resolver cache, and only a probe retires it.
+     * Probes every known receiver now. Arrivals already show within a second;
+     * departures need a probe.
      */
     override suspend fun refresh() {
         val before = rounds.value
@@ -302,11 +245,7 @@ class NsdRaopDiscovery(
 
     companion object {
 
-        /**
-         * How often each known receiver is checked for liveness. With the
-         * default two-failure threshold a dead receiver disappears within
-         * roughly 20-30 s, versus the 75 minutes mDNS TTL would take.
-         */
+        /** With two failures to remove, a dead receiver goes within 20-30 s. */
         const val PROBE_INTERVAL_MILLIS = 10_000L
 
         const val START_RETRY_MILLIS = 3_000L
@@ -320,9 +259,7 @@ class NsdRaopDiscovery(
 private fun NsdServiceInfo.toReceiver(): Receiver? {
     if (port <= 0) return null
 
-    // Prefer IPv4: RAOP receivers universally accept it, whereas IPv6 support
-    // varies and link-local addresses need a scope id we would have to carry
-    // through the whole RTSP/RTP stack.
+    // IPv4: every RAOP receiver takes it, and link-local IPv6 needs a scope id.
     val address = hostAddresses.firstOrNull { it is Inet4Address }
         ?: hostAddresses.firstOrNull()
         ?: return null

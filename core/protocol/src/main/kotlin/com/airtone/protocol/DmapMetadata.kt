@@ -3,13 +3,8 @@ package com.airtone.protocol
 import java.io.ByteArrayOutputStream
 
 /**
- * DMAP/DAAP encoding for track metadata.
- *
- * Not cosmetic: a Sonos stays silent until it has received metadata, so an
- * initial blob is sent right after RECORD.
- *
- * The format is nested tag/length/value: a four-character tag, a big-endian
- * 32-bit length, then the payload.
+ * DMAP track metadata: nested four-character tag, big-endian 32-bit length,
+ * payload. Not cosmetic: some receivers stay silent until they get it.
  */
 object DmapMetadata {
 

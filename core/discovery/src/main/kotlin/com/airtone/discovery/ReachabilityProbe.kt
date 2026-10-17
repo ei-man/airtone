@@ -12,12 +12,9 @@ fun interface ReachabilityProbe {
 }
 
 /**
- * Opens and immediately closes a TCP connection to the receiver's RAOP port,
- * or its UPnP control port when that is all it has.
- *
- * This is exactly the socket streaming would open, which makes it a truthful
- * availability signal, and unlike ICMP it is not silently dropped by receivers.
- * Nothing is written, so a receiver busy serving another sender is undisturbed.
+ * Opens and closes a TCP connection to the RAOP port (or UPnP control port):
+ * the socket streaming would open. Nothing is written, so a busy receiver is
+ * undisturbed.
  */
 class TcpReachabilityProbe(
     private val timeoutMillis: Int = DEFAULT_TIMEOUT_MILLIS,

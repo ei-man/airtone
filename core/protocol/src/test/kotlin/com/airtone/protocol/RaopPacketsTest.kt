@@ -7,12 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Byte-level checks on the RTP wire formats.
- *
- * Every field here is big-endian and positional; a wrong offset produces a
- * receiver that stays silent or drifts, with nothing logged anywhere. Offsets
- * are asserted explicitly rather than round-tripped through our own reader,
- * which would hide a consistent mistake.
+ * Byte-level checks on the RTP wire formats. A wrong offset fails silently, so
+ * offsets are asserted directly, not round-tripped through our own reader.
  */
 class RaopPacketsTest {
 
@@ -60,11 +56,7 @@ class RaopPacketsTest {
         assertEquals(0xFF, out.u8(3))
     }
 
-    /**
-     * Layout cross-checked against shairport-sync's reader: bytes 4-7 are the
-     * latency-adjusted timestamp, 8-15 the NTP time, 16-19 the current
-     * timestamp. Swapping the two timestamps is silent and breaks timing.
-     */
+    /** As shairport-sync reads it: 4-7 latency-adjusted timestamp, 8-15 NTP, 16-19 current. */
     @Test
     fun syncPacketHasExpectedLayout() {
         val packet = RaopPackets.sync(
@@ -138,12 +130,7 @@ class RaopPacketsTest {
         assertFalse(RaopPackets.isTimingRequest(short, short.size))
     }
 
-    /**
-     * RTP timestamps are unsigned on the wire and signed in Kotlin, and the
-     * counter is anchored to the NTP clock, so half of all sessions start with
-     * a negative one. The writer must put the bit pattern out unchanged rather
-     * than sign-extending or clamping it.
-     */
+    /** Half of all sessions start negative in Kotlin: the bits go out unchanged. */
     @Test
     fun audioHeaderWritesNegativeTimestampsAsUnsignedBits() {
         val out = ByteArray(RaopPackets.AUDIO_HEADER_BYTES)
@@ -157,12 +144,8 @@ class RaopPacketsTest {
     }
 
     /**
-     * `timestamp - latencyFrames` is meant to wrap. A session anchored within
-     * one buffer depth of zero — or a joiner started deliberately a depth
-     * *behind* the group — produces a playback point below zero, which on the
-     * wire is a large unsigned value and is what receivers expect. Widening
-     * before subtracting, or clamping at zero, would put the receiver's
-     * playback point 27 hours out.
+     * `timestamp - latencyFrames` wraps below zero, as receivers expect.
+     * Widening first or clamping would put playback 27 hours out.
      */
     @Test
     fun syncPlaybackPointWrapsBelowZero() {

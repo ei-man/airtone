@@ -14,13 +14,8 @@ data class SsdpReply(
 )
 
 /**
- * SSDP search, the discovery half of UPnP.
- *
- * Only M-SEARCH is used, never NOTIFY listening. Replies to a search are
- * unicast back to the socket that asked, so no `MulticastLock` is needed and
- * the radio is not kept awake for multicast between searches; the price is
- * that a new renderer is seen at the next search rather than the instant it
- * announces itself.
+ * SSDP search. M-SEARCH only, no NOTIFY listening: replies are unicast, so no
+ * `MulticastLock`, at the price of seeing a new renderer at the next search.
  */
 object Ssdp {
 

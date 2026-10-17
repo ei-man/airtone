@@ -16,23 +16,16 @@ import com.airtone.model.SessionStats
 import kotlin.concurrent.thread
 
 /**
- * Records the session's vital signs, once every [INTERVAL_SECONDS].
- *
- * This exists because the two questions a four-hour session raises — *did it
- * glitch* and *what did it cost* — can only be answered afterwards, and only
- * from something written down at the time. Neither is visible in a stack trace
- * and neither survives in a logcat buffer that has long since wrapped.
- *
- * One line per interval, `key=value`, so an export can be sliced with grep and
- * awk without any tooling:
+ * Logs the session's vital signs every [INTERVAL_SECONDS], so *did it glitch*
+ * and *what did it cost* can be answered afterwards. One `key=value` line per
+ * interval, for grep and awk:
  *
  * ```
  * grep HEALTH airtone-log.txt | awk '{print $1, $4, $9}'
  * ```
  *
- * Deliberately cheap: a handful of binder calls twice a minute. Everything
- * expensive — anything per packet — stays out of here, because an instrument
- * that changes what it measures is worse than no instrument.
+ * A few binder calls per tick and nothing per packet, so it doesn't change what
+ * it measures.
  */
 class SessionHealthMonitor(
     context: Context,
@@ -51,28 +44,17 @@ class SessionHealthMonitor(
 
     @Volatile private var running = false
 
-    /** Session baselines, so every reading can be expressed as a delta. */
+    /** Session baselines, so every reading is a delta. */
     private var startElapsedMillis = 0L
     private var startCpuMillis = 0L
     private var startChargeMicroAmpHours = 0L
     private var startBatteryPercent = 0
 
-    /**
-     * Where the power baseline was taken, which is not always the start of the
-     * session: plugging in or unplugging invalidates it. Kept separate from
-     * [startElapsedMillis] so the CPU figure still covers the whole session.
-     */
+    /** Reset by plugging in or out; the CPU figure still covers the whole session. */
     private var powerBaselineMillis = 0L
     private var baselineWhileCharging = false
 
-    /**
-     * Previous counter readings, **keyed by receiver id**.
-     *
-     * Per link rather than one running total for the session, because the
-     * interval delta has to be taken per link and only then summed. See
-     * [tick]: doing it the other way round turns one receiver's reconnect into
-     * a report of every other receiver's lifetime traffic.
-     */
+    /** Previous counter readings **by receiver id**, as [tick] differences per link. */
     private var lastResendRequests: Map<String, Long> = emptyMap()
     private var lastPacketsSent: Map<String, Long> = emptyMap()
 
@@ -98,9 +80,7 @@ class SessionHealthMonitor(
                 "doze_exempt_fgs=true " +
                 describeLink() +
                 if (baselineWhileCharging) {
-                    // Says so once, loudly: a soak run on the cable produces no
-                    // usable power figures at all, and finding that out
-                    // afterwards wastes the whole run. Use wireless adb.
+                    // Loudly: a soak on the cable produces no power figures. Use wireless adb.
                     " -- CHARGING, so no drain figures will be produced"
                 } else {
                     ""
@@ -144,9 +124,7 @@ class SessionHealthMonitor(
                 "cpu=%.1f%%_of_one_core ".format(reading.cpuPercentOfOneCore) +
                 "thermal=${reading.thermalStatus} " +
                 (current?.let {
-                    // Summed across the group, except the audio lost, which is
-                    // the worst any one receiver saw; see the same figure in
-                    // tick() for why adding those up would overstate it.
+                    // Summed, except audio lost: the worst receiver, as in tick().
                     val receivers = it.receivers
                     "packets=${receivers.sumOf { link -> link.packetsSent }} " +
                         "resend_req=${receivers.sumOf { link -> link.resendRequests }} " +
@@ -172,26 +150,16 @@ class SessionHealthMonitor(
         val current = stats()
         val receivers = current?.receivers.orEmpty()
 
-        // A reconnect replaces one link's session and its counters start again,
-        // so a raw subtraction produces a negative "delta". The interval's true
-        // count is then whatever the new session has done so far.
-        //
-        // **Differenced per link and only then summed**, which is not cosmetic.
-        // The guard above returns the whole running total, and that is bounded
-        // only while the counter it guards belongs to a single link. Summed
-        // first, one receiver reconnecting makes the sum dip, the guard fires,
-        // and every *other* receiver's lifetime traffic is reported as this
-        // interval's — feeding a made-up loss figure straight into the Wi-Fi
-        // policy below, where a routine reconnect would escalate the radio.
+        // A reconnect restarts a link's counters, and delta() then takes the new
+        // total. **Per link, then summed:** summed first, one reconnect would
+        // report every other link's lifetime traffic and escalate the Wi-Fi policy.
         val perLinkPackets = receivers.map { delta(it.packetsSent, lastPacketsSent[it.receiver.id] ?: 0L) }
         val resendDelta = receivers.sumOf { delta(it.resendRequests, lastResendRequests[it.receiver.id] ?: 0L) }
         val packetDelta = perLinkPackets.sum()
         lastResendRequests = receivers.associate { it.receiver.id to it.resendRequests }
         lastPacketsSent = receivers.associate { it.receiver.id to it.packetsSent }
 
-        // Same tick, so the Wi-Fi decision and the evidence for it appear on
-        // adjacent lines in the log. The count goes with it because the
-        // threshold is per receiver; see WifiLockPolicy.ESCALATE_PER_MINUTE.
+        // Same tick, so the decision and its evidence are adjacent in the log.
         wifiPolicy?.evaluate(resendDelta, INTERVAL_SECONDS, receivers.size)
 
         log.log(
@@ -219,30 +187,21 @@ class SessionHealthMonitor(
                     append("drift=%+.1fppm ".format(current.driftPpm))
                     append("correction=%+.0fms ".format(current.clockCorrectionMillis))
                     append("buffer=${current.bufferOccupancyMillis}/${current.targetLatencyMillis}ms ")
-                    // Worst, not mean: one struggling link is the thing worth
-                    // knowing about, and averaging it against three healthy
-                    // ones is exactly how it stops being visible.
+                    // Worst, not mean, so one struggling link stays visible.
                     append("rtt=${worstRoundTrip(receivers)?.let { "%.0fms".format(it) } ?: "unknown"} ")
                     appendDegraded(receivers)
                     append("discontinuities=${current.discontinuities} ")
                     append("reconnects=${receivers.sumOf { it.reconnects }} ")
-                    // In seconds as well as frames: "880561" needs arithmetic
-                    // before it means anything, and the point of this line is
-                    // to be readable at a glance months later.
-                    //
-                    // The largest, not the total: two speakers each missing
-                    // three seconds is a three-second hole in the music, not a
-                    // six-second one.
+                    // The largest, not the total: two speakers missing the same
+                    // three seconds is a three-second hole.
                     append(
                         "audio_lost=%.1fs".format(
                             (receivers.maxOfOrNull { it.framesDropped } ?: 0L).toDouble() /
                                 current.sampleRate,
                         ),
                     )
-                    // Only with a group. Counted from the packet deltas rather
-                    // than from a stage word, because that is the thing this line
-                    // can actually measure: a link that sent nothing in the
-                    // last thirty seconds is not playing, whatever it says.
+                    // From packet deltas, not stages: a link that sent nothing
+                    // isn't playing, whatever it says.
                     if (receivers.size > 1) {
                         append(" speakers=${perLinkPackets.count { it > 0 }}/${receivers.size}")
                     }
@@ -254,10 +213,7 @@ class SessionHealthMonitor(
     private fun worstRoundTrip(receivers: List<ReceiverStats>): Double? =
         receivers.mapNotNull { it.roundTripMillis }.maxOrNull()
 
-    /**
-     * Reports a wedged control channel, naming the receivers only when there is
-     * more than one to name.
-     */
+    /** Reports a wedged control channel, naming receivers only in a group. */
     private fun StringBuilder.appendDegraded(receivers: List<ReceiverStats>) {
         val degraded = receivers.filter { it.controlChannelDegraded }
         if (degraded.isEmpty()) return
@@ -271,9 +227,7 @@ class SessionHealthMonitor(
     private fun sample(elapsedSeconds: Long): SessionHealth {
         val charging = battery.isCharging
 
-        // A cable going in or coming out makes every delta since the last
-        // baseline meaningless -- charge counts up rather than down, and the
-        // arithmetic silently produces negative "usage". Start again from here.
+        // Plugging in or out invalidates the baseline: start again.
         if (charging != baselineWhileCharging) {
             rebaselinePower()
             log.log(
@@ -286,8 +240,7 @@ class SessionHealthMonitor(
         val wifi = wifiInfo()
         val powerHours = (SystemClock.elapsedRealtime() - powerBaselineMillis) / 3_600_000.0
 
-        // Nothing is measurable on the cable: the counter climbs, and a "drain"
-        // derived from it would be an invented number. Better to say nothing.
+        // Nothing is measurable on the cable.
         val used = if (charging) {
             null
         } else {
@@ -303,17 +256,13 @@ class SessionHealthMonitor(
             batteryPercent = percent,
             charging = charging,
             microAmpHoursUsed = used,
-            // Only once a full percent has actually been used: extrapolating
-            // from a level that has not moved yet says nothing at all.
+            // Only once a full percent has gone.
             percentPerHour = if (!charging && powerHours > 0 && startBatteryPercent - percent >= 1) {
                 (startBatteryPercent - percent) / powerHours
             } else {
                 null
             },
-            // Charge drawn over time, i.e. the whole device's average draw --
-            // not ours alone. There is no per-app current on Android; this is
-            // read against a baseline, so it is only meaningful if the phone is
-            // otherwise idle.
+            // The whole device's average draw: Android has no per-app current.
             milliAmps = used?.takeIf { powerHours > 0 }?.let { it / 1000.0 / powerHours },
             thermalStatus = thermalName(),
             cpuPercentOfOneCore = cpuMillis * 100.0 / wallMillis,
@@ -336,10 +285,8 @@ class SessionHealthMonitor(
         battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
 
     /**
-     * Remaining charge in µAh. Far better than the percentage for a short
-     * measurement: the level moves in 1% steps, which on this battery is about
-     * twenty minutes of streaming, whereas the counter moves continuously.
-     * Returns null on devices whose fuel gauge does not report it.
+     * Remaining charge in µAh, finer than the 1% level steps. Null where the
+     * fuel gauge doesn't report it.
      */
     private fun chargeCounterMicroAmpHours(): Long? =
         battery.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
@@ -357,10 +304,8 @@ class SessionHealthMonitor(
     }
 
     /**
-     * Radio conditions, via the active network's capabilities rather than
-     * `WifiManager.getConnectionInfo()`, which is deprecated and returns a
-     * redacted object to apps without location permission. RSSI and link speed
-     * survive that redaction; the SSID and BSSID do not, and are not asked for.
+     * Radio conditions from the network's capabilities: RSSI and link speed
+     * survive the redaction without location permission. SSID and BSSID don't.
      */
     private fun wifiInfo(): WifiInfo? = runCatching {
         val network = connectivity.activeNetwork ?: return null
@@ -375,11 +320,7 @@ class SessionHealthMonitor(
     }
 
     companion object {
-        /**
-         * Twice a minute. A four-hour soak leaves ~480 lines, which is small
-         * next to the protocol traffic and fine enough to see a thermal ramp or
-         * a slow leak of buffer occupancy develop.
-         */
+        /** Fine enough to see a thermal ramp or a slow occupancy leak. */
         const val INTERVAL_SECONDS = 30L
 
         private const val WIFI_UNKNOWN_RSSI = -127

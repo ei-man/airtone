@@ -3,13 +3,9 @@ package com.airtone.shizuku
 import android.util.Log
 
 /**
- * Runs inside Shizuku, as shell, in a process that is not this app's.
- *
- * Shells out to `cmd appops` rather than calling the hidden `IAppOpsService`
- * over binder: AIDL transaction codes come from declaration order, so a
- * vendored copy silently calls whatever has drifted into that slot on the next
- * release, while `cmd` goes through the platform's own parser. The result is
- * not trusted either way — the app re-reads the op afterwards.
+ * Runs inside Shizuku, as shell. Uses `cmd appops`, not `IAppOpsService` over
+ * binder, whose transaction codes drift between releases. The app re-reads the
+ * op afterwards.
  */
 class ConsentOpsService : IConsentOps.Stub() {
 

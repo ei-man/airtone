@@ -69,12 +69,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /**
- * Every speaker on the network, with what is playing gathered into one card at
- * the top.
- *
- * Shared by the main screen and the Quick Settings panel, which are the same
- * list with different chrome around it: a switch per speaker, a slider per
- * speaker, and one group slider once more than one is playing.
+ * Every speaker on the network, with what is playing in one card at the top.
+ * Shared by the main screen and the Quick Settings panel.
  */
 @Composable
 fun SpeakerList(
@@ -85,16 +81,13 @@ fun SpeakerList(
 ) {
     val session = controls.session
     val memberIds = session.receivers.mapTo(HashSet()) { it.receiver.id }
-    // From the session, not discovery: a speaker that stops advertising while
-    // it plays is still playing, and would otherwise lose its row and its ×.
+    // From the session: a speaker that stops advertising mid-stream still plays.
     val playing = session.activeReceivers.map { it.receiver }
     val refused = session.failedReceivers.map { it.receiver }
     val others = receivers.filter { it.id !in memberIds }
 
-    // A failure states itself for long enough to be read and switched back on,
-    // then clears itself: with no × there is nothing else to dismiss it. Keyed
-    // here rather than on the row so that scrolling one out of view, which
-    // disposes it, does not restart its clock.
+    // Failures clear themselves. Timed here, so scrolling a row away doesn't
+    // restart its clock.
     refused.forEach { receiver ->
         key(receiver.id) {
             LaunchedEffect(Unit) {
@@ -125,8 +118,6 @@ fun SpeakerList(
             }
         }
 
-        // A card each: one panel means one thing playing in step, and a
-        // speaker that is not in the session is not part of anything.
         items(refused + others, key = { it.id }) { receiver ->
             SpeakerCard(
                 border = null,
@@ -184,8 +175,6 @@ private fun intentFor(
             RowIntent.PASSWORD
 
         failedLink != null || failedSession != null -> RowIntent.RETRY
-        // Already in the session: its switch is on, and turning that off is the
-        // only thing left to do to it.
         status != null -> RowIntent.NONE
         else -> RowIntent.START
     }
@@ -220,9 +209,7 @@ private fun PlayingPanel(
                         modifier = Modifier.size(GLYPH_WIDTH),
                     )
                 },
-                // Beside the title rather than beside the chip it explains: on
-                // the slider row it would cost the group slider a third of its
-                // length.
+                // By the title: on the slider row it would cost a third of the slider.
                 nameBadge = {
                     IconButton(
                         onClick = { explainVolumeModes = true },
@@ -244,15 +231,12 @@ private fun PlayingPanel(
                             modifier = Modifier.weight(1f).testTag("group_volume"),
                         )
                         Spacer(Modifier.width(8.dp))
-                        // selected is fixed: the label says which mode it is in,
-                        // so the chip must not also change colour under it.
+                        // The label shows the mode, so the colour stays fixed.
                         FilterChip(
                             selected = true,
                             onClick = { controls.onScaleVolumeChange(!controls.scaleVolume) },
                             label = {
-                                // The wider label is laid out under both, so the
-                                // chip keeps one width and the slider beside it
-                                // does not resize when the mode is toggled.
+                                // One width for both labels, so the slider doesn't resize.
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = "Different",
@@ -281,9 +265,7 @@ private fun PlayingPanel(
                     }
                 },
                 trailing = {
-                    // On whenever the panel is on screen, since the panel only
-                    // exists while something plays: it is the way to stop all
-                    // of them at once, not a state that is ever read as off.
+                    // Always on: the panel exists only while playing. Stops all.
                     Switch(
                         checked = true,
                         onCheckedChange = { controls.onStop() },
@@ -349,15 +331,12 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
     val session = controls.session
     val status = session.statusFor(receiver.id)
     val intent = intentFor(receiver, status, session)
-    // One resampler and one packet for the group, so a receiver at another
-    // rate cannot join this session — playable on its own, though.
+    // A receiver at another rate can't join, but plays on its own.
     val groupSampleRate = (session as? SessionState.Active)?.sampleRate
     val compatible = groupSampleRate == null || receiver.canStreamAt(groupSampleRate)
     val member = status?.isLive == true
 
-    // The row and its switch are one gesture: a speaker is on or it is off, and
-    // there is nothing else a tap on it could sensibly mean. A retry needs no
-    // API of its own — adding a failed receiver replaces its link.
+    // The row and its switch are one gesture. Adding a failed receiver retries it.
     val toggle = {
         when {
             member -> controls.onRemove(receiver.id)
@@ -404,8 +383,7 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
             {
                 Text(
                     text = it,
-                    // Denser than ListItem's bodyMedium, which truncates the
-                    // technical line before it reaches the sample rate.
+                    // bodyMedium truncates before the sample rate.
                     style = MaterialTheme.typography.bodySmall,
                     color = when {
                         status != null && !member || !receiver.isSupported -> scheme.error
@@ -466,9 +444,6 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                         }
                     }
                 }
-                // A switch whether or not anything is playing: starting the
-                // first speaker and adding the second are the same act, and a
-                // play button beside a switch would make them look like two ideas.
                 if (!receiver.isSupported) {
                     Box(
                         modifier = Modifier.size(BUTTON_SIZE),
@@ -626,8 +601,7 @@ private fun SyncOffsetDialog(
 private fun SpeakerListItem(
     name: String,
     nameColor: Color,
-    // Lands on the item, not on the column: the slider below it is a sibling,
-    // and a click target over the slider would fight it.
+    // On the item, not the column, so it doesn't fight the slider.
     itemModifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     nameBadge: (@Composable () -> Unit)? = null,
@@ -638,12 +612,9 @@ private fun SpeakerListItem(
     Column(Modifier.fillMaxWidth()) {
         ListItem(
             modifier = itemModifier.fillMaxWidth(),
-            // The card under it already carries the colour; an opaque list item
-            // would paint over the group's tint.
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = {
-                // Reserved even when empty, so a row without a glyph still
-                // starts its name where the others do.
+                // Reserved even when empty, so names line up.
                 Box(Modifier.size(GLYPH_WIDTH), contentAlignment = Alignment.Center) {
                     leading?.invoke()
                 }
@@ -658,8 +629,7 @@ private fun SpeakerListItem(
                     )
                     nameBadge?.let {
                         Spacer(Modifier.width(8.dp))
-                        // Weighted, so the badge is measured after the name and
-                        // gives way to it rather than the other way round.
+                        // Weighted, so the badge gives way to the name.
                         Box(Modifier.weight(1f, fill = false)) { it() }
                     }
                 }
@@ -667,9 +637,7 @@ private fun SpeakerListItem(
             supportingContent = supporting,
             trailingContent = trailing ?: { Spacer(Modifier.width(BUTTON_SIZE)) },
         )
-        // Below the item, not in its supporting slot: a slider is tall enough
-        // that ListItem would centre the glyph and the button against it
-        // instead of against the name.
+        // Not in the supporting slot, where ListItem would centre the glyph on it.
         slider?.let {
             Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) { it() }
         }
@@ -682,8 +650,7 @@ private fun VolumeSlider(
     description: String,
     onChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    // False for a speaker that is not connected, where the level is a request
-    // rather than a reading.
+    // False when not connected: the level is a request, not a reading.
     active: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -752,5 +719,5 @@ private const val OFFSET_STEP_MILLIS = 10f
 /** The M3 icon-button container, for the rows that hold a placeholder instead. */
 private val BUTTON_SIZE = 40.dp
 
-/** The receiver drawables are drawn for a 24 box; anything larger upscales them. */
+/** The receiver drawables are drawn for 24 dp. */
 private val GLYPH_WIDTH = 24.dp

@@ -10,35 +10,22 @@ import android.util.Log
 
 /**
  * Catches volume-key presses that reached the phone instead of the speakers,
- * undoes them, and sends them on to the speakers.
+ * undoes them, and sends them on.
  *
- * With the screen off the keys go to the top-ranked playing media session, and
- * [RemoteVolumeSession.reassert] only puts ours there for a while: a music app
- * can climb back over it at every song change, and no
- * public API reports that happening. Nor does anything in the audio path --
- * playback is gapless, so no player starts or stops. What does get announced is
- * the stolen press itself, as a change to the phone's media volume. That
- * press also unmutes the phone when "silence this phone" is on, since raising
- * a muted stream unmutes it, so it has to be undone either way.
+ * A music app can climb back over our session at every song change, and
+ * nothing reports that; only the stolen press is announced, as a media volume
+ * change. It also unmutes a silenced phone, so it is undone either way.
  *
- * With the screen on it only acts when [screenOnToo] says so -- when no key
- * filter is running (the Play build has none; the side-loaded one's needs an
- * accessibility grant) -- and only while the phone is held muted, since a
- * change to the phone's own level is then meaningless rather than possibly
- * deliberate. The system panel may briefly show the phone's bar before ours.
+ * With the screen on it acts only when [screenOnToo] (no key filter running)
+ * and the phone is held muted, when the phone's own level means nothing.
  *
- * `VOLUME_CHANGED_ACTION` and its stream-type extra are hidden constants,
- * broadcast by the platform since API 1 and relied on widely; the strings are
- * spelled out.
+ * `VOLUME_CHANGED_ACTION` and its extras are hidden constants, spelled out.
  */
 class StolenVolumeKeyRedirect(
     private val context: Context,
     /** Whether the phone's own output is being held muted for this session. */
     private val silencing: () -> Boolean,
-    /**
-     * The phone's media index as it was before this session muted it.
-     * `getStreamVolume` reports 0 for a muted stream, so it cannot be read now.
-     */
+    /** The media index before muting: `getStreamVolume` reads 0 once muted. */
     indexBeforeMuting: Int,
     /** Also redirect with the screen on; see the class comment. */
     private val screenOnToo: () -> Boolean,
@@ -52,10 +39,8 @@ class StolenVolumeKeyRedirect(
     private val power = context.getSystemService(PowerManager::class.java)
 
     /**
-     * The phone's media index as we last left it. A press is measured against
-     * this rather than the broadcast's "previous" value: the platform coalesces
-     * these broadcasts, so a held key arrives as a few that each claim one
-     * step, and trusting them moved the speakers one step for a whole hold.
+     * The media index as we last left it. Not the broadcast's "previous": the
+     * broadcasts coalesce, so a held key would move the speakers only one step.
      */
     private var held: Int = indexBeforeMuting
 
@@ -98,10 +83,7 @@ class StolenVolumeKeyRedirect(
 
     private fun onVolumeChanged(intent: Intent) {
         if (intent.getIntExtra(EXTRA_STREAM_TYPE, -1) != AudioManager.STREAM_MUSIC) return
-        // The broadcast's own value, not getStreamVolume: that reports 0 for a
-        // muted stream, so our own mute read back as a volume-down press. A
-        // coalesced broadcast still carries the latest index; only its
-        // "previous" is stale, which is why [held] is the baseline.
+        // The broadcast's value: getStreamVolume reads 0 when muted.
         val now = intent.getIntExtra(EXTRA_VALUE, -1)
         val from = held
         if (from < 0 || now == from) return
@@ -120,10 +102,8 @@ class StolenVolumeKeyRedirect(
     private fun activeWithScreenOn(): Boolean = silencing() && screenOnToo()
 
     /**
-     * A key press at the end of the phone's range changes nothing, so it would
-     * go unannounced and be lost -- along with the chance to reassert. While the
-     * phone is muted its index is inaudible, so it is moved one step in from
-     * either end for as long as redirecting is on.
+     * A press at either end of the range changes nothing and goes unannounced,
+     * so a muted phone's index is kept one step in from the ends.
      */
     private fun parkOffRails() {
         if (!silencing() || parkedFrom != null) return

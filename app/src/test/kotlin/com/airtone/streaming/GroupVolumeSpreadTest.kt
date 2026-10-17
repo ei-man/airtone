@@ -14,12 +14,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The arithmetic behind the Same/Different toggle.
- *
- * Needs Robolectric only for the [android.content.Context] the controller
- * writes its volume intents through; none of what is asserted here touches the
- * platform. Worth a test rather than a listen: a spread that comes back one
- * step out is inaudible on the speakers and obvious in an assertion.
+ * The arithmetic behind the Same/Different toggle: a spread one step out is
+ * inaudible but obvious here. Robolectric only for the Context.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])

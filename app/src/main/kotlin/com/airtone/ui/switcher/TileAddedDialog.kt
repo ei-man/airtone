@@ -32,15 +32,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.airtone.R
 
 /**
- * Shown once the platform reports the tile really was added.
- *
- * Android appends a new tile and offers apps no way to place it, nor any way to
- * open the Quick Settings editor — so the only thing left is to show the
- * gesture. Prose does not carry a drag-and-drop: "tap the pencil, then hold the
- * tile and drag it" names three controls most people have never used.
- *
- * Not an `AlertDialog`. The clip is a whole phone screen, and at an alert's
- * width that is about 730dp tall — taller than the screen it is being shown on.
+ * Shown once the tile is added. Apps can't place a tile or open the editor, so
+ * this shows the drag gesture. Not an `AlertDialog`: at its width the clip
+ * would be taller than the screen.
  */
 @Composable
 fun TileAddedDialog(onDismiss: () -> Unit) {
@@ -90,13 +84,7 @@ fun TileAddedDialog(onDismiss: () -> Unit) {
     }
 }
 
-/**
- * The recorded gesture, looping silently.
- *
- * Two recordings rather than one: the shade in the clip is the system's, and a
- * dark shade inside a light dialog reads as a screenshot of somebody else's
- * phone. Made by `tools/uidemo.py` from the scripts in `tools/demos`.
- */
+/** The gesture, looping; light and dark recordings by `tools/uidemo.py`. */
 @Composable
 private fun MoveTileVideo(modifier: Modifier = Modifier) {
     val video = if (isSystemInDarkTheme()) R.raw.move_tile_dark else R.raw.move_tile_light
@@ -110,14 +98,7 @@ private fun MoveTileVideo(modifier: Modifier = Modifier) {
     )
 }
 
-/**
- * A raw-resource video on a loop, with no controls and no sound.
- *
- * `TextureView` and not `VideoView`: a `VideoView` is a `SurfaceView`, which
- * punches its own hole through the window and so ignores the rounded corners
- * and the dialog's scrim. A `TextureView` draws in the view hierarchy like
- * anything else, so Compose can clip it.
- */
+/** A silent looping video. `TextureView`, as a `SurfaceView` ignores clipping. */
 private class LoopingVideoView(context: Context) :
     TextureView(context), TextureView.SurfaceTextureListener {
 
@@ -169,11 +150,5 @@ private class LoopingVideoView(context: Context) :
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
 }
 
-/**
- * The clip's own aspect. `TextureView` stretches to whatever box it is given,
- * and a squashed phone is the first thing anyone notices, so the box is shaped
- * to the video rather than the other way round. `tools/uidemo.py` sets this:
- * it is `width` over the height it derives from that script's `frame`, which is
- * the part of the display worth showing rather than all of it.
- */
+/** The clip's aspect, from `tools/uidemo.py`: `TextureView` stretches to its box. */
 private const val CLIP_ASPECT = 720f / 1018f

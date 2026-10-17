@@ -14,13 +14,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Exercises discovery against whatever RAOP receivers are on the network the
- * device is attached to.
- *
- * The removal path is the reason this exists. Real receivers that vanish do so
- * without mDNS goodbye packets, and waiting out a 75-minute TTL is not a test,
- * so liveness is driven with a fake probe instead: discovery finds real
- * receivers, the probe reports them dead, and the list must empty.
+ * Discovery against the receivers on the device's network. A fake probe then
+ * reports them dead, and the list must empty.
  */
 @RunWith(AndroidJUnit4::class)
 class NsdRaopDiscoveryTest {

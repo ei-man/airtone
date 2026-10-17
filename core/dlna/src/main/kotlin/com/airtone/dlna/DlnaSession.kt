@@ -20,24 +20,13 @@ import kotlin.random.Random
 /**
  * One renderer playing the group's audio over HTTP.
  *
- * A DLNA renderer has no clock to share and no packet timestamps, so it is
- * kept in step with the AirPlay receivers by construction instead: it is told
- * to fetch a live WAV stream, and the stream begins with exactly as much
- * silence as the group's buffer depth. Everything after that silence is the
- * live audio in real time, so the renderer plays each frame the depth after
- * it was captured -- the same instant an AirPlay receiver plays it.
+ * DLNA has no shared clock, so the live WAV stream starts with exactly the
+ * group's depth of silence: each frame then plays the depth after capture, as
+ * on AirPlay. [offsetMillis] trims for the renderer's own output latency; a
+ * renderer that buffers more than the depth plays late regardless.
  *
- * What remains is the renderer's own output latency, which the protocol does
- * not expose; [offsetMillis] trims the silence to compensate for a renderer
- * that is measured playing late (negative) or early (positive). A renderer
- * that insists on buffering more than the depth before it starts will play
- * that much late whatever the trim says, and only a deeper [BufferDepth]
- * moves it.
- *
- * Audio arrives on the audio thread and is handed over through a ring buffer
- * to the fetch's own thread, which is where the blocking socket writes
- * happen. A renderer that stops reading is noticed when the ring fills; one
- * that closes the stream and does not come back is noticed by the watchdog.
+ * A ring buffer hands audio to the fetch's thread, which does the blocking
+ * writes. A full ring or the watchdog notices a renderer that stopped.
  */
 class DlnaSession(
     val receiver: Receiver,
@@ -45,7 +34,7 @@ class DlnaSession(
     override val sampleRate: Int,
     private val log: ProtocolLog,
     private val bufferDepth: BufferDepth = BufferDepth.DEFAULT,
-    /** Trim on the leading silence, so a renderer with its own latency can be pulled into line. */
+    /** Trim on the leading silence, for the renderer's own latency. */
     private val offsetMillis: Int = 0,
     private val onLinkFailure: (Throwable) -> Unit = {},
 ) : ReceiverSession {
@@ -90,7 +79,7 @@ class DlnaSession(
     @Volatile override var bytesSent: Long = 0L
         private set
 
-    /** Times the renderer has opened the stream; a Sonos does so three times to start. */
+    /** Times the renderer has opened the stream; some open it several times to start. */
     @Volatile var fetches: Int = 0
         private set
 
@@ -98,10 +87,8 @@ class DlnaSession(
         private set
 
     /**
-     * Hands the renderer its URL and waits for it to come and fetch it. The
-     * group's depth is taken as given when joining; a first session sets it
-     * from the setting, aligned to whole packets so later AirPlay joiners can
-     * prime to it exactly.
+     * Hands the renderer its URL and waits for the fetch. A first session sets
+     * the depth from the setting, in whole packets for later joiners.
      */
     fun open(groupTimestamp: Int? = null, groupLatencyFrames: Int? = null, initialVolumeLevel: Int) {
         check(!running) { "already open" }
@@ -140,11 +127,7 @@ class DlnaSession(
         )
     }
 
-    /**
-     * The silence that makes the buffer is written per fetch on the fetch's
-     * own thread, so there is nothing to send here: the counter just adopts
-     * the group's.
-     */
+    /** The silence is written per fetch, so this only adopts the group's counter. */
     override fun primeTo(target: Int) {
         nextTimestamp = target
     }
@@ -155,8 +138,7 @@ class DlnaSession(
         synchronized(ringLock) {
             nextTimestamp = rtpTimestamp + frames
             if (writePos - readPos + bytes > ring.size) {
-                // Only a renderer that has stopped reading lets this much back
-                // up; it is either paused, or gone with the socket still open.
+                // A renderer that stopped reading: paused, or gone with the socket open.
                 if (activeFetch != 0) {
                     reportLinkFailure(IOException("${receiver.displayName} stopped reading the stream"))
                 }
@@ -206,13 +188,9 @@ class DlnaSession(
     }
 
     /**
-     * Serves one fetch. Every fetch starts the timeline over: whatever is in
-     * the ring is dropped, the silence is written, and the first live packet
-     * follows it -- padded by however long it took to arrive, so that packet
-     * still plays exactly the depth after it was captured.
-     *
-     * A new fetch takes over from the one before it. A Sonos opens the stream
-     * three times before it settles, and each must see the same beginning.
+     * Serves one fetch, starting the timeline over: ring dropped, silence, then
+     * live audio padded so it still plays the depth after capture. A new fetch
+     * replaces the last, as some renderers open the stream several times.
      */
     private fun serve(connection: StreamConnection) {
         val serial: Int
@@ -291,7 +269,7 @@ class DlnaSession(
         }
     }
 
-    /** A renderer that closed the stream gets a moment to open it again, as a Sonos does, before the link counts as lost. */
+    /** A renderer that closed the stream gets a moment to reopen it before the link counts as lost. */
     private fun watch() {
         while (running) {
             try {
@@ -311,12 +289,11 @@ class DlnaSession(
         if (linkFailureReported || !running) return
         linkFailureReported = true
         log.log(LogCategory.NET, "link to ${receiver.displayName} lost: ${cause.message}")
-        // Off-thread for the same reason as RaopSession: this can be reached
-        // from the audio thread, and the handler reconnects.
+        // Off-thread: this can be the audio thread, and the handler reconnects.
         thread(name = "dlna-link-failure", isDaemon = true) { onLinkFailure(cause) }
     }
 
-    /** The address the renderer can reach this phone at, i.e. the one it would be routed from. */
+    /** The address the renderer can reach this phone at. */
     private fun localAddressTowards(endpoint: DlnaEndpoint): String {
         val host = URI(endpoint.avTransportUrl).host ?: throw IOException("bad control URL ${endpoint.avTransportUrl}")
         DatagramSocket().use { socket ->
@@ -330,11 +307,7 @@ class DlnaSession(
         const val CHANNELS = 2
         const val BYTES_PER_FRAME = CHANNELS * 2
 
-        /**
-         * Deeper than the deepest [BufferDepth]: a renderer that only buffers
-         * a little takes the leading silence in instalments, and the ring is
-         * what holds the audio arriving behind it meanwhile.
-         */
+        /** Deeper than any [BufferDepth]: a slow reader takes the silence in instalments. */
         const val RING_SECONDS = 8
 
         const val CHUNK_BYTES = 16 * 1024

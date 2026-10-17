@@ -3,8 +3,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    // Renders the screens to PNGs on the JVM; see ScreenRenderTest. Only ever
-    // used by hand while working on the UI — it adds no assertion to `test`.
+    // Renders screens to PNGs on the JVM (ScreenRenderTest), by hand only.
     alias(libs.plugins.roborazzi)
 }
 
@@ -25,14 +24,8 @@ android {
     }
 
     /**
-     * Two distributions that differ in one capability.
-     *
-     * `foss` ships an AccessibilityService that intercepts volume keys globally,
-     * which is the only way to control the receiver while the app being captured
-     * is in the foreground. Play policy restricts accessibility APIs to genuine
-     * accessibility tools, so `play` must not contain that code at all — not
-     * merely disable it. Keeping it in a flavour source set means the Play APK
-     * has no accessibility service, no manifest entry, and nothing to explain.
+     * `foss` adds a volume-key AccessibilityService, which Play policy rules out:
+     * `play` must not contain that code at all, so it lives in a flavour source set.
      */
     flavorDimensions += "distribution"
     productFlavors {
@@ -70,11 +63,9 @@ android {
         // Robolectric renders the real layout, so it needs the real resources.
         unitTests.isIncludeAndroidResources = true
 
-        // Robolectric reaches into JDK internals to fake a FileDescriptor,
-        // which the module system has refused since JDK 16: without these the
-        // very first Android API call dies with "Failed to interact with raw
-        // FileDescriptor internals; perhaps JRE has changed?", which names
-        // neither the module nor the flag that fixes it.
+        // Robolectric fakes a FileDescriptor through JDK internals. Without this
+        // the first Android call fails with "Failed to interact with raw
+        // FileDescriptor internals; perhaps JRE has changed?".
         unitTests.all { test ->
             test.jvmArgs(
                 "--add-exports=java.base/jdk.internal.access=ALL-UNNAMED",
@@ -134,8 +125,7 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
 
-    // foss only, for the same reason the accessibility service is: Play policy
-    // reads setting the capture app op as circumventing the permission framework.
+    // foss only: Play policy reads setting the capture app op as circumventing permissions.
     "fossImplementation"(libs.shizuku.api)
     "fossImplementation"(libs.shizuku.provider)
 
@@ -150,18 +140,13 @@ dependencies {
 
     testImplementation(libs.junit)
 
-    // The UI render loop: Robolectric draws the screen on the JVM and Roborazzi
-    // writes it out as a PNG, so a layout change can be looked at in a second
-    // or two instead of a build, an install and a screenshot. See
-    // ScreenRenderTest.
+    // Robolectric draws the screens on the JVM and Roborazzi writes PNGs; see ScreenRenderTest.
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.robolectric)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.androidx.test.junit)
-    // Supplies the ComponentActivity the Compose test rule hosts its content
-    // in. debug-only because that is the manifest the unit tests are built
-    // against, and it must not reach a release APK.
+    // The Compose test rule's activity; debug only, so it never reaches a release.
     debugImplementation(libs.compose.ui.test.manifest)
 }

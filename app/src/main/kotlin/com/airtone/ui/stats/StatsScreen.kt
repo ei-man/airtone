@@ -37,25 +37,12 @@ import com.airtone.model.bitrateBetween
 import com.airtone.streaming.SessionHealthMonitor
 import kotlinx.coroutines.delay
 
-/** Twice a second: fast enough to look live, slow enough to cost nothing. */
 private const val SAMPLE_INTERVAL_MILLIS = 500L
 
 /**
- * Live session figures.
- *
- * Polls the session while it is on screen and stops the moment it leaves, so
- * there is no background sampling to suspend.
- *
- * Everything shown is measured. Anything that cannot be measured yet says so in
- * words rather than showing a zero, which would be indistinguishable from a real
- * reading — the round trip before the first keep-alive, the bitrate before there
- * are two samples to difference, the power figures on a charging phone.
- *
- * Laid out shared-first: the rate, the capture and the clock belong to the
- * stream and are one set of figures however many speakers are listening, then a
- * block per receiver for the counters that really are its own. Nothing is
- * behind an expander — this is the screen for the person who wants the numbers,
- * and hiding them is the opposite of its job.
+ * Live session figures, polled only while on screen. What can't be measured yet
+ * says so in words rather than a zero. The stream's figures first, then a block
+ * per receiver.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,8 +50,7 @@ fun StatsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val controller = (context.applicationContext as AirToneApplication).container.streaming
 
-    // Holds the previous reading alongside the current one: bitrate is a
-    // difference, not an absolute.
+    // Keeps the previous reading: bitrate is a difference.
     val samples by produceState(initialValue = null as Pair<SessionStats?, SessionStats?>?) {
         var previous: SessionStats? = null
         while (true) {
@@ -77,12 +63,10 @@ fun StatsScreen(onBack: () -> Unit) {
 
     val current = samples?.second
 
-    // Only for the stage word beside each receiver's heading: the counters
-    // themselves come from the poll above, which is the live reading.
+    // Only for each receiver's stage word.
     val session by controller.state.collectAsStateWithLifecycle()
 
-    // Sampled by the service once every half minute, so this only re-reads
-    // whatever the last tick left behind.
+    // The service samples it every half minute.
     val health by produceState(initialValue = null as SessionHealth?) {
         while (true) {
             value = controller.health()
@@ -133,9 +117,7 @@ fun StatsScreen(onBack: () -> Unit) {
                 },
             )
             Stat("Frames captured", current.framesCaptured.toString())
-            // A capture figure, not a per-receiver one: it counts gaps in what
-            // came out of the phone, which every speaker gets a copy of. Under
-            // a per-receiver heading the same fault would read as several.
+            // A capture figure: every speaker shares the gap.
             Stat(
                 label = "Capture discontinuities",
                 value = if (current.discontinuities == 0) {
@@ -209,8 +191,7 @@ fun StatsScreen(onBack: () -> Unit) {
                 }
                 Stat("Resend requests received", link.resendRequests.toString())
                 Stat("Packets resent", link.packetsResent.toString())
-                // The two are worth separating: a served request is a dropout that
-                // was avoided, a miss is one the listener heard.
+                // A served request avoided a dropout; a miss was heard.
                 Stat(
                     label = "Asked for too late",
                     value = if (link.resendMisses == 0L) {
@@ -269,11 +250,7 @@ fun StatsScreen(onBack: () -> Unit) {
     }
 }
 
-/**
- * [note] carries a receiver's stage beside its name, and is absent when it is
- * simply playing — the same "state the exception" rule the banner rows follow,
- * so a healthy group of three reads as three headings and no commentary.
- */
+/** [note] is the receiver's stage, absent while it simply plays. */
 @Composable
 private fun Section(title: String, note: String? = null) {
     HorizontalDivider(Modifier.padding(top = 16.dp))
@@ -319,8 +296,7 @@ private fun Stat(label: String, value: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        // Also weighted. Without this a long value takes whatever width it
-        // wants and squeezes the label down to one character per line.
+        // Weighted too, or a long value squeezes the label.
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
@@ -331,10 +307,7 @@ private fun Stat(label: String, value: String) {
     }
 }
 
-/**
- * Scales the unit to the value. ALAC compresses silence to almost nothing, so a
- * fixed MB display spends most of a quiet session reading "0 MB".
- */
+/** Scales the unit: ALAC compresses silence to almost nothing. */
 private fun formatBytes(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
     bytes >= 1024 -> "${bytes / 1024} KB"

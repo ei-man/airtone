@@ -20,19 +20,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * A Quick Settings tile that opens the speaker picker.
- *
- * The point of it is the case the notification cannot cover: the notification
- * only exists while a session does, so moving audio to a speaker *before*
- * anything is playing would otherwise mean opening the app. The tile is reachable
- * from anywhere, including over another app and from a cold process — the
- * system binds this service on demand, which is what starts us.
- *
- * A tile click is one of the few user actions the platform accepts as
- * permission to launch an activity, so [SwitchReceiverActivity] can be opened
- * from here exactly as it is from the notification. It handles both cases: with
- * a session live the pick retargets it, and without one it runs the full start
- * flow.
+ * A Quick Settings tile that opens the speaker picker, including before anything
+ * plays, when there is no notification. A tile click may launch an activity.
  */
 class SwitchTileService : TileService() {
 
@@ -40,21 +29,11 @@ class SwitchTileService : TileService() {
     private var scope: CoroutineScope? = null
 
     /**
-     * Reflects the session for as long as the tile is visible.
+     * The session and network when the shade was drawn, for [onClick]: mDNS is
+     * slower than a tap. Stale values only ever open the picker.
      *
-     * Not an `ACTIVE_TILE`: the alternative is the app pushing an update on
-     * every state change, which would mean binding this service from the audio
-     * path to redraw something nobody is looking at. Listening while the shade
-     * is open costs nothing the rest of the time.
-     */
-    /**
-     * The session and the network as they were when the shade was last drawn.
-     *
-     * [onClick] needs both to answer "is this phone's whole world one speaker",
-     * and it is not a question that can be asked at the moment of the tap:
-     * discovery is a flow, and mDNS takes longer to answer than a tile press
-     * does. Both are stale by definition and both fail safe — an unexpected
-     * value only opens the picker, which is the tile's ordinary action.
+     * Listened to while the tile is visible rather than an `ACTIVE_TILE`, which
+     * the audio path would have to push to.
      */
     private var session: SessionState = SessionState.Idle
     private var receivers: List<Receiver> = emptyList()
@@ -70,8 +49,7 @@ class SwitchTileService : TileService() {
                 render(it)
             }
         }
-        // Discovery costs an mDNS listener for as long as the shade is open,
-        // which is the same bargain the picker itself makes.
+        // An mDNS listener while the shade is open, as the picker has.
         listening.launch {
             container.discovery.receivers.collectLatest { receivers = it }
         }
@@ -90,15 +68,7 @@ class SwitchTileService : TileService() {
         tile.updateTile()
     }
 
-    /**
-     * Where the audio is going, in the two lines the tile has.
-     *
-     * The receiver's name is the one thing worth that space: it answers "where
-     * is this going" without opening anything. Several names do not fit, so
-     * they become a count — and the partial form only once some of them really
-     * are playing, since a group that is still connecting is still the
-     * destination, exactly as a single receiver is while it connects.
-     */
+    /** Where the audio is going: a name, or a count when several don't fit. */
     private fun subtitleFor(state: SessionState): String {
         val alive = state.activeReceivers
         val streaming = state.streamingReceivers.size
@@ -110,20 +80,14 @@ class SwitchTileService : TileService() {
         }
     }
 
-    /**
-     * True when the only speaker this phone can see is the only speaker it is
-     * playing to — the case where a picker would offer a single row and one
-     * switch that is already on.
-     */
+    /** The only speaker in sight is the one playing. */
     private fun playingToTheOnlySpeaker(): Boolean {
         val only = receivers.singleOrNull() ?: return false
         return session.activeReceivers.singleOrNull()?.receiver?.id == only.id
     }
 
     override fun onClick() {
-        // One speaker, and it is playing: the tile is a plain off switch, and
-        // opening a panel to flip the one control it would contain is a screen
-        // nobody needed. Stopping needs no activity, so this works locked too.
+        // Then the tile is a plain off switch; stopping works locked too.
         if (playingToTheOnlySpeaker()) {
             (application as AirToneApplication).container.streaming.stop()
             return
@@ -137,8 +101,7 @@ class SwitchTileService : TileService() {
             PendingIntent.FLAG_IMMUTABLE,
         )
 
-        // Nothing here works behind the keyguard — the picker needs to be seen,
-        // and a cold start needs consent dialogs the lock screen will not show.
+        // The picker and consent dialogs don't show over the keyguard.
         if (isLocked) {
             unlockAndRun { startActivityAndCollapse(open) }
         } else {
@@ -150,17 +113,8 @@ class SwitchTileService : TileService() {
         private const val NOT_STREAMING = "Not streaming"
 
         /**
-         * Asks the system to offer adding the tile, in one prompt.
-         *
-         * Worth an entry in Settings because the alternative is the user
-         * knowing to open the Quick Settings editor and scroll a list of every
-         * tile on the device to find this one. Declining is remembered by the
-         * platform; asking again from the same place is harmless.
-         *
-         * A tile that was already there needs no more than the toast. One that
-         * has just arrived landed at the end of the shade, where the user did
-         * not ask for it and cannot be given it — so [onAdded] raises
-         * [TileAddedDialog], which shows the gesture that moves it.
+         * Asks the system to offer adding the tile. A new tile lands at the end
+         * of the shade, so [onAdded] shows [TileAddedDialog] with how to move it.
          */
         fun requestAdd(context: Context, onAdded: () -> Unit) {
             context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(

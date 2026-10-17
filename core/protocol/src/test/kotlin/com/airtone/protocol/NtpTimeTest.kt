@@ -8,11 +8,7 @@ import kotlin.math.abs
 
 class NtpTimeTest {
 
-    /**
-     * Receivers compare our timestamps against their own clock. A clock
-     * starting near zero reads as 1900 and is not something a receiver can
-     * reconcile, so the magnitude has to be wall-clock-like.
-     */
+    /** A clock near zero reads as 1900 to a receiver. */
     @Test
     fun reportsWallClockMagnitude() {
         val seconds = NtpTime.now() ushr 32

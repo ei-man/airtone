@@ -5,15 +5,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!--
-      Android 17 (API 37) blocks local network access by default for apps
-      targeting 37+. Without this, mDNS discovery still reports services but
-      every socket to a LAN address fails (UDP EPERM, TCP timeout), so RTSP and
-      RTP would break in ways that look like network faults.
-
-      The system picker (DiscoveryRequest.FLAG_SHOW_PICKER) would avoid this
-      permission, but grants exactly one user-chosen device per interaction.
-      That is incompatible with showing a live list of every receiver, and with
-      reconnecting unattended after an access-point roam.
+      Android 17 blocks LAN sockets without this, while discovery still works,
+      so it looks like a network fault. The system picker
+      (DiscoveryRequest.FLAG_SHOW_PICKER) grants one device per interaction,
+      which rules out a live list and unattended reconnects.
     -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
@@ -25,10 +20,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!--
-      The Wi-Fi lock that keeps the radio out of power save while streaming,
-      and the RSSI / link-speed readings in the health log. Both are normal
-      permissions; neither reveals the network's identity, and the SSID and
-      BSSID are deliberately not read, which would need a location grant.
+      The Wi-Fi lock and the health log's RSSI and link speed. The SSID and
+      BSSID are not read, which would need location.
     -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 

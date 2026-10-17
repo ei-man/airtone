@@ -68,11 +68,7 @@ class RetransmissionTest {
         )
     }
 
-    /**
-     * Capacity is rounded up to a power of two so the index is a mask. A ring
-     * that silently held fewer slots than asked for would drop packets the
-     * receiver could still have used.
-     */
+    /** Rounded up, never down, to a power of two. */
     @Test
     fun `capacity rounds up to a power of two`() {
         assertEquals(256, PacketRing(250, 16).capacity)
@@ -95,11 +91,7 @@ class RetransmissionTest {
         assertEquals(11.toByte(), into[0])
     }
 
-    /**
-     * The dangerous failure: slot reuse returning the *wrong* packet rather
-     * than nothing. A receiver told "here is sequence 4" and handed sequence 8
-     * would play the wrong audio, which is worse than the gap.
-     */
+    /** A reused slot must return nothing, not the wrong packet. */
     @Test
     fun `a reused slot never returns another packet's contents`() {
         val ring = PacketRing(requestedCapacity = 4, maxPacketBytes = 4)

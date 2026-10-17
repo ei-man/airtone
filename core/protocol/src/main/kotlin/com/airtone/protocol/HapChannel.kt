@@ -9,13 +9,10 @@ import java.net.Socket
 import kotlin.concurrent.thread
 
 /**
- * HomeKit's framing for an encrypted TCP stream, which AirPlay 2 puts its RTSP
- * under once pairing is done: frames of at most 1024 plaintext bytes, each a
- * two-byte little-endian length, the ciphertext and a 16-byte tag, with the
- * length as AAD and a per-direction counter as nonce.
- *
- * Buffers until [flush], so a request written as head then body goes out as
- * whole frames rather than one per write.
+ * HomeKit's encrypted framing, which AirPlay 2 puts RTSP under after pairing:
+ * up to 1024 plaintext bytes per frame as a little-endian length (also the
+ * AAD), ciphertext and tag, with a per-direction counter nonce. Buffers until
+ * [flush].
  */
 class HapOutputStream(private val raw: OutputStream, key: ByteArray) : OutputStream() {
     private val cipher = ChaCha20Poly1305(key)
@@ -51,11 +48,7 @@ class HapOutputStream(private val raw: OutputStream, key: ByteArray) : OutputStr
     }
 }
 
-/**
- * The reading half of [HapOutputStream]'s framing. A frame read is resumable,
- * so a socket timeout mid-frame leaves the stream consistent rather than
- * starting the next read in the middle of ciphertext.
- */
+/** The reading half; resumable, so a timeout mid-frame leaves it consistent. */
 class HapInputStream(private val raw: InputStream, key: ByteArray) : InputStream() {
     private val cipher = ChaCha20Poly1305(key)
     private val nonce = ByteArray(ChaCha20Poly1305.NONCE_BYTES)
@@ -113,12 +106,8 @@ class HapInputStream(private val raw: InputStream, key: ByteArray) : InputStream
 }
 
 /**
- * AirPlay 2's event channel: a second encrypted connection the receiver opens a
- * port for in the first SETUP, on which *it* sends requests.
- *
- * Every request is answered 200 and otherwise ignored, as pyatv does. It has
- * to be connected
- * and answered all the same: it is part of the session the receiver set up.
+ * AirPlay 2's event channel, a second encrypted connection on which the
+ * receiver sends requests. Each is answered 200 and ignored, as pyatv does.
  */
 class AirPlay2EventChannel(
     host: String,
@@ -136,8 +125,7 @@ class AirPlay2EventChannel(
     init {
         socket.connect(InetSocketAddress(host, port), 5_000)
         socket.tcpNoDelay = true
-        // Named from the receiver's side: it writes with the "Write" key, which
-        // is therefore ours to read with, and reads what we write with its "Read".
+        // Key names are from the receiver's side.
         output = HapOutputStream(socket.getOutputStream(), Hkdf.sha512(sharedSecret, SALT, "Events-Read-Encryption-Key"))
         input = HapInputStream(socket.getInputStream(), Hkdf.sha512(sharedSecret, SALT, "Events-Write-Encryption-Key"))
         thread(name = "airplay2-events", isDaemon = true) { serve() }

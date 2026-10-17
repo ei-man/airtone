@@ -1,25 +1,12 @@
 package com.airtone.protocol
 
 /**
- * The last N audio packets, kept verbatim so they can be re-sent on request.
+ * The last N audio packets, for resends. A receiver only asks for packets still
+ * in its buffer, so the ring need only be that deep. A power of two, so the
+ * index is a mask. Allocated up front.
  *
- * A receiver that misses a packet asks for it by sequence number, and it can
- * only ask for something still inside its own buffer — so the ring only has to
- * be as deep as the buffer, not as deep as the session. Anything older has
- * already played or been given up on.
- *
- * Sizing is in packets, rounded up to a power of two so the index is a mask
- * rather than a division: this is written from the audio thread on every single
- * packet.
- *
- * **Every buffer is allocated up front.** [store] copies into a slot that
- * already exists; the audio path must not allocate in steady state.
- *
- * Thread safety: the audio thread stores and the control thread fetches, so
- * both go through one lock. It is essentially always uncontended — a fetch
- * happens only when a packet was actually lost — and the alternative
- * (publishing a slot with ordered volatile writes) would be a race that only
- * shows up as a rare corrupt packet.
+ * The audio thread stores and the control thread fetches under one lock, which
+ * is uncontended unless a packet was lost.
  */
 class PacketRing(requestedCapacity: Int, private val maxPacketBytes: Int) {
 
@@ -30,11 +17,7 @@ class PacketRing(requestedCapacity: Int, private val maxPacketBytes: Int) {
     private val slots = Array(capacity) { ByteArray(maxPacketBytes) }
     private val lengths = IntArray(capacity)
 
-    /**
-     * Sequence number held in each slot, or [EMPTY] before it is first written.
-     * Checked on fetch: a slot is reused every [capacity] packets, so its
-     * contents are only the requested packet if the sequence still matches.
-     */
+    /** Each slot's sequence, checked on fetch since slots are reused; [EMPTY] at first. */
     private val sequences = IntArray(capacity) { EMPTY }
 
     private val lock = Any()

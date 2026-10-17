@@ -11,13 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * Levels survive the process, and the slider is what a session opens at.
- *
- * The promise is "the speaker is where I left it a week later", which no manual
- * check reaches: it spans a restart, and getting it wrong looks exactly like
- * getting it right until enough time has passed.
- */
+/** Levels survive a restart, and a session opens at what the slider shows. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class RememberedVolumeTest {

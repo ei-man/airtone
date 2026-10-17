@@ -82,11 +82,7 @@ class SsdpDiscoveryTest {
         assertEquals(2, attempts)
     }
 
-    /**
-     * Real time rather than [runTest]'s virtual clock: the search loop runs in
-     * the discovery's own sharing scope, on Dispatchers.Default, so a test
-     * dispatcher would race ahead of it instead of driving it.
-     */
+    /** Real time: the search loop runs on Dispatchers.Default, not the test dispatcher. */
     @Test
     fun `refresh searches at once rather than waiting out the interval`() = runBlocking {
         val searches = AtomicInteger()

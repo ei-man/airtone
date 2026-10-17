@@ -1,15 +1,9 @@
 package com.airtone.discovery
 
 /**
- * Decides when an unresponsive receiver should be dropped from the list.
- *
- * mDNS cannot do this on its own: a receiver that loses power never sends
- * goodbye packets, so its records linger in the resolver cache until their TTL
- * expires, which for a typical RAOP PTR record is 75 minutes. Requiring a few
- * consecutive failures absorbs a single lost packet or a brief Wi-Fi stall, so
- * receivers do not flap in and out of the list.
- *
- * Not thread-safe; callers confine it to their state thread.
+ * Decides when an unresponsive receiver leaves the list (mDNS caches one that
+ * lost power for its TTL). A few consecutive failures, so a lost packet doesn't
+ * make it flap. Not thread-safe.
  */
 class LivenessTracker(
     private val failuresBeforeRemoval: Int = DEFAULT_FAILURES_BEFORE_REMOVAL,
@@ -20,10 +14,7 @@ class LivenessTracker(
 
     private val failures = HashMap<String, Int>()
 
-    /**
-     * Records one probe result for [id]. Returns true when the receiver has
-     * now failed enough consecutive probes to be removed.
-     */
+    /** Records one probe result; true when [id] should be removed. */
     fun record(id: String, reachable: Boolean): Boolean {
         if (reachable) {
             failures.remove(id)
@@ -34,11 +25,7 @@ class LivenessTracker(
         return count >= failuresBeforeRemoval
     }
 
-    /**
-     * Clears any accumulated failures for [id]. Called when the receiver
-     * re-advertises itself, which is independent proof of life, and when it is
-     * removed for any reason.
-     */
+    /** Clears [id]'s failures, on a fresh advertisement or removal. */
     fun forget(id: String) {
         failures.remove(id)
     }

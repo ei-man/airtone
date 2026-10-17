@@ -65,46 +65,33 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Owns a streaming session for as long as it runs.
  *
- * A foreground service of type `mediaProjection` is what keeps capture alive
- * with the screen off and the device idle; without it the system would suspend
- * the process within minutes. A partial wake lock is held alongside it so the
- * CPU stays available for the audio thread during Doze.
+ * The `mediaProjection` foreground service keeps capture alive with the screen
+ * off; the partial wake lock keeps the CPU up for the audio thread in Doze.
  *
- * One session, several receivers. Capture, the resampler, the drift lock and
- * the group clock are the session's and exist once; everything that can differ
- * between speakers lives on a [ReceiverLink]. Receivers join and leave
- * underneath a capture that never stops, for the reason spelled out on
- * [beginReconnect]: the grant that capture runs on cannot be asked for twice.
+ * One session, several receivers: capture, resampler, drift lock and group
+ * clock exist once, and per-speaker state lives on [ReceiverLink]. Receivers
+ * join and leave under a capture that never stops (see [beginReconnect]).
  *
  * ### Locking
  *
  * The service monitor guards [links], [projection], [streamer],
- * [groupSampleRate], [sessionEpoch] and [pendingAdds]. It is **never held
- * across a handshake, a socket send, `RaopSession.close()` or
- * `AudioStreamer.addSink`** — each of those can block for seconds, and holding
- * it would stall every other receiver behind the slowest one.
+ * [groupSampleRate], [sessionEpoch] and [pendingAdds]. **Never hold it across
+ * a handshake, a socket send, `RaopSession.close()` or
+ * `AudioStreamer.addSink`**: each can block for seconds and would stall every
+ * other receiver.
  *
- * Lock order is service monitor → `AudioStreamer.sinkLock`, never the reverse.
- * [linkExecutor] is what keeps it that way: every callback that can arrive on
- * an audio thread does nothing but queue onto it. `RaopSession` already
- * dispatches link failures on a thread of its own, and this is deliberately
- * redundant with that — the executor also serialises link transitions against
- * each other, which the per-failure thread does not.
+ * Lock order is service monitor → `AudioStreamer.sinkLock`. Callbacks from
+ * audio threads only queue onto [linkExecutor], which also serialises link
+ * transitions against each other.
  */
 class StreamingService : Service() {
 
-    /**
-     * The receivers in the session, in the order they were added — a
-     * `LinkedHashMap` so the list on screen does not reshuffle when one of them
-     * blips. Guarded by the service monitor.
-     */
+    /** In the order added, so the list on screen doesn't reshuffle when one blips. */
     private val links = LinkedHashMap<String, ReceiverLink>()
 
     /**
-     * Receivers asked for before there was a group to add them to. The group's
-     * clock and depth do not exist until the first link is up, and the launch
-     * host can quite reasonably ask for a second speaker while the first is
-     * still connecting. Drained by [drainPendingAdds].
+     * Receivers asked for before the first link is up, when the group's clock
+     * and depth don't exist yet. Drained by [drainPendingAdds].
      */
     private val pendingAdds = ArrayList<Receiver>()
 
@@ -119,11 +106,7 @@ class StreamingService : Service() {
     private var wifiPolicy: WifiLockPolicy? = null
     private var health: SessionHealthMonitor? = null
 
-    /**
-     * The rate the whole group streams at, fixed by the first receiver to join.
-     * A receiver that wants another rate is refused rather than accommodated:
-     * there is one resampler and one packet.
-     */
+    /** Fixed by the first receiver. One resampler, so another rate is refused. */
     private var groupSampleRate = 0
 
     @Volatile
@@ -133,10 +116,8 @@ class StreamingService : Service() {
     private var sessionStartedAtNanos = 0L
 
     /**
-     * Serialises link transitions and keeps them off the audio thread.
-     *
-     * Single-threaded on purpose: two receivers failing in the same instant
-     * would otherwise reconnect against each other's view of the group.
+     * Serialises link transitions off the audio thread, so two receivers failing
+     * at once don't reconnect against each other's view of the group.
      */
     private val linkExecutor: ExecutorService =
         Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "airtone-link") }
@@ -144,9 +125,9 @@ class StreamingService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     /**
-     * Keeps our media session in front for the volume keys; see
-     * [RemoteVolumeSession.reassert]. Screen off matters most: from then on the
-     * keys go by session priority alone, with no key filter in front of it.
+     * Keeps our media session in front for the volume keys
+     * ([RemoteVolumeSession.reassert]). With the screen off, keys go by session
+     * priority alone.
      */
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -156,19 +137,13 @@ class StreamingService : Service() {
     private var screenReceiverRegistered = false
 
     /**
-     * Incremented on every start and every stop, and on nothing else.
+     * Bumped on every start and stop, and nothing else, so late results from an
+     * earlier session (a handshake, projection callback or network watch) are
+     * discarded.
      *
-     * It answers exactly one question: *is this capture session still mine?* A
-     * handshake, a projection callback or a network watch installed by an
-     * earlier session can outlive it, and comparing epochs is what lets those
-     * late results be discarded instead of resurrecting something the user
-     * abandoned.
-     *
-     * **Adding or removing a receiver must not touch it.** Those do not end the
-     * capture session — that is the whole point of them — and bumping it there
-     * would cancel the projection callback and the network watch that the
-     * *surviving* receivers still depend on. Whether a particular handshake is
-     * still wanted is a different question, answered by [isCurrent].
+     * **Adding or removing a receiver must not bump it:** that would cancel the
+     * projection callback and network watch the other receivers rely on. Whether
+     * one handshake is still wanted is [isCurrent].
      */
     private var sessionEpoch = 0
 
@@ -205,9 +180,7 @@ class StreamingService : Service() {
             ACTION_SET_VOLUME -> applyVolume(receiverId, intent.getIntExtra(EXTRA_VOLUME_LEVEL, -1))
             else -> stopSelf()
         }
-        // An action for a session that has already gone leaves the service
-        // running with no notification and nothing to do, which the platform
-        // will eventually kill anyway. Say so now instead.
+        // An action for a session that has gone: nothing to do, so don't linger.
         if (intent?.action != ACTION_START && !sessionExists()) stopSelf()
         return START_NOT_STICKY
     }
@@ -216,13 +189,9 @@ class StreamingService : Service() {
     private fun sessionExists(): Boolean = projection != null || links.isNotEmpty()
 
     /**
-     * Whether a handshake in flight is still wanted for this receiver.
-     *
-     * Reference identity, not a counter. Removing a receiver and adding it
-     * again makes a *new* [ReceiverLink], so a handshake that finishes late for
-     * the old one fails both halves of this test and touches nothing. A
-     * per-link counter could not tell those two apart, and a session-wide one
-     * would cancel receivers that had nothing to do with it.
+     * Whether a handshake in flight is still wanted. By reference: removing and
+     * re-adding a receiver makes a new [ReceiverLink], so a late handshake for
+     * the old one touches nothing.
      */
     @Synchronized
     private fun isCurrent(link: ReceiverLink): Boolean = !link.closed && links[link.id] === link
@@ -235,8 +204,7 @@ class StreamingService : Service() {
             Log.w(TAG, "start requested with no receiver selected")
             // A duplicate start must not end the session the first one began.
             if (sessionExists()) return
-            // Started as a foreground service, and stopping without having
-            // gone into the foreground is a crash.
+            // Stopping a foreground-started service before startForeground() crashes.
             createNotificationChannel()
             runCatching {
                 startForeground(
@@ -249,16 +217,14 @@ class StreamingService : Service() {
             return
         }
 
-        // Starting over must fully release the previous session first.
-        // Acquiring a new MediaProjection revokes the old one, and the
-        // AudioRecord attached to it then fails every read forever.
+        // A new MediaProjection revokes the old one, whose AudioRecord then
+        // fails every read: release the previous session first.
         releaseSession()
         val epoch = ++sessionEpoch
 
         val link = ReceiverLink(receiver).also { links[receiver.id] = it }
 
-        // Must be in the foreground before the projection is obtained, or the
-        // platform refuses to hand it over.
+        // The projection is only handed to a foreground service.
         createNotificationChannel()
         startForeground(
             NOTIFICATION_ID,
@@ -283,18 +249,12 @@ class StreamingService : Service() {
 
         acquireWakeLock()
 
-        // Networking and the RTSP handshake must not touch the main thread.
         thread(name = connectThreadName(link)) {
             startSession(link, resultCode, resultData, epoch, captureUid)
         }
     }
 
-    /**
-     * Adds a receiver to what is already playing, reusing the capture grant.
-     *
-     * Non-blocking and on the main thread: everything that can take time is a
-     * thread's problem, not the caller's.
-     */
+    /** Adds a receiver to what is already playing, reusing the capture grant. */
     @Synchronized
     private fun handleAdd(id: String?) {
         val receiver = id?.let { controller.claim(it) } ?: return
@@ -303,33 +263,25 @@ class StreamingService : Service() {
 
     @Synchronized
     private fun addNow(receiver: Receiver) {
-        // Nothing to join. `links` rather than `projection` alone because the
-        // grant is acquired on the connect thread: for the first second of a
-        // session there is a receiver on its way up and no projection yet, and
-        // an add arriving in that window belongs in the queue below, not in the
-        // bin.
+        // `links` too: the grant arrives on the connect thread, and an add
+        // during the first handshake belongs in the queue below.
         if (projection == null && links.isEmpty()) {
             Log.w(TAG, "add requested with no session to join")
             return
         }
 
         val existing = links[receiver.id]
-        // A failed row is replaced, which is the whole of what "Try again"
-        // needs. A live one is left alone: asking twice for a receiver that is
-        // already playing is a no-op, not a reconnect.
+        // A failed row is replaced ("Try again"); a live one is left alone.
         if (existing != null && existing.isAlive) return
 
-        // The group's clock and depth do not exist until the first link is up,
-        // and a joiner is defined against them.
+        // A joiner needs the group's clock and depth, set by the first link.
         if (streamer == null) {
             pendingAdds += receiver
             return
         }
 
-        // The cheap half of the rate check, before a handshake is paid for; the
-        // `require` in AudioStreamer.addSink is the half that cannot be
-        // bypassed. Refused as a failed row rather than silently, because from
-        // the outside "I tapped + and nothing happened" is a bug.
+        // Checked before paying for a handshake (addSink enforces it too), and
+        // shown as a failed row so the tap visibly does something.
         if (!receiver.canStreamAt(groupSampleRate)) {
             addAsFailed(
                 receiver,
@@ -382,21 +334,15 @@ class StreamingService : Service() {
     /**
      * Moves the whole session to one receiver, reusing the capture grant.
      *
-     * **Adds first, then drops the old set**, and the order is the point.
-     * Removing first would leave no link alive for an instant, which ends the
-     * session, which releases the capture grant — and since Android 14 a
-     * background service cannot obtain another, because consent needs an
-     * activity. The session would be over rather than moved.
+     * **Adds first, then drops the rest.** Removing first leaves no link alive,
+     * which ends the session and releases the grant, and since Android 14 a
+     * background service can't get another: consent needs an activity.
      */
     private fun handleSwitch(id: String?) {
         synchronized(this) {
-            // Everything except the destination, so moving to a receiver that
-            // is already in the group keeps it playing instead of dropping the
-            // one speaker the user asked for.
+            // Keeps the destination playing if it is already in the group.
             val doomed = links.values.filter { it.id != id }
-            // Before the group exists, earlier picks are only queued, and the
-            // first of the queue becomes the first receiver: a switch replaces
-            // those too.
+            // Before the group exists, a switch replaces queued picks too.
             pendingAdds.removeAll { it.id != id }
             handleAdd(id)
             doomed.forEach { detachLocked(it) }
@@ -415,10 +361,8 @@ class StreamingService : Service() {
         link.closed = true
         link.reconnecting = false
         link.wakeReconnect()
-        // Out of the fan-out before the session closes. A removed sink can be
-        // handed at most the one packet already in flight and ignores it,
-        // whereas a closed session left in the array takes a send error per
-        // packet.
+        // Out of the fan-out before closing: a closed session left in it takes
+        // a send error per packet.
         link.session?.let { session -> streamer?.let { runCatching { it.removeSink(session) } } }
         linkExecutor.execute { link.release() }
     }
@@ -440,10 +384,9 @@ class StreamingService : Service() {
     /**
      * Everything a session owns, plus its first link.
      *
-     * The ordering here is load-bearing. The first receiver's `open()` anchors
-     * the RTP counter from the NTP clock and primes itself to `anchor + depth`
-     * **before** the streamer exists, because the streamer adopts both of those
-     * as the group's — every later receiver is defined against them.
+     * Order matters: the first receiver's `open()` anchors the RTP clock and
+     * primes to `anchor + depth` **before** the streamer exists, because the
+     * streamer adopts both as the group's.
      */
     private fun startSession(
         requested: ReceiverLink,
@@ -459,10 +402,8 @@ class StreamingService : Service() {
             val mediaProjection = manager.getMediaProjection(resultCode, resultData)
                 ?: throw IllegalStateException("Screen capture permission was refused")
 
-            // Registering is mandatory before the projection may be used, and
-            // it is also how we learn the user revoked it mid-session. The
-            // callback is per-projection and checks the epoch, so a revocation
-            // of a superseded projection cannot stop a newer one.
+            // Required before use, and how a revoke is heard. Checks the epoch,
+            // so revoking a superseded projection can't stop a newer one.
             val callback = object : MediaProjection.Callback() {
                 override fun onStop() {
                     if (sessionEpoch != epoch) return
@@ -480,27 +421,21 @@ class StreamingService : Service() {
                 }
             }
             if (!wanted) {
-                // Stopped while the grant was being redeemed, so the release
-                // has already run and nothing else will stop this projection.
+                // Stopped while redeeming the grant: the release already ran.
                 runCatching { mediaProjection.unregisterCallback(callback) }
                 runCatching { mediaProjection.stop() }
                 return
             }
 
-            // Read on this thread rather than the main one: DataStore touches
-            // disk on the first read.
+            // Off the main thread: DataStore's first read touches disk.
             bufferDepth = settings.blockingRead(settings.bufferDepth)
             val codecOverride = settings.blockingRead(settings.codecOverride)
             val silenceThisPhone = settings.blockingRead(settings.silenceThisPhone)
 
             var captureRate = 0
             var phoneMediaIndex = 0
-            // No group arguments: this is the session that defines them.
-            //
-            // A switch while this receiver is still connecting detaches it and
-            // queues its replacement, which cannot join a group that does not
-            // exist yet. The replacement becomes the first receiver instead,
-            // whether the switch lands during the handshake or just after it.
+            // No group arguments: this session defines them. A switch during the
+            // handshake queues a replacement, which becomes the first receiver.
             connecting@ while (true) {
                 var first: ReceiverSession
                 while (true) {
@@ -537,9 +472,7 @@ class StreamingService : Service() {
                     captureSampleRate = captureRate,
                     outputSampleRate = rate,
                     onError = { error ->
-                        // Capture dying takes the whole session with it: there is
-                        // nothing left to send to any receiver. Queued rather than
-                        // handled inline because it arrives on the audio thread.
+                        // Capture dying ends the session. Queued: this is the audio thread.
                         linkExecutor.execute {
                             if (sessionEpoch == epoch) {
                                 Log.e(TAG, "streaming failed", error)
@@ -554,11 +487,9 @@ class StreamingService : Service() {
                 phoneMediaIndex = getSystemService(AudioManager::class.java)
                     .getStreamVolume(AudioManager.STREAM_MUSIC)
 
-                // The user may have started over, or dropped this receiver, while
-                // the handshake was running. Everything the session owns is taken
-                // in the same step as the check: a stop landing after it would
-                // find none of it to release, and would leave the phone muted and
-                // the locks held.
+                // The user may have stopped or dropped this receiver during the
+                // handshake. Adopt everything under the check's lock, or a stop in
+                // between would leave the phone muted and the locks held.
                 var adopted = false
                 synchronized(this) {
                     if (sessionEpoch == epoch && isCurrent(link)) {
@@ -567,11 +498,8 @@ class StreamingService : Service() {
                         groupSampleRate = rate
                         newStreamer.start()
 
-                        // Polled by the stats view rather than pushed on a timer, so
-                        // a closed screen costs nothing at all. Everything is read
-                        // through the service's own fields, not captured, so the
-                        // figures follow the session across a reconnect instead of
-                        // freezing on the dead one.
+                        // Polled, so a closed stats screen costs nothing. Reads the
+                        // service's fields, so it follows the session across reconnects.
                         controller.statsSource = { currentStats() }
 
                         installNetworkWatch(epoch)
@@ -602,8 +530,7 @@ class StreamingService : Service() {
                 first.close()
                 val next = replacementFor(link, epoch)
                 if (next == null) {
-                    // Removed while connecting, with nothing queued to take its
-                    // place: the session has nothing to play to.
+                    // Removed while connecting, with nothing queued in its place.
                     synchronized(this) { if (sessionEpoch == epoch) stopStreaming(SessionState.Idle) }
                     return
                 }
@@ -612,14 +539,11 @@ class StreamingService : Service() {
                 updateNotification()
             }
 
-            // Volume keys route here only while this session exists. Created on
-            // the main thread: MediaSession needs a Looper, and the connect
-            // thread has none.
+            // On the main thread: MediaSession needs a Looper.
             val label = groupLabel()
             val level = groupMeanLevel()
             mainHandler.post {
-                // Under the monitor, like the release that undoes it, so a stop
-                // cannot run between the check and the registrations.
+                // Under the monitor, like the release, so a stop can't land in between.
                 synchronized(this) {
                     if (sessionEpoch != epoch) return@post
                     volumeSession = RemoteVolumeSession(
@@ -629,8 +553,7 @@ class StreamingService : Service() {
                         onStopRequested = { stopStreaming(SessionState.Idle) },
                         onGroupDelta = { delta -> applyGroupDelta(delta) },
                     )
-                    // Lets the key filter in the side-loaded build drive the same
-                    // session the media buttons drive.
+                    // The foss key filter drives the same session as the media buttons.
                     controller.volumeKeyAdjust = { direction -> volumeSession?.adjustFromKey(direction) }
                     registerScreenReceiver()
                     stolenKeys = StolenVolumeKeyRedirect(
@@ -677,8 +600,7 @@ class StreamingService : Service() {
 
     /**
      * Ends the session over its first receiver failing, unless the user has
-     * already left it: a late failure must not put up a banner for a session
-     * they stopped, or end the one they started since.
+     * already left it.
      */
     @Synchronized
     private fun failFirstLink(
@@ -700,18 +622,13 @@ class StreamingService : Service() {
     }
 
     /**
-     * One additional receiver joining a session that is already running.
-     *
-     * Everything session-scoped — the projection, the capture, the network
-     * watch, the wifi lock, the health monitor — belongs to [startSession] and
-     * is deliberately absent here. Doing it per receiver would register N
-     * network callbacks and N health monitors for one session.
+     * One more receiver joining a running session. Session-scoped things
+     * (capture, network watch, Wi-Fi lock, health monitor) are [startSession]'s.
      */
     private fun connectLink(link: ReceiverLink) {
         var opened: ReceiverSession? = null
         try {
-            // This receiver's own last known format if it has one, so a
-            // re-added speaker does not walk the fallback chain again.
+            // Its last working format, so a re-added speaker skips the fallback chain.
             val codecOverride = link.negotiatedCodec
                 ?: settings.blockingRead(settings.codecOverride)
 
@@ -721,8 +638,7 @@ class StreamingService : Service() {
             val active = synchronized(this) { if (isCurrent(link)) streamer else null }
                 ?: throw IllegalStateException("the session ended while connecting")
 
-            // Never under the monitor: addSink pads this receiver up to the
-            // group clock, and the gap it is closing is the whole handshake.
+            // Never under the monitor: addSink can block.
             active.addSink(fresh)
 
             var adopted = false
@@ -773,12 +689,11 @@ class StreamingService : Service() {
     }
 
     /**
-     * Builds and opens one RTSP session, wired to report a dead link.
+     * Builds and opens one session, wired to report a dead link.
      *
-     * The group's clock and depth are passed together or not at all: a receiver
-     * that negotiated its own depth would be told to play the same frame at a
-     * different instant, which is an echo. `streamer == null` is exactly the
-     * case of the first link, which has no group to join and defines one.
+     * The group's clock and depth go together or not at all: a receiver with
+     * its own depth would play the same frame at a different instant, an echo.
+     * No streamer means this is the first link, which defines the group.
      */
     private fun openSession(
         link: ReceiverLink,
@@ -788,9 +703,7 @@ class StreamingService : Service() {
         if (vpnRoute.carries(target.host)) {
             protocolLog.log(LogCategory.NET, "${target.displayName} at ${target.host} is routed through a VPN")
         }
-        // Read under the monitor and then used unlocked: open() below is a full
-        // handshake, up to a ten-second read timeout against a receiver that
-        // never answers.
+        // Read under the monitor, used unlocked: open() is a full handshake.
         val group = synchronized(this) { streamer }
         // Set as soon as the session exists; it can only report once open.
         var reporter: ReceiverSession? = null
@@ -815,7 +728,6 @@ class StreamingService : Service() {
                 )
             }
         }
-        // Off the main thread, like the password read below.
         val preference = settings.blockingRead(settings.airPlayVersion)
         val airPlayVersion = if (preference == AirPlayVersion.AUTOMATIC &&
             settings.blockingRead(settings.airPlay1OnlyFor(target.id))
@@ -826,10 +738,7 @@ class StreamingService : Service() {
         }
         return RaopSession(
             receiver = target,
-            // Read here rather than passed in, so a reconnect picks up a
-            // password the user entered after the first attempt failed. Off the
-            // main thread by construction: this only runs on the connect and
-            // reconnect threads.
+            // Read per attempt, so a reconnect uses a password entered since.
             password = container.passwords.blockingGet(target.id),
             log = protocolLog,
             codecOverride = codecOverride,
@@ -857,28 +766,22 @@ class StreamingService : Service() {
     // -- reconnection --------------------------------------------------------
 
     /**
-     * Rebuilds one receiver's link after it died, without disturbing capture.
+     * Rebuilds one receiver's link without stopping capture.
      *
-     * Capture must not stop, and not only because a gap is unpleasant: since
-     * Android 14 every `MediaProjection` needs fresh user consent, consent needs
-     * an activity, and a background service may not start one. Releasing the
-     * capture to reacquire it would end the session permanently. So the
-     * `AudioRecord` runs throughout and the session underneath it is replaced,
-     * while the other receivers keep playing from that same capture.
-     *
-     * The receiver is re-resolved through mDNS first, because the reason the
-     * link died may well be that its address changed.
+     * Capture can't stop: since Android 14 every `MediaProjection` needs fresh
+     * consent from an activity, which a background service can't start. So the
+     * `AudioRecord` runs on, this receiver's session is replaced, and the others
+     * keep playing. The receiver is re-resolved first, as its address may have
+     * changed.
      */
     private fun beginReconnect(link: ReceiverLink, cause: Throwable, reporter: ReceiverSession? = null) {
         synchronized(this) {
             if (!isCurrent(link)) return
             val session = link.session
             if (link.reconnecting || session == null) {
-                // A link still in its handshake has nothing to rebuild yet:
-                // starting a loop here would race the connect thread to adopt
-                // a session. But a session already open and on its way to
-                // being adopted reports once and never again, so its report is
-                // kept for adoption to act on.
+                // Still in its handshake: nothing to rebuild, and a loop would
+                // race the connect thread. An opened, not yet adopted session
+                // reports only once, so adoption acts on the kept report.
                 if (reporter != null && reporter !== session) link.failureBeforeAdoption = reporter to cause
                 return
             }
@@ -887,10 +790,8 @@ class StreamingService : Service() {
             val active = streamer ?: return
 
             link.reconnecting = true
-            // Only this receiver's sink comes out. Frames it misses from here
-            // until it rejoins are counted against it and dropped; buffering
-            // them to replay later would only put it permanently out of step
-            // with the phone and with the speakers that stayed up.
+            // Frames it misses are counted and dropped: replaying them would
+            // leave it permanently behind the others.
             link.noteDetached(active.removeSink(session))
             link.stage = ReceiverStatus.Stage.Reconnecting(attempt = link.reconnects + 1)
             link.reconnectThread = thread(name = "airtone-reconnect-${link.id.takeLast(8)}") {
@@ -907,21 +808,16 @@ class StreamingService : Service() {
     }
 
     private fun reconnectLoop(link: ReceiverLink) {
-        // Measured from the moment the link died, not from the first attempt:
-        // closing the dead session below can take a TEARDOWN timeout.
+        // From when the link died: closing the dead session can take a TEARDOWN timeout.
         val window = settings.blockingRead(settings.reconnectWindow)
         val deadline = window.seconds?.let { SystemClock.elapsedRealtime() + it * 1_000L }
 
-        // The dead session's sockets and keep-alive thread have to go before a
-        // new one binds; its TEARDOWN will fail and that is expected.
+        // Free the dead session's sockets first; its TEARDOWN failing is expected.
         runCatching { link.session?.close() }
         link.session = null
 
-        // Reconnecting to the same receiver, so the format that worked a moment
-        // ago will work again. Without this every attempt walks the whole
-        // fallback chain -- ALAC, then PCM -- and each failure costs a full
-        // connect timeout, so a receiver that is simply not back yet takes
-        // twice as long to reach. That time is audio the listener loses.
+        // The format that just worked: each step down the fallback chain costs
+        // a connect timeout.
         val codecOverride = link.negotiatedCodec ?: settings.blockingRead(settings.codecOverride)
         var backoffMillis = RECONNECT_BACKOFF_START_MILLIS
         var attempt = 0
@@ -935,10 +831,8 @@ class StreamingService : Service() {
                 fresh = openSession(link, target, codecOverride)
                 val active = synchronized(this) { if (isCurrent(link)) streamer else null }
                     ?: throw IllegalStateException("the session ended while reconnecting")
-                // Outside the monitor, and the return value is exact: it is the
-                // group timestamp read under the same lock that appended the
-                // sink, so what this receiver missed is that minus where it
-                // detached and nothing else.
+                // Outside the monitor. Returns the timestamp it joined at, so
+                // the gap counted is exact.
                 link.noteRejoined(active.addSink(fresh))
             } catch (e: Exception) {
                 fresh?.let { runCatching { it.close() } }
@@ -975,12 +869,9 @@ class StreamingService : Service() {
                 return
             }
 
-            // A park, not a sleep cut short by interrupt(): an interrupt that
-            // lands while this thread is inside runBlocking -- re-resolving, or
-            // reading a setting -- comes out of it as InterruptedException,
-            // which uncaught on this thread takes the process down. An unpark
-            // wakes the wait and poisons nothing; one that arrives mid-attempt
-            // is kept and makes the next wait return at once, which is wanted.
+            // Park, not sleep + interrupt(): an interrupt inside runBlocking
+            // surfaces as an uncaught InterruptedException and kills the process.
+            // An unpark mid-attempt makes the next wait return at once.
             LockSupport.parkNanos(link, backoffMillis * 1_000_000L)
             backoffMillis = (backoffMillis * 2).coerceAtMost(RECONNECT_BACKOFF_MAX_MILLIS)
         }
@@ -1000,10 +891,8 @@ class StreamingService : Service() {
     }
 
     /**
-     * Looks the receiver up again, since an access-point roam or a DHCP renewal
-     * can move it. The mDNS service name is the stable identity; the address is
-     * not. Falls back to the address we already have, which is usually still
-     * right and is better than not trying.
+     * Looks the receiver up again, since a roam or DHCP renewal can move it.
+     * Falls back to the address already known.
      */
     private fun resolveReceiver(previous: Receiver): Receiver = runBlocking {
         withTimeoutOrNull(RESOLVE_TIMEOUT_MILLIS) {
@@ -1017,23 +906,18 @@ class StreamingService : Service() {
     }
 
     /**
-     * Watches the network so a reconnect starts when there is something to
-     * reconnect over, rather than burning the backoff against a dead radio.
+     * Starts reconnects once there is a network to reconnect over.
      *
-     * Losing the Wi-Fi network, or a changed local address, is treated as a
-     * link failure in its own right. Neither reliably produces a send error:
-     * after a roam onto a different subnet our sockets are bound to an address
-     * that no longer exists, and UDP will happily keep "sending" from it; and
-     * a phone with mobile data routes the packets out over cellular once Wi-Fi
-     * is gone, where they vanish without a word. Left to itself the session
-     * would notice only through the two-minute silence timeout.
+     * Losing Wi-Fi or a changed local address counts as a link failure. Neither
+     * reliably causes a send error (UDP keeps "sending" from a stale address,
+     * and with mobile data packets leave over cellular), so otherwise only the
+     * two-minute silence timeout would notice.
      */
     private fun installNetworkWatch(epoch: Int) {
         val manager = getSystemService(ConnectivityManager::class.java)
         var addresses: Set<String>? = null
 
-        // Every attached link, not just one: the network went out from under
-        // every socket in the session, so they are all equally dead.
+        // Every link: the network went from under all of them.
         fun reconnectAttached(reason: String) {
             val attached = synchronized(this) {
                 links.values.filter { it.isAlive && !it.reconnecting }
@@ -1060,15 +944,9 @@ class StreamingService : Service() {
             }
 
             /**
-             * IPv4 only, deliberately.
-             *
-             * IPv6 privacy addresses rotate on their own timer, so the full
-             * address set changes several times a day on an untouched
-             * connection (measured). Treating that as a link failure would
-             * tear down a healthy session every few hours. Our sockets reach
-             * these receivers over IPv4; if one is
-             * ever reached over IPv6 instead, the keep-alive is the backstop
-             * and notices within half a minute.
+             * IPv4 only: IPv6 privacy addresses rotate several times a day, and
+             * each rotation would tear down a healthy session. A receiver reached
+             * over IPv6 still has the keep-alive as a backstop.
              */
             override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
                 if (sessionEpoch != epoch) return
@@ -1089,10 +967,7 @@ class StreamingService : Service() {
         }
 
         runCatching {
-            // Transport only, deliberately: NET_CAPABILITY_INTERNET would mean
-            // never hearing about a Wi-Fi network with no route to the outside,
-            // and a receiver on an isolated LAN is perfectly reachable. What
-            // matters here is having an interface again, not having internet.
+            // Wi-Fi transport, not INTERNET: a receiver on an isolated LAN is reachable.
             manager.registerNetworkCallback(
                 NetworkRequest.Builder()
                     .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
@@ -1134,12 +1009,8 @@ class StreamingService : Service() {
     )
 
     /**
-     * Marks one receiver as failed and leaves the rest of the session alone.
-     *
-     * The row stays in the list rather than disappearing: a speaker that
-     * refused has to be able to say why, and the same `×` that stops a playing
-     * receiver dismisses it. The session only ends if this was the last one
-     * still alive.
+     * Marks one receiver failed and leaves the rest alone. The row stays so it
+     * can say why; the session ends only if this was the last one alive.
      */
     private fun failLink(
         link: ReceiverLink,
@@ -1166,8 +1037,7 @@ class StreamingService : Service() {
             "${link.receiver.displayName} failed: $message" +
                 (technicalDetail?.let { " ($it)" } ?: ""),
         )
-        // Blocking, so queued: this is reached from the main thread by way of
-        // the projection callback as readily as from a connect thread.
+        // Queued: release blocks, and this can run on the main thread.
         linkExecutor.execute { link.release() }
         publish()
         updateNotification()
@@ -1184,16 +1054,11 @@ class StreamingService : Service() {
     }
 
     /**
-     * Ends the whole session with a sentence the user can act on.
+     * Ends the whole session with a sentence the user can act on; the exception
+     * goes to [SessionState.Failed.technicalDetail] and the log.
      *
-     * The exception text goes to [SessionState.Failed.technicalDetail] rather
-     * than into the banner: raw socket errors told nobody anything, and they
-     * are still one switch away and always in the protocol log.
-     *
-     * Reserved for the failures that really are the session's — the capture
-     * grant refused or revoked, and the *first* receiver failing to open, which
-     * leaves no group for anything to join. A later receiver refusing is
-     * [failLink].
+     * Only for the session's own failures: the capture grant refused or revoked,
+     * or the first receiver failing. A later receiver failing is [failLink].
      */
     private fun failSession(
         receiver: Receiver?,
@@ -1235,20 +1100,14 @@ class StreamingService : Service() {
     }
 
     /**
-     * Ends the session once there is nothing left to play to.
-     *
-     * "Alive" is anything but failed: connecting and reconnecting both count,
-     * because both are receivers the user is still expecting to hear from, and
-     * ending the session under them would throw away a capture grant that
-     * cannot be asked for again from the background. Called at the *end* of
-     * every link transition and never in the middle of one, so it never sees a
-     * half-applied change.
+     * Ends the session once no receiver is alive. Connecting and reconnecting
+     * count as alive: ending under them would throw away a grant the background
+     * can't get back. Called only at the end of a link transition.
      */
     private fun endSessionIfNoLinkAlive() {
         val terminal: SessionState = synchronized(this) {
             if (links.values.any { it.isAlive }) return
-            // A switch before the group exists: the queued receiver takes over
-            // as the first one once the handshake in flight comes back.
+            // A switch before the group exists: the queued receiver takes over.
             if (streamer == null && pendingAdds.isNotEmpty()) return
             if (links.isEmpty()) {
                 // Nothing was ever started, or it has already been torn down.
@@ -1262,12 +1121,8 @@ class StreamingService : Service() {
     }
 
     /**
-     * The failure to put in front of the user when every receiver has failed.
-     *
-     * Prefers the one they can do something about — a password over "busy" over
-     * whatever happened last — because the retry paths key off exactly those
-     * flags, and with three receivers there is no reason to surface the least
-     * useful of three failures. Requires the monitor.
+     * The failure to show when every receiver failed: password over busy over
+     * the latest, as the retry paths key off those flags. Requires the monitor.
      */
     private fun mostActionableFailure(): SessionState.Failed {
         val failures = links.values.mapNotNull { link ->
@@ -1288,12 +1143,8 @@ class StreamingService : Service() {
     // -- publishing ----------------------------------------------------------
 
     /**
-     * Pushes the whole session's state out, from one place.
-     *
-     * With more than one receiver there is no such thing as a partial update:
-     * one link changing stage changes the banner, the volume map and the label
-     * on the system volume bar together, and a call site that knew about only
-     * its own link would publish a state that was true of nothing.
+     * Publishes the whole session's state from one place: one link changing
+     * moves the banner, volume map and volume bar label together.
      */
     private fun publish() {
         val statuses = ArrayList<ReceiverStatus>()
@@ -1308,8 +1159,7 @@ class StreamingService : Service() {
             depth = streamer?.groupLatencyFrames
             rate = groupSampleRate
         }
-        // An empty session is not an empty Active state, it is a terminal one,
-        // and whoever emptied it publishes that itself.
+        // An empty session is terminal, and whoever emptied it publishes that.
         if (statuses.isEmpty()) return
 
         controller.update(SessionState.Active(statuses, depth, rate))
@@ -1338,21 +1188,14 @@ class StreamingService : Service() {
     /** An absolute level for one receiver, from the in-app slider. */
     private fun applyVolume(id: String?, level: Int) {
         if (level < 0 || id == null) return
-        // Under the monitor, which adoption also holds, so a level set as a
-        // handshake finishes is either seen by it or sent to the new session.
+        // Under the monitor, like adoption, so a level set mid-handshake isn't lost.
         synchronized(this) { links[id]?.submitVolume(level) } ?: return
         publish()
     }
 
     /**
-     * Moves every receiver by [delta], from the volume keys.
-     *
-     * Each receiver clamps at its own rail, so a group whose loudest member is
-     * already at 100 still gets quieter when the key goes down rather than the
-     * key doing nothing at all. The balance between receivers is preserved
-     * everywhere except at the rails, where it is not and cannot be: the only
-     * way to hold it there would be to freeze the whole group behind whichever
-     * speaker topped out first.
+     * Moves every receiver by [delta], from the volume keys. Each clamps at its
+     * own limit, so the balance holds everywhere except at the limits.
      */
     private fun applyGroupDelta(delta: Int) {
         if (delta == 0) return
@@ -1390,8 +1233,7 @@ class StreamingService : Service() {
             framesCaptured = capture?.framesCaptured ?: 0L,
             capturePeak = capture?.lastPeak ?: 0f,
             targetLatencyFrames = target,
-            // Occupancy is the depth we hold plus however far the drift
-            // controller has been allowed to wander from it.
+            // The held depth plus the drift controller's error.
             bufferOccupancyFrames = target + (drift?.errorFrames ?: 0.0).toInt(),
             receivers = members.map { receiverStats(it) },
         )
@@ -1413,8 +1255,7 @@ class StreamingService : Service() {
             resendMisses = session?.resendMisses ?: 0L,
             advertisedLatencyFrames = session?.advertisedLatencyFrames,
             reconnects = link.reconnects,
-            // Differenced from the group clock across every absence, so it is
-            // what this speaker missed and not what the session did.
+            // What this speaker missed, from the group clock.
             framesDropped = link.framesDropped,
             roundTripMillis = session?.roundTripMillis,
             controlChannelDegraded = session?.controlChannelDegraded ?: false,
@@ -1444,23 +1285,16 @@ class StreamingService : Service() {
 
     /**
      * Releases everything the session owns but leaves the service running.
-     *
-     * There is no "keep the projection" variant. Adding, removing and
-     * switching all reuse the grant already held — Android 14+ will not issue a
-     * second consent for the same session, and asking for one is exactly what a
-     * background service cannot do — so every path that reaches here is one
-     * that is genuinely finished with capture. The local-playback mute
-     * therefore comes off exactly once, at the end.
+     * Add, remove and switch reuse the grant, so anything reaching here is done
+     * with capture.
      */
     private fun releaseSession() {
         unregisterScreenReceiver()
-        // Puts back the media index it may have moved; after the unmute below or
-        // before it, the index it restores is the same.
+        // Restores the media index it may have moved; order against the unmute doesn't matter.
         stolenKeys?.let { redirect -> mainHandler.post { redirect.stop() } }
         stolenKeys = null
         removeNetworkWatch()
-        // Written before the sessions close, so the summary still has counters
-        // to report.
+        // Before the sessions close, so the summary still has counters.
         health?.stop()
         health = null
         wifiPolicy?.release()
@@ -1489,10 +1323,8 @@ class StreamingService : Service() {
             it.reconnecting = false
             it.wakeReconnect()
         }
-        // **Never inline.** RaopSession.close() sends TEARDOWN under rtspLock,
-        // which a wedged keep-alive can hold for a full ten-second read, and
-        // this runs on the main thread from onStartCommand: a handful of wedged
-        // receivers closed here would be tens of seconds of ANR.
+        // **Never inline.** close() sends TEARDOWN under rtspLock, which a wedged
+        // keep-alive can hold for 10 s, and this runs on the main thread.
         if (doomed.isNotEmpty() || server != null) {
             linkExecutor.execute {
                 doomed.forEach { it.release() }
@@ -1558,8 +1390,7 @@ class StreamingService : Service() {
     }
 
     private fun acquireWakeLock() {
-        // Not reference counted, so a second lock would be a second hold that
-        // nothing releases: starting over reaches here with the old one held.
+        // Starting over reaches here with the old lock held.
         releaseWakeLock()
         val power = getSystemService(PowerManager::class.java)
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
@@ -1585,13 +1416,7 @@ class StreamingService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    /**
-     * Who the notification says the audio is going to.
-     *
-     * Names while there are few enough to read — two fit, three do not — rather
-     * than a count, because a count is the one thing the person glancing at the
-     * shade already knows.
-     */
+    /** Who the audio is going to: names while two fit, then a count of the rest. */
     private fun notificationTitle(): String {
         val names = synchronized(this) {
             links.values.filter { it.isAlive }.map { it.receiver.displayName }
@@ -1604,11 +1429,7 @@ class StreamingService : Service() {
         }
     }
 
-    /**
-     * What it says they are doing. With a single receiver this includes the
-     * codec, which is worth the space only while there is one of it — with
-     * several the codec is per row and belongs on the screen that has rows.
-     */
+    /** The codec only with one receiver; with several it is per row on screen. */
     private fun notificationStatus(): String {
         val alive = synchronized(this) {
             links.values.filter { it.isAlive }.map { it.stage to it.negotiatedCodec }
@@ -1625,7 +1446,6 @@ class StreamingService : Service() {
         }
         val streaming = alive.count { it.first is ReceiverStatus.Stage.Streaming }
         return when (streaming) {
-            // "0 of 3" would be a stranger thing to read than the truth.
             0 -> "Connecting…"
             alive.size -> "Streaming to ${alive.size} speakers"
             else -> "Streaming to $streaming of ${alive.size} speakers"
@@ -1633,20 +1453,11 @@ class StreamingService : Service() {
     }
 
     /**
-     * The ongoing notification.
-     *
-     * **Deliberately not `MediaStyle`.** A media card is placed by the system
-     * among the other media cards, behind whatever app is actually playing the
-     * audio, which is precisely the app the user is streaming
-     * *from*. Ours would sit underneath it, collapsed, and be hard to find at
-     * the moment it is wanted, which is when the audio needs stopping or
-     * moving. The same goes for a `MediaRoute2ProviderService` behind the
-     * system output switcher: its only entry point is a media card, and
-     * third-party routes are scoped to the app's own media session anyway, so
-     * they can never appear in another app's output picker.
-     *
-     * A plain ongoing notification with Switch and Stop keeps both actions
-     * visible and keeps AirTone out of a queue it would lose.
+     * **Deliberately not `MediaStyle`.** The system ranks media cards behind
+     * the app actually playing, the one being streamed from, so ours would sit
+     * collapsed beneath it. A `MediaRoute2ProviderService` doesn't help either:
+     * its routes never appear in another app's output picker. A plain ongoing
+     * notification keeps Switch and Stop visible.
      */
     private fun buildNotification(): Notification {
         val open = PendingIntent.getActivity(
@@ -1664,9 +1475,7 @@ class StreamingService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
 
-        // A notification tap is one of the few ways a background app is allowed
-        // to open a screen at all, which is what makes this picker reachable
-        // where the output switcher is not.
+        // A notification tap is one of the few ways a background app may open a screen.
         val switch = PendingIntent.getActivity(
             this,
             2,
@@ -1681,8 +1490,6 @@ class StreamingService : Service() {
             .setSmallIcon(R.drawable.ic_stat_stream)
             .setContentIntent(open)
             .addAction(
-                // "Switch" and not "Speakers": from the shade the thing being
-                // asked for is the picker.
                 Notification.Action.Builder(null, "Switch", switch).build(),
             )
             .addAction(

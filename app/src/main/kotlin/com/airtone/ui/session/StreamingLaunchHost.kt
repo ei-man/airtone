@@ -39,22 +39,15 @@ class StreamingLaunch internal constructor(
     private val onPasswordRetry: (Receiver, Boolean) -> Unit,
     private val onChooseApp: () -> Unit,
 ) {
-    /**
-     * Plays to this receiver, moving a live session there rather than starting
-     * a second one — which is what makes an in-app move cost no consent dialog.
-     */
+    /** Plays to this receiver, moving a live session there without a consent dialog. */
     fun play(receiver: Receiver) = onPlay(receiver)
 
     /** Plays to this receiver as well, leaving the rest of the session alone. */
     fun add(receiver: Receiver) = onAdd(receiver)
 
     /**
-     * Clears the stored password and asks again. Separate from [play] because
-     * the stored value is what was just refused: leaving it in place would let
-     * a reconnect silently retry with the same wrong password.
-     *
-     * [join] says the receiver is rejoining a session that is still running, so
-     * what follows the password is an add rather than a start.
+     * Clears the refused password and asks again, so a reconnect can't retry it.
+     * [join]: the receiver rejoins a running session.
      */
     fun promptForPassword(receiver: Receiver, join: Boolean) = onPasswordRetry(receiver, join)
 
@@ -63,18 +56,10 @@ class StreamingLaunch internal constructor(
 }
 
 /**
- * Everything that has to happen between "play here" and audio flowing, hoisted
- * out of any one screen.
- *
- * Two places start sessions — the receiver list, and the Quick Settings picker,
- * which has to manage it from a cold process where the app has never been
- * opened. All of it needs an activity (runtime permissions and the capture
- * consent both do), which is why the service cannot own any of it, and why the
- * shared piece is a composable rather than a plain class.
- *
- * [onStarted] and [onCancelled] exist for the picker: it is a one-shot surface
- * over someone else's screen and has to close itself when the flow ends either
- * way. The full app ignores both.
+ * Everything between "play here" and audio flowing, shared by the receiver list
+ * and the Quick Settings picker. It needs an activity (permissions, capture
+ * consent), hence a composable. [onStarted] and [onCancelled] let the picker
+ * close itself.
  */
 @Composable
 fun StreamingLaunchHost(
@@ -89,8 +74,7 @@ fun StreamingLaunchHost(
     val passwords = container.passwords
     val scope = rememberCoroutineScope()
 
-    // The result callbacks below outlive the composition that created them, so
-    // they must not capture the caller's lambdas by value.
+    // The result callbacks outlive this composition.
     val started by rememberUpdatedState(onStarted)
     val cancelled by rememberUpdatedState(onCancelled)
 
@@ -146,14 +130,9 @@ fun StreamingLaunchHost(
     }
 
     /**
-     * Hands the receiver to a session that is already running, and says whether
-     * there was one. A live session holds the capture grant — the service
-     * releases it on every path that leaves the active state — so nothing below
-     * this point has to happen at all.
-     *
-     * [started] fires for a move and deliberately not for an add. It is what
-     * closes the Quick Settings picker, and a move is the end of that visit
-     * while adding speakers is something you may want to do twice.
+     * Hands the receiver to a running session, if any; it already holds the
+     * grant. [started] fires for a move, not an add: it closes the picker, and
+     * adding is something you may do twice.
      */
     fun joinLiveSession(receiver: Receiver, add: Boolean): Boolean {
         val joined = if (add) controller.addReceiver(receiver) else controller.moveTo(receiver)
@@ -162,22 +141,10 @@ fun StreamingLaunchHost(
     }
 
     /**
-     * The steps in the order that wastes the least of the user's time.
-     *
-     * The password comes first because a receiver advertises `pw` in its mDNS
-     * record, so we know before asking for anything else. Capture consent is
-     * expensive to spend — Android 14 makes it per-session — and a wrong
-     * password after it would throw it away.
-     *
-     * The capture explanation then sits between the user's tap and Android's
-     * "AirTone will start capturing everything displayed on your screen",
-     * which is otherwise the first thing they learn about this app.
-     *
-     * A receiver joining a live session skips everything after the password:
-     * the consent, the explanation and the runtime grants all belong to the
-     * capture, and the capture is already running. The password does not — it
-     * is advertised per receiver, so a speaker joining a group can need one
-     * that the speaker already playing never did.
+     * Password first (advertised as `pw`), since a wrong one after the
+     * per-session capture consent would waste it. Then the capture explanation,
+     * before Android's screen-capture warning. A receiver joining a live session
+     * stops after the password: the rest belongs to the capture.
      */
     suspend fun continueAfterPassword(receiver: Receiver, add: Boolean) {
         if (joinLiveSession(receiver, add)) return
@@ -259,9 +226,7 @@ fun StreamingLaunchHost(
         )
     }
 
-    // Deliberately not remembered: the handle closes over this composition's
-    // launchers and state, and rebuilding it each pass is cheaper than
-    // reasoning about whether a stale capture could still be correct.
+    // Not remembered: it closes over this composition's launchers and state.
     content(
         StreamingLaunch(
             onPlay = { receiver -> beginStreaming(receiver, add = false) },
@@ -277,18 +242,12 @@ fun StreamingLaunchHost(
 }
 
 /**
- * `setAudioRequested` only asks the consent UI to offer audio *alongside* the
- * screen; nothing declares an audio-only request or rewords the screen-capture
- * warning, which is why `CaptureExplanationDialog` still exists.
+ * `setAudioRequested` only offers audio alongside the screen; nothing makes the
+ * request audio-only, hence `CaptureExplanationDialog`.
  *
- * The dialog's single-app choice does not reach the audio: the capture mix is
- * built from usages, capture policy and manifest opt-in, and the projection's
- * chosen app is not among its inputs, nor does the result Intent name it.
- * It is offered anyway — a greyed-out entry reads worse than one that works
- * for the screen and is ignored for the sound — and opened on, because a
- * display-wide projection makes the system treat the shade as shared for the
- * hours a session runs, though no VirtualDisplay is ever created here. Scoping
- * the audio to an app for real is AirTone's own picker, by uid.
+ * The dialog's single-app choice doesn't scope the audio, but is offered and
+ * opened on: a display-wide projection makes the system treat the shade as
+ * shared for the whole session. AirTone's own picker scopes audio, by uid.
  */
 private fun captureIntent(manager: MediaProjectionManager): Intent {
     val config = if (Build.VERSION.SDK_INT >= 37) {
@@ -305,12 +264,8 @@ private fun captureIntent(manager: MediaProjectionManager): Intent {
 }
 
 /**
- * A start in progress, kept in a ViewModel so it outlives the activity.
- *
- * Android's capture consent is another activity on top of this one, and
- * rotating or changing theme under it recreates ours. Held in the composition,
- * the receiver would be gone by the time the grant came back, and the grant
- * thrown away.
+ * A start in progress, in a ViewModel: the consent activity on top can see ours
+ * recreated, and the grant would come back to nothing.
  */
 internal class LaunchState : ViewModel() {
     /** The receiver awaiting permission grants and capture consent. */
@@ -331,14 +286,7 @@ internal class LaunchState : ViewModel() {
 /** A receiver waiting on an app to stream, or none when only the choice is being made. */
 internal data class AppPickRequest(val receiver: Receiver?, val add: Boolean)
 
-/**
- * A receiver waiting on a password.
- *
- * Named rather than a pair because it has to survive the dialog: [add] is
- * decided when the prompt is raised — the `+` on a live session, or the tap
- * that starts one — and there is nothing left at the point the password comes
- * back to work it out from.
- */
+/** A receiver waiting on a password; [add] is decided when the prompt is raised. */
 internal data class PasswordRequest(
     val receiver: Receiver,
     /** True when a stored password was just rejected, so the prompt can say so. */

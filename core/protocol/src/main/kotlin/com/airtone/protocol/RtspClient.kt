@@ -21,23 +21,13 @@ class AuthenticationException(message: String) : Exception(message)
 class RaopProtocolException(message: String) : Exception(message)
 
 /**
- * The TCP connection to the receiver could not be established at all -- it
- * refused, or did not answer within the connect timeout.
- *
- * Distinct from every other handshake failure because it happened before a
- * byte of RTSP was exchanged, so it says nothing about the codec being tried.
- * The negotiation loop must not spend a codec candidate on it: no codec can
- * fare better when there is no connection to carry it. See
- * `RaopSession.negotiate`.
+ * The TCP connection could not be made at all. Says nothing about the codec,
+ * so negotiation must not spend a candidate on it.
  */
 class ReceiverUnreachableException(receiverName: String, cause: Throwable) :
     Exception("Could not connect to $receiverName", cause)
 
-/**
- * The receiver went completely silent — no RTSP reply, no clock query, no
- * resend request — for long enough to call the link dead. A judgement rather
- * than a socket error; see `RaopSession.startKeepAlive`.
- */
+/** The receiver went silent on every channel; see `RaopSession.startKeepAlive`. */
 class ControlChannelSilentException(receiverName: String) :
     Exception("$receiverName stopped responding on every channel")
 
@@ -58,13 +48,7 @@ data class RtspResponse(
     fun header(name: String): String? = headers[name.lowercase()]
 }
 
-/**
- * Blocking RTSP control connection to a RAOP receiver.
- *
- * RTSP is HTTP-shaped but not HTTP, so it is spoken directly over a socket
- * rather than through an HTTP client. Every call blocks; the session runs it on
- * its own thread.
- */
+/** Blocking RTSP control connection to a RAOP receiver, spoken over a raw socket. */
 class RtspClient(
     private val host: String,
     private val port: Int,
@@ -83,7 +67,7 @@ class RtspClient(
      */
     var addressSessionBySender = false
 
-    /** The receiver closed or reset this connection; unlike a timeout, nothing on it can succeed again. */
+    /** The receiver closed or reset the connection; unlike a timeout, it is final. */
     @Volatile var closedByReceiver = false
         private set
 
@@ -100,17 +84,14 @@ class RtspClient(
     private val sessionId = Random.nextInt(Int.MAX_VALUE).toString()
 
     /**
-     * The session resource, addressed by the *receiver's* IP rather than ours.
-     * Sonos accepts ANNOUNCE either way but silently ignores SETUP when the
-     * URL names the sender, which presents as a read timeout with no reply.
+     * Named by the *receiver's* IP: some receivers accept ANNOUNCE either way
+     * but silently ignore SETUP when the URL names the sender.
      */
     private val announceUrl: String
         get() = "rtsp://${if (addressSessionBySender) localAddress else host}/$sessionId"
 
     fun connect(connectTimeoutMillis: Int = 5_000, readTimeoutMillis: Int = 10_000) {
-        // Deliberately not `Socket().apply { ... }`: inside that scope `port`
-        // resolves to Socket.getPort(), which is 0 until the socket connects,
-        // so the receiver's port would be silently replaced by 0.
+        // Not `Socket().apply { ... }`: in there `port` is Socket.getPort(), 0.
         val newSocket = Socket()
         newSocket.tcpNoDelay = true
         log("RTSP connecting to $host:$port")
@@ -124,11 +105,7 @@ class RtspClient(
         log("RTSP connected to $host:$port from $localAddress")
     }
 
-    /**
-     * Opening handshake. The Apple-Challenge response is not verified: it
-     * authenticates the *receiver* to Apple clients, which is not something we
-     * need, and no receiver requires us to check it.
-     */
+    /** Opening handshake. The Apple-Challenge reply authenticates the receiver; unchecked. */
     fun options() {
         val challenge = ByteArray(16).also { SecureRandom().nextBytes(it) }
         request(
@@ -139,15 +116,12 @@ class RtspClient(
     }
 
     /**
-     * Required before ANNOUNCE by receivers advertising encryption type 4
-     * (MFi-SAP) — which includes Sonos and Denon. Without it they answer
-     * ANNOUNCE with 403 Forbidden.
+     * Required before ANNOUNCE by receivers advertising MFi-SAP (`et=4`), which
+     * otherwise answer 403.
      *
-     * The body is a one-byte version marker followed by a 32-byte X25519
-     * public key. We never use the resulting shared secret (the stream itself
-     * is unencrypted, `et=0`), and every 32-byte string is a valid X25519
-     * u-coordinate, so a random key is both sufficient and correct here. That
-     * avoids depending on "XDH" being available in the platform provider.
+     * The body is a version byte and an X25519 public key. The shared secret is
+     * never used (the stream is `et=0`), and any 32 bytes are a valid key, so a
+     * random one saves depending on the platform's "XDH".
      */
     fun authSetup() {
         val publicKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
@@ -193,8 +167,7 @@ class RtspClient(
             ?.trim()
             ?.toIntOrNull()
 
-        // Receivers may omit control/timing ports; they then reuse the audio
-        // port, which is what the AirPort Express did.
+        // Omitted control/timing ports mean the audio port is reused.
         val audio = portOf("server_port")
             ?: throw RaopProtocolException("SETUP returned no server_port")
 
@@ -207,12 +180,8 @@ class RtspClient(
 
     /**
      * Starts the stream. Returns the receiver's stated buffer depth in frames,
-     * or **null when it does not state one**, which is usual.
-     *
-     * Null and a number are genuinely different answers: one is the receiver
-     * telling us what it holds, the other is us having to choose. Collapsing
-     * them into a default here would present our own guess as the receiver's
-     * word. See [com.airtone.model.BufferDepth].
+     * or **null when it states none** (usual); no default here, so ours is never
+     * shown as the receiver's word.
      */
     fun record(initialSequence: Int, initialTimestamp: Int): Int? {
         val response = request(
@@ -220,9 +189,7 @@ class RtspClient(
             uri = announceUrl,
             headers = mapOf(
                 "Range" to "npt=0-",
-                // RTP timestamps are unsigned 32-bit. Kotlin's Int is signed,
-                // so anchoring to a wall clock easily produces a negative
-                // value; printing that would put "rtptime=-123..." on the wire.
+                // Unsigned on the wire; a negative Int would print "rtptime=-123…".
                 "RTP-Info" to "seq=$initialSequence;rtptime=${initialTimestamp.toUInt()}",
             ),
         )
@@ -231,15 +198,12 @@ class RtspClient(
 
     /** Volume in AirPlay's dB scale: -144 is mute, -30..0 is the usable range. */
     fun setVolume(decibels: Float) {
-        // Six decimals, matching what iTunes and every sender modelled on it
-        // sends; some receivers are fussy about the format. Locale.ROOT, or a
-        // phone set to Danish or German sends a decimal comma.
+        // Six decimals, as iTunes sends. Locale.ROOT, or some languages send a
+        // decimal comma.
         setParameter("volume: %.6f\r\n".format(Locale.ROOT, decibels).toByteArray(), "text/parameters")
     }
 
-    /**
-     * Reads the receiver's current volume in dB, or null if it declines to say.
-     */
+    /** The receiver's current volume in dB, or null if it declines to say. */
     fun getVolume(): Float? {
         val response = request(
             method = "GET_PARAMETER",
@@ -251,11 +215,8 @@ class RtspClient(
     }
 
     /**
-     * Playback position, as start/current/end in RTP timestamp units.
-     *
-     * Real senders send this immediately after RECORD, before any metadata or
-     * volume. Receivers use it to decide there is something to play at all, so
-     * omitting it can leave a receiver accepting the stream and staying silent.
+     * Playback position as start/current/end RTP timestamps. Without it a
+     * receiver can accept the stream and stay silent.
      */
     fun setProgress(start: Int, current: Int, end: Int) {
         setParameter(
@@ -279,10 +240,8 @@ class RtspClient(
     }
 
     /**
-     * Waits only briefly for the reply. A receiver that answers at all does so
-     * in milliseconds; the one that does not is usually the reason for the
-     * teardown -- a dead link -- and every reconnect would otherwise start with
-     * a full read timeout of nothing.
+     * Waits only briefly: a live receiver answers in milliseconds, and a dead
+     * link is usually why we're tearing down.
      */
     fun teardown() {
         runCatching { socket.soTimeout = TEARDOWN_TIMEOUT_MILLIS }
@@ -294,11 +253,7 @@ class RtspClient(
     /** `GET /info`: the receiver's own description, including the formats it streams. */
     fun info(): Map<String, Any?> = plist(request("GET", "/info").body)
 
-    /**
-     * One step of HomeKit pair-setup. HTTP/1.1 rather than RTSP, on the same
-     * connection, and without a CSeq -- as pyatv sends it and a Denon AVC-X3800H
-     * answers it.
-     */
+    /** One step of HomeKit pair-setup: HTTP/1.1 on the same connection, no CSeq. */
     fun pairingPost(path: String, body: ByteArray): ByteArray {
         val head = buildString {
             append("POST $path HTTP/1.1\r\n")
@@ -439,13 +394,11 @@ class RtspClient(
                 log("<-- ${response.status} ${response.reason} ${response.headers}")
             }
         } catch (e: java.net.SocketTimeoutException) {
-            // Distinguish "receiver said nothing" from "receiver said something
-            // we mis-parsed"; they have completely different causes.
+            // Silence and a mis-parse have different causes.
             log("<-- timeout after $method, ${input.available()} bytes buffered")
             throw e
         } catch (e: IOException) {
-            // Anything but a timeout on an established connection — a reset, a
-            // broken pipe — is the connection itself gone.
+            // Anything but a timeout means the connection itself is gone.
             closedByReceiver = true
             throw e
         }
@@ -454,33 +407,22 @@ class RtspClient(
     /**
      * Reads until the reply carrying [expected] arrives, discarding stale ones.
      *
-     * A receiver that answers after we have given up leaves its reply sitting
-     * in the socket. Pairing replies with requests positionally then puts the
-     * connection permanently one behind — every later read returns the previous
-     * request's answer — and nothing ever resynchronises it.
-     *
-     * The keep-alive then reads the previous reply instantly and reports
-     * success, so it can no longer notice a dead link. See
+     * A late reply left in the socket would put positional matching one behind
+     * for good, and the keep-alive could no longer notice a dead link. See
      * `RtspReplyMatchingTest`.
-     *
-     * Discarding costs a stale reply we never wanted. Not discarding costs the
-     * liveness signal for the rest of the session.
      */
     private fun readReplyTo(expected: Int): RtspResponse {
         val deadline = System.nanoTime() + REPLY_MATCH_BUDGET_NANOS
         while (true) {
             val response = readResponse()
-            // Some receivers omit CSeq on error replies. Nothing to match on,
-            // so take it: a wrong reply beats inventing a timeout.
+            // Some receivers omit CSeq on error replies: take it.
             val cseq = response.header("CSeq")?.toIntOrNull() ?: return response
             if (cseq == expected) return response
             if (cseq > expected) {
                 throw RaopProtocolException("Reply to CSeq $cseq, ahead of request $expected")
             }
             log("<-- discarded stale reply to CSeq $cseq while awaiting $expected")
-            // Each read carries its own socket timeout, so without this a
-            // receiver replaying a long backlog could hold the caller far
-            // past the timeout it asked for.
+            // Each read has its own timeout, so a long backlog could overrun the caller's.
             if (System.nanoTime() >= deadline) {
                 throw java.net.SocketTimeoutException(
                     "No reply to CSeq $expected; receiver is replying to older requests",
@@ -543,24 +485,17 @@ class RtspClient(
 
     companion object {
         /**
-         * Commercial receivers gate behaviour on this string. Sonos accepts
-         * OPTIONS and ANNOUNCE from an unknown client but then silently drops
-         * SETUP, which presents as a read timeout with nothing on the wire.
-         * Every working RAOP sender presents itself as iTunes; so do we.
+         * Receivers gate behaviour on this: some silently drop SETUP from an
+         * unknown client. Working RAOP senders all present as iTunes.
          */
         const val USER_AGENT = "iTunes/7.6.2 (Windows; N;)"
 
-        /** What pyatv's AirPlay 2 sender presents, which a Denon accepted. */
+        /** What pyatv's AirPlay 2 sender presents. */
         const val AIRPLAY2_USER_AGENT = "AirPlay/550.10"
 
         const val PLIST_TYPE = "application/x-apple-binary-plist"
 
-        /**
-         * How long [readReplyTo] may spend skipping stale replies before it
-         * gives up. One read timeout's worth: a backlog drains at socket speed,
-         * so anything slower than this is a receiver that is not going to
-         * catch up.
-         */
+        /** How long [readReplyTo] may skip stale replies: a backlog drains at socket speed. */
         private const val REPLY_MATCH_BUDGET_NANOS = 10_000_000_000L
 
         private const val TEARDOWN_TIMEOUT_MILLIS = 2_000
@@ -594,11 +529,8 @@ internal fun buildDigestAuthorization(
 }
 
 /**
- * Extracts the value from a `volume: -15.000000` parameter body.
- *
- * Kept separate and pure so the parsing is testable without a receiver.
- * Receivers vary in spacing, case and decimal formatting, and some return
- * several parameters in one body.
+ * Extracts the value from a `volume: -15.000000` parameter body. Receivers vary
+ * in spacing, case and formatting, and some send several parameters at once.
  */
 internal fun parseVolumeParameter(body: String): Float? =
     body.lineSequence()

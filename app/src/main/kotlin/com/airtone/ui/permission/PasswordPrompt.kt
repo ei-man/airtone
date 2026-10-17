@@ -18,17 +18,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
-/**
- * Asks for a receiver's password.
- *
- * Receivers advertise `pw=true` in their mDNS record, so this is normally shown
- * *before* streaming starts — which matters, because the capture-consent dialog
- * comes first otherwise and a wrong password would waste it. It is shown again
- * if a stored password turns out to be wrong.
- *
- * [wasRejected] distinguishes "we need this" from "the one we had did not
- * work", which are different messages to the person typing.
- */
+/** Asks for a receiver's password; [wasRejected] when a stored one failed. */
 @Composable
 fun PasswordPromptDialog(
     receiverName: String,

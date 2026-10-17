@@ -1,17 +1,12 @@
 package com.airtone.model
 
 /**
- * A discovered receiver, reachable over one or both of [Protocol].
+ * A discovered receiver, over one or both of [Protocol].
  *
- * [id] is the raw mDNS service name (`<MAC>@<Friendly Name>`) when the receiver
- * speaks AirPlay, which is stable across address changes, so it survives the
- * receiver moving to a new IP after a DHCP lease renewal or an access-point
- * roam. A DLNA-only receiver is identified by its renderer's UDN instead.
- * [displayName] is the name with any MAC prefix stripped for presentation.
- *
- * [port] is the RAOP port, 0 when the receiver only speaks DLNA. [dlna] is the
- * renderer found at the same address, if any. [preferredProtocol] is the
- * user's choice, honoured when the receiver offers it; see [protocol].
+ * [id] is the mDNS service name (`<MAC>@<Name>`), stable across address
+ * changes, or the renderer's UDN for DLNA only. [port] is 0 for DLNA only.
+ * [dlna] is a renderer at the same address. [preferredProtocol] is the user's
+ * choice; see [protocol].
  */
 data class Receiver(
     val id: String,

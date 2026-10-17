@@ -1,26 +1,15 @@
 package com.airtone.model
 
 /**
- * How far ahead of the receiver's playback point the stream is kept.
+ * How far ahead of the receiver's playback point the stream is kept. Deeper
+ * leaves more time for resends; shallower makes a pause in the source heard
+ * sooner. Volume goes over RTSP, unaffected.
  *
- * Deeper means a lost packet has more time to be retransmitted before the gap
- * reaches the speaker, and it is also what sizes the retransmit ring; shallower
- * means a pause or skip in the source app is heard sooner. Volume is not
- * affected: it goes over RTSP, outside the audio timeline.
+ * No "automatic": SYNC sets the depth, and receivers never state their
+ * capacity. `Audio-Latency` at RECORD is extra latency, not capacity.
  *
- * ### Why there is no "automatic"
- *
- * The depth is ours to choose. A SYNC packet tells the receiver which frame to
- * play at which instant, so whatever gap we put between that frame and the
- * newest one we have sent *is* the buffer depth. The receiver has no say in it
- * beyond the capacity of its own buffer, which it never states. Where a
- * receiver sends `Audio-Latency` at RECORD it is latency to add on top, not a
- * capacity (shairport-sync sends 11025 frames, 250 ms).
- *
- * [DEFAULT] is two seconds because every receiver tested plays it. Audio
- * timestamped further ahead than a receiver can hold may be discarded,
- * silently, which is why the deeper option is offered as something to try
- * rather than assume.
+ * [DEFAULT] is two seconds, which every receiver tested plays. Deeper than a
+ * receiver can hold is silently discarded.
  */
 enum class BufferDepth(
     val millis: Int,
@@ -32,10 +21,7 @@ enum class BufferDepth(
     SECONDS_4(4_000, "4 seconds"),
     ;
 
-    /**
-     * Frames to stay ahead by, floored at [MINIMUM_FRAMES]: below a few packets
-     * there is no time left for a retransmission to arrive.
-     */
+    /** Frames to stay ahead by, floored at [MINIMUM_FRAMES] so resends can arrive. */
     fun framesFor(sampleRate: Int): Int =
         maxOf((millis.toLong() * sampleRate / 1000).toInt(), MINIMUM_FRAMES)
 

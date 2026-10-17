@@ -4,13 +4,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Apple's reference ALAC encoder.
- *
- * RAOP fixes the packet size at [RAOP_FRAME_SIZE] frames; [encode] expects
- * exactly that many interleaved 16-bit frames per call. Buffers are direct and
- * owned by the caller so the audio thread stays allocation-free.
- *
- * Not thread-safe: one instance belongs to one encode thread.
+ * Apple's reference ALAC encoder, [RAOP_FRAME_SIZE] frames per [encode]. The
+ * caller owns the direct buffers. Not thread-safe.
  */
 class AlacEncoder(
     private val frameSize: Int = RAOP_FRAME_SIZE,

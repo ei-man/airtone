@@ -11,12 +11,9 @@ set(LSR_DIR ${THIRD_PARTY}/libsamplerate)
 # ---------------------------------------------------------------------------
 # Apple ALAC reference encoder (Apache-2.0)
 #
-# IMPORTANT: EndianPortable.c only defines TARGET_RT_LITTLE_ENDIAN for
-# __i386__, __x86_64__ and TARGET_OS_WIN32. On arm64 it is left undefined, and
-# `#if TARGET_RT_LITTLE_ENDIAN` then silently evaluates to 0 -- the encoder
-# would treat ARM as big-endian and skip every byte swap, producing corrupt
-# ALAC frames with no compile error. Every Android ABI is little-endian, so we
-# force the define here. Do not remove.
+# IMPORTANT: EndianPortable.c only defines TARGET_RT_LITTLE_ENDIAN on x86 and
+# Windows; on arm64 the encoder would silently produce corrupt frames. Every
+# Android ABI is little-endian, so it is forced here. Do not remove.
 # ---------------------------------------------------------------------------
 add_library(alac STATIC
     ${ALAC_DIR}/ALACEncoder.cpp
@@ -36,9 +33,8 @@ target_compile_options(alac PRIVATE -O3 -ffast-math -Wno-multichar -Wno-unused-p
 # ---------------------------------------------------------------------------
 # libsamplerate (BSD-2-Clause)
 #
-# Built from sources directly rather than via its own CMakeLists, which
-# declares `cmake_minimum_required(VERSION 3.1..3.18)` -- rejected outright by
-# CMake 4.x. Our hand-written config.h in config/ replaces its generated one.
+# From sources, not its own CMakeLists, whose minimum version CMake 4 rejects.
+# config/config.h replaces its generated one.
 # ---------------------------------------------------------------------------
 add_library(samplerate STATIC
     ${LSR_DIR}/src/samplerate.c

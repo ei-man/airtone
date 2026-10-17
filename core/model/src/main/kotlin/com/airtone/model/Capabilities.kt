@@ -41,20 +41,15 @@ data class MetadataSupport(
 }
 
 /**
- * A receiver's advertised capabilities, decoded from its `_raop._tcp` TXT
- * record. [unknownKeys] preserves anything we did not interpret so the details
- * view can still show it verbatim -- useful when diagnosing an odd receiver.
+ * A receiver's advertised capabilities, from its `_raop._tcp` TXT record.
+ * [unknownKeys] keeps the rest for the details view.
  */
 data class Capabilities(
     val codecs: Set<AudioCodec> = emptySet(),
     val encryptionTypes: Set<EncryptionType> = emptySet(),
     val sampleRate: Int = DEFAULT_SAMPLE_RATE,
     val sampleSize: Int = DEFAULT_SAMPLE_SIZE,
-    /**
-     * Informational. The stream is always stereo whatever this says; see the
-     * comment beside `silenceScratch` in `RaopSession.openWith` for why we
-     * neither honour nor refuse a receiver that advertises something else.
-     */
+    /** Informational: the stream is always stereo (see `RaopSession.openWith`). */
     val channels: Int = DEFAULT_CHANNELS,
     val requiresPassword: Boolean = false,
     val metadata: MetadataSupport = MetadataSupport.NONE,
@@ -65,29 +60,18 @@ data class Capabilities(
     /** The `ft` feature mask, low word | high word << 32; null if not advertised. */
     val features: Long? = null,
     val unknownKeys: Map<String, String> = emptyMap(),
-    /**
-     * TXT keys the receiver actually sent. Most RAOP devices omit `sr`, `ss`
-     * and `ch` and rely on the defaults, so a diagnostic view needs to be able
-     * to say which values were advertised and which we assumed.
-     */
+    /** TXT keys actually sent: most receivers omit `sr`, `ss` and `ch`. */
     val advertisedKeys: Set<String> = emptySet(),
 ) {
     /** True when [key] was present in the TXT record rather than defaulted. */
     fun isAdvertised(key: String): Boolean = key.lowercase() in advertisedKeys
 
     /**
-     * Lossless codecs to try, best first. Lossy formats are never included, so
-     * this is empty when the receiver offers nothing we will use.
+     * Lossless codecs to try, best first; empty if none is usable.
      *
-     * **ALAC always leads; PCM is only used when ALAC is unavailable.**
-     *
-     * A Sonos One advertises `cn=0`, accepts the whole L16 handshake, reports
-     * itself playing — and emits nothing, while ALAC plays.
-     *
-     * `cn=0` is therefore a claim, not a promise. ALAC also halves the bitrate
-     * (~1411 kbps to ~700-900), which means less radio airtime and better
-     * battery over a long session, so this costs nothing in practice: both
-     * formats are bit-exact lossless.
+     * **ALAC always leads.** A receiver can advertise `cn=0`, accept the whole
+     * L16 handshake, report itself playing and emit nothing. ALAC also about
+     * halves the bitrate, saving radio time, and both are lossless.
      */
     val codecPreferenceOrder: List<AudioCodec>
         get() = buildList {
@@ -99,10 +83,7 @@ data class Capabilities(
     val preferredCodec: AudioCodec?
         get() = codecPreferenceOrder.firstOrNull()
 
-    /**
-     * The encryption to negotiate. Prefers none; falls back to RSA/AES. Null
-     * means the receiver only offers FairPlay/MFi, which we cannot satisfy.
-     */
+    /** Prefers none, then RSA/AES; null if only FairPlay/MFi is offered. */
     val preferredEncryption: EncryptionType?
         get() = when {
             EncryptionType.NONE in encryptionTypes -> EncryptionType.NONE
@@ -114,9 +95,8 @@ data class Capabilities(
     val isAirPlay2Capable: Boolean get() = hasPublicKey
 
     /**
-     * Worth trying AirPlay 2 with transient pairing: unified media control
-     * (bit 38) or CoreUtils pairing (bit 48) in `ft` -- the test pyatv uses. A
-     * password-protected receiver is left to AirPlay 1, whose digest auth we do.
+     * Worth trying AirPlay 2 with transient pairing: `ft` bit 38 or 48, pyatv's
+     * test. A password-protected receiver stays on AirPlay 1's digest auth.
      */
     val supportsAirPlay2: Boolean
         get() = !requiresPassword && features?.let {

@@ -19,11 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * Process-wide streaming state, shared between the UI and [StreamingService].
  *
- * The chosen [Receiver] is handed over through this object rather than through
- * Intent extras: it would otherwise have to be Parcelable, which would drag
- * Android types into `:core:model` and cost that module its plain-JVM unit
- * tests. Service and UI are in the same process, so a shared reference is both
- * simpler and safer than serialising it.
+ * Receivers are handed over here rather than in Intent extras, which would
+ * make them Parcelable and drag Android types into `:core:model`.
  */
 class StreamingController(private val context: Context) {
 
@@ -31,68 +28,43 @@ class StreamingController(private val context: Context) {
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
     /**
-     * Receiver volume as a 0-100 level, keyed by [Receiver.id].
-     *
-     * Held here rather than in [SessionState] so a slider drag does not churn
-     * the whole session state and everything observing it.
-     *
-     * It outlives the session on purpose: the list shows a slider for every
-     * speaker, including ones nothing is playing to, and a level that vanished
-     * when a speaker left the session would take the last thing anyone knew
-     * about it with it.
+     * 0-100 levels by [Receiver.id]. Apart from [SessionState] so a slider drag
+     * doesn't churn it, and outliving the session, since every speaker in the
+     * list has a slider.
      */
     private val _volumeLevels = MutableStateFlow<Map<String, Int>>(emptyMap())
     val volumeLevels: StateFlow<Map<String, Int>> = _volumeLevels.asStateFlow()
 
-    /**
-     * Writes a level through to [com.airtone.settings.AirToneSettings], installed
-     * by `AppContainer`. Null in tests and until the graph is built.
-     */
+    /** Persists a level; installed by `AppContainer`, null in tests. */
     @Volatile
     internal var persistVolume: ((String, Int) -> Unit)? = null
 
     /**
-     * Fills in levels from a previous run, without disturbing any the user has
-     * already moved this time.
-     *
-     * Absent keys only, because loading the store is asynchronous and a slider
-     * dragged the moment the app opens must not be overwritten by the number it
-     * was showing before.
+     * Fills in levels from a previous run. Absent keys only: the load is
+     * asynchronous, and a slider dragged meanwhile must win.
      */
     internal fun seedVolumes(saved: Map<String, Int>) {
         _volumeLevels.value = saved + _volumeLevels.value
     }
 
     /**
-     * The level to open a session at, which is whatever the slider shows —
-     * remembered from this run or a previous one, or [AirPlayVolume.DEFAULT_LEVEL]
-     * for a speaker never streamed to.
-     *
-     * The single answer to "how loud is this speaker", resolved here so the
-     * slider and the handshake cannot disagree. Deliberately not a question
-     * asked of the speaker: RAOP can only report a level inside a session that
-     * has already started, so the remembered one is the only answer available
-     * before the handshake, and so is the only one worth having after it.
+     * The level to open a session at: what the slider shows, or
+     * [AirPlayVolume.DEFAULT_LEVEL] for a new speaker. One place, so the slider
+     * and the handshake can't disagree. Never read from the speaker: RAOP only
+     * reports it inside a session.
      */
     internal fun levelFor(receiverId: String): Int =
         _volumeLevels.value[receiverId] ?: AirPlayVolume.DEFAULT_LEVEL
 
     /**
-     * Receivers picked by the UI, waiting for the service to collect them.
-     *
-     * A map keyed by id rather than a single slot: two receivers picked in the
-     * same frame would both write a slot before either intent was delivered,
-     * and the second would win twice. Drained by [claim].
+     * Receivers picked by the UI, waiting for the service ([claim]). A map, as
+     * two picked in one frame would overwrite a single slot.
      */
     private val handoff = ConcurrentHashMap<String, Receiver>()
 
     /**
-     * Requests a receiver volume change, from the in-app slider.
-     *
-     * A speaker that is not in the session has no RTSP connection to write to,
-     * so the level is only recorded; the session applies it as part of its
-     * handshake. That is the whole of what "set the volume before you start"
-     * can mean.
+     * Sets a receiver's volume from the in-app slider. For a speaker not in the
+     * session it is only recorded, and applied at its handshake.
      */
     fun setVolume(receiverId: String, level: Int) {
         val clamped = level.coerceIn(0, 100)
@@ -110,14 +82,9 @@ class StreamingController(private val context: Context) {
     }
 
     /**
-     * Sets every live receiver from the group slider.
-     *
-     * [scale] moves them all by the delta from their current mean, so a kitchen
-     * deliberately set quieter than the living room stays quieter — the same
-     * arithmetic the volume keys do. Without it every speaker is written the
-     * same [level], which is the only way to flatten a spread once it exists.
-     * Scaling cannot do that, and clamping at 0 and 100 means it slowly loses
-     * the spread anyway, so both are offered rather than one being guessed at.
+     * Sets every live receiver from the group slider. [scale] moves them all by
+     * the change in their mean, keeping the spread, as the volume keys do;
+     * otherwise every speaker gets [level].
      */
     fun setGroupVolume(level: Int, scale: Boolean) {
         val target = level.coerceIn(0, 100)
@@ -137,22 +104,13 @@ class StreamingController(private val context: Context) {
         live.forEach { id -> levels[id]?.let { setVolume(id, it + delta) } }
     }
 
-    /**
-     * How far each receiver sat from the mean when the levels were last
-     * flattened, which is what putting the spread back needs. Null whenever
-     * there is no flattening to undo.
-     */
+    /** Each receiver's offset from the mean when last flattened, to restore it. */
     private var flattenedSpread: Map<String, Int>? = null
 
     /**
-     * Applies a change of group volume mode to the speakers themselves.
-     *
-     * A mode that only took effect on the next slider move would leave the
-     * spread it was chosen to remove standing, so switching to one level
-     * flattens them there and then. Offsets are kept rather than levels: an
-     * immediate switch back restores exactly what was there, and one made
-     * after the group slider has moved puts the same spread around the new
-     * level instead of dragging every speaker back to the old one.
+     * Applies a group volume mode change at once: switching to one level
+     * flattens the speakers now. Offsets are kept, so switching back restores
+     * the spread around wherever the group slider is.
      */
     fun setGroupVolumeSpread(scale: Boolean) {
         val live = _state.value.activeReceivers.map { it.receiver.id }
@@ -171,22 +129,14 @@ class StreamingController(private val context: Context) {
         }
     }
 
-    /**
-     * Installed by [StreamingService] for as long as a remote volume session
-     * exists, and null the rest of the time.
-     */
+    /** Installed by [StreamingService] while a remote volume session exists. */
     @Volatile
     internal var volumeKeyAdjust: ((Int) -> Unit)? = null
 
     /**
-     * Moves every receiver by one volume-key step, direction -1 or +1.
-     *
-     * Goes through the media session rather than [setVolume] so a key pressed
-     * anywhere behaves identically to one the media-button route delivered:
-     * same step size, and the system's own volume panel appears.
-     *
-     * Returns false when there is nothing to control, which lets a key filter
-     * pass the press through to the system untouched.
+     * Moves every receiver one volume-key step (-1 or +1), through the media
+     * session so it matches the media-button route. False when there is nothing
+     * to control, so a key filter can pass the press on.
      */
     fun adjustVolume(direction: Int): Boolean {
         val adjust = volumeKeyAdjust ?: return false
@@ -194,43 +144,28 @@ class StreamingController(private val context: Context) {
         return true
     }
 
-    /**
-     * Reads the live session counters, or null when nothing is streaming.
-     *
-     * Installed by [StreamingService] for the lifetime of a session. The stats
-     * view polls this rather than being pushed to on a timer, so a screen that
-     * is closed or backgrounded costs nothing.
-     */
+    /** The live session counters, polled so a closed stats screen costs nothing. */
     @Volatile
     var statsSource: (() -> SessionStats)? = null
 
     fun stats(): SessionStats? = statsSource?.invoke()
 
     /**
-     * The last power and radio reading, sampled once every
-     * [SessionHealthMonitor.INTERVAL_SECONDS] rather than on demand: reading
-     * the battery counters is a binder call each, and they do not move fast
-     * enough to be worth polling at the stats view's rate.
+     * The last power and radio reading, every
+     * [SessionHealthMonitor.INTERVAL_SECONDS]: each battery counter is a binder call.
      */
     @Volatile
     var healthSource: (() -> SessionHealth?)? = null
 
     fun health(): SessionHealth? = healthSource?.invoke()
 
-    /**
-     * Reports the levels the service has actually applied.
-     *
-     * Merged rather than assigned: this map covers the live links, and the flow
-     * covers every speaker the list can draw a slider for.
-     */
+    /** The levels the service applied; merged, as the flow covers every speaker. */
     internal fun reportVolumes(levels: Map<String, Int>) {
         val previous = _volumeLevels.value
         _volumeLevels.value = previous + levels
 
-        // The volume keys and the system volume panel move speakers without
-        // going through setVolume, so this is where those changes are made
-        // durable. Only the ones that moved: publish() runs on every stage
-        // change and would otherwise rewrite the whole store each time.
+        // Persists changes from the volume keys and panel, which bypass
+        // setVolume. Only the ones that moved: this runs on every stage change.
         levels.forEach { (id, level) ->
             if (previous[id] != level) persistVolume?.invoke(id, level)
         }
@@ -240,11 +175,8 @@ class StreamingController(private val context: Context) {
     internal fun claim(id: String): Receiver? = handoff.remove(id)
 
     /**
-     * Starts a session, which needs a capture grant and so an activity.
-     *
-     * [source] rides in the intent rather than being read from settings by the
-     * service, so a preference write racing the consent dialog cannot send a
-     * different app than the one on screen when the user tapped.
+     * Starts a session, which needs a capture grant and so an activity. [source]
+     * rides in the intent, so a settings write can't race the consent dialog.
      */
     fun start(
         receiver: Receiver,
@@ -253,9 +185,7 @@ class StreamingController(private val context: Context) {
         source: CaptureSource,
     ) {
         handoff[receiver.id] = receiver
-        // Active from the moment it is asked for, with no depth yet: the
-        // handshake has not answered, and a zero there would be indistinguishable
-        // from a real reading.
+        // No depth until the handshake answers.
         _state.value = SessionState.Active(
             receivers = listOf(
                 ReceiverStatus(receiver, ReceiverStatus.Stage.Connecting, codec = null),
@@ -278,11 +208,7 @@ class StreamingController(private val context: Context) {
 
     /**
      * Adds a receiver to what is already playing, reusing the capture grant.
-     *
-     * Returns false when there is no session to join, in which case the caller
-     * has to go through [start] and the consent flow instead. A receiver that
-     * is already playing is left alone; one whose row is showing a failure is
-     * replaced, which is all "Try again" needs to be.
+     * False when there is no session, so the caller must [start].
      */
     fun addReceiver(receiver: Receiver): Boolean {
         if (!state.value.isActive) return false
@@ -296,13 +222,9 @@ class StreamingController(private val context: Context) {
     }
 
     /**
-     * Moves the whole session to one receiver, reusing the capture grant.
-     *
-     * Returns false when nothing is active, in which case the caller has to go
-     * through [start] and the consent flow instead. The guard is `isActive` and
-     * not "already streaming" deliberately: a move asked for while the first
-     * receiver is still connecting is an ordinary move, and treating it as a
-     * cold start would cost the user a consent dialog for nothing.
+     * Moves the whole session to one receiver, reusing the capture grant. False
+     * when nothing is active. A move while still connecting is an ordinary move,
+     * not a cold start with another consent dialog.
      */
     fun moveTo(receiver: Receiver): Boolean {
         if (!state.value.isActive) return false
@@ -315,11 +237,7 @@ class StreamingController(private val context: Context) {
         return true
     }
 
-    /**
-     * Takes one receiver out of the session — whether it is playing or showing
-     * a failure. Both are the same gesture with the same outcome: this receiver
-     * leaves the list. The session ends when the last one does.
-     */
+    /** Takes a playing or failed receiver out; the session ends with the last. */
     fun remove(receiverId: String) {
         context.startService(
             serviceIntent(StreamingService.ACTION_REMOVE).apply {
@@ -339,11 +257,7 @@ class StreamingController(private val context: Context) {
 
     internal fun update(state: SessionState) {
         _state.value = state
-        // Levels are deliberately not pruned to the session. Every row in the
-        // list carries a slider, including the speakers nothing is playing
-        // to, so the last level a speaker reported stays worth keeping after
-        // it leaves — and it is the only honest thing to show when it is
-        // asked to come back.
+        // Levels outlive the session: every row has a slider.
     }
 
     private fun serviceIntent(action: String): Intent =

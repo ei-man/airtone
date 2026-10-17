@@ -20,23 +20,10 @@ import kotlinx.coroutines.flow.first
 private val Context.passwordStore: DataStore<Preferences> by preferencesDataStore(name = "airtone-passwords")
 
 /**
- * Per-receiver passwords, encrypted with a key held in the Android Keystore.
- *
- * A receiver password is the user's, not ours, and it sits on disk for as long
- * as they keep the app. Storing it in plain DataStore would put it in a file
- * readable by anything that gets at the app's data — a rooted device, a
- * careless backup, an ADB-enabled handset. The Keystore key never leaves
- * hardware-backed storage on devices that have it, so what lands on disk is
- * ciphertext and the key to it is not in the file.
- *
- * AES/GCM: authenticated, so a tampered record fails to decrypt rather than
- * yielding a wrong password that would look like a rejected login. The IV is
- * stored alongside the ciphertext — it is not a secret, and GCM needs a fresh
- * one per encryption, which the platform generates for us.
- *
- * `allowBackup` is true for this app, so the store is excluded from backup by
- * `data_extraction_rules.xml`: the Keystore key cannot leave the device, so a
- * restored ciphertext would be undecryptable anyway — better to not carry it.
+ * Per-receiver passwords, AES/GCM-encrypted with an Android Keystore key, so
+ * only ciphertext reaches the disk. GCM is authenticated, so tampering fails to
+ * decrypt. Excluded from backup (`data_extraction_rules.xml`): the key can't
+ * leave the device.
  */
 class PasswordVault(context: Context) {
 
@@ -57,11 +44,7 @@ class PasswordVault(context: Context) {
         store.edit { it.remove(key(receiverId)) }
     }
 
-    /**
-     * Reads from a non-coroutine thread, for the streaming path.
-     *
-     * Same rule as [AirToneSettings.blockingRead]: never from the main thread.
-     */
+    /** For the streaming threads; never on the main thread. */
     fun blockingGet(receiverId: String): String? =
         kotlinx.coroutines.runBlocking { get(receiverId) }
 
@@ -73,9 +56,7 @@ class PasswordVault(context: Context) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val ciphertext = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        // IV first, length-prefixed by convention: GCM's is 12 bytes here, but
-        // reading it from the record rather than assuming keeps this readable
-        // if the platform ever hands back a different size.
+        // IV first, length-prefixed in case its size ever changes.
         val iv = cipher.iv
         val packed = ByteArray(1 + iv.size + ciphertext.size)
         packed[0] = iv.size.toByte()
@@ -93,8 +74,7 @@ class PasswordVault(context: Context) {
         cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(TAG_BITS, iv))
         String(cipher.doFinal(ciphertext), Charsets.UTF_8)
     }.onFailure {
-        // A key lost to a factory reset or an app-data wipe lands here. The
-        // password is simply gone; the user is asked again.
+        // A key lost to a reset or data wipe: the user is asked again.
         Log.w(TAG, "could not decrypt stored password", it)
     }.getOrNull()
 
@@ -110,9 +90,7 @@ class PasswordVault(context: Context) {
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                // Deliberately not setUserAuthenticationRequired: streaming has
-                // to survive a reconnect with the phone locked in a pocket, and
-                // a key that needs an unlock would break exactly that.
+                // No user authentication: reconnects happen with the phone locked.
                 .build(),
         )
         return generator.generateKey()

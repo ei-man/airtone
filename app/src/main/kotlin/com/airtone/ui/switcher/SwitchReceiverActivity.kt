@@ -47,28 +47,12 @@ import com.airtone.ui.theme.AirToneTheme
 import com.airtone.ui.theme.ThemeColor
 
 /**
- * The speaker picker, opened from the "Switch" button on the notification and
- * from the Quick Settings tile.
+ * The speaker picker, opened from the notification's "Switch" and from the
+ * Quick Settings tile: both taps may launch an activity from the background.
+ * The system output switcher can't host this (see `StreamingService`).
  *
- * This exists because the system output switcher is not a workable home for
- * this. It only appears on a `MediaStyle` media card, which competes for
- * attention with whatever is actually playing and is hard to find, and it can
- * never appear in *another* app's picker — third-party routes are scoped to
- * their own session. A button on our own notification is one tap, always in the
- * same place, and says what it does.
- *
- * Launching from a notification action is also what makes this legal: a
- * foreground service may not start an activity by itself, but the tap on a
- * notification is a user action the platform accepts. A tile click carries the
- * same permission, which is what lets [SwitchTileService] reuse this screen.
- *
- * Picking a receiver while a session is live retargets it, reusing the capture
- * grant. With nothing streaming there is no grant to reuse, so the pick runs
- * the full start flow instead — consent and all — and this is then the only
- * screen the user ever sees.
- *
- * The list inside it is the app's own [SpeakerList], so a speaker is switched
- * on, off and turned up here exactly as it is in the app.
+ * With a session live a pick retargets it; with none it runs the full start
+ * flow. The list is the app's own [SpeakerList].
  */
 class SwitchReceiverActivity : ComponentActivity() {
 
@@ -76,11 +60,8 @@ class SwitchReceiverActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val container = (application as AirToneApplication).container
 
-        // Without local network access nothing can be connected to, and the
-        // explanation for it is a full screen that has no business appearing as
-        // a dialog over someone's home screen. Hand the whole thing to the app.
-        // Only reachable from a cold tile press: a live session proves the
-        // grant, and the notification only exists while one is running.
+        // Without local network access, hand over to the app, whose explanation
+        // is a full screen. Only a cold tile press gets here.
         if (!LocalNetworkPermission.isGranted(this)) {
             startActivity(
                 Intent(this, MainActivity::class.java)
@@ -94,19 +75,14 @@ class SwitchReceiverActivity : ComponentActivity() {
             val themeColor by container.settings.themeColor
                 .collectAsStateWithLifecycle(initialValue = ThemeColor.DEFAULT)
             AirToneTheme(themeColor = themeColor) {
-                // Discovery runs only while this is collected, so opening the
-                // dialog is what starts the scan and closing it stops it.
                 val receivers by container.discovery.receivers
                     .collectAsStateWithLifecycle(initialValue = emptyList())
 
-                // Hidden rather than finished while a cold start runs: the
-                // consent flow needs this activity alive to host its dialogs,
-                // and stacking the panel under them reads as two screens.
+                // Hidden, not finished, during a cold start: the consent flow
+                // needs this activity for its dialogs.
                 var picking by remember { mutableStateOf(true) }
 
-                // With one speaker on the network there is nothing left to do
-                // here once it is on, so the switch ends the visit. With more,
-                // switching one on is rarely the last thing anybody wants.
+                // With one speaker on the network, switching it on ends the visit.
                 fun settled() {
                     if (receivers.size <= 1) finish() else picking = true
                 }
@@ -134,21 +110,11 @@ class SwitchReceiverActivity : ComponentActivity() {
 }
 
 /**
- * The picker, built to the shape of the panels the system's own Wi-Fi and
- * Bluetooth tiles open, because it is opened from the same place, over the same
- * shade, and does the same job: pick one thing off a list of nearby things.
+ * Shaped like the panels the system's Wi-Fi and Bluetooth tiles open, around
+ * the app's own list.
  *
- * The frame is that shape — a wide rounded sheet, a centred noun for a title
- * with the instruction under it, a short progress track, and a filled Done in
- * the bottom corner. What sits between them is the app's own list, cards and
- * sliders and all, so the panel is not a second, worse app for the same job.
- * There is no Stop button: the switch on a speaker's row is what turns it off,
- * and the last one off ends the session.
- *
- * Built on a bare [Dialog] rather than `AlertDialog`, whose content padding is
- * fixed and would inset the cards from the sheet's edge.
- * `usePlatformDefaultWidth` is off for the same reason: the platform's dialog
- * width is sized for a *message*, and this is a list of things to tap.
+ * A bare [Dialog], not `AlertDialog`, whose fixed padding would inset the
+ * cards; the platform's default width is sized for a message, not a list.
  */
 @Composable
 private fun SwitchPanel(
@@ -164,13 +130,7 @@ private fun SwitchPanel(
     }
 }
 
-/**
- * The sheet itself, outside its window.
- *
- * Split from [SwitchPanel] so the preview samples can draw it: a [Dialog] is a
- * window of its own, which neither the IDE's preview pane nor the JVM render
- * test can reach.
- */
+/** The sheet outside its window, which previews and render tests can't reach. */
 @Composable
 internal fun SwitchPanelContent(
     receivers: List<Receiver>,
@@ -180,10 +140,7 @@ internal fun SwitchPanelContent(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            // Vertical padding, not only horizontal: a list long enough to fill
-            // the window would otherwise square the sheet off against the top
-            // and bottom of the screen, and it has to read as a sheet over the
-            // shade rather than as a screen of its own.
+            // Vertical too, so a long list still reads as a sheet.
             .padding(horizontal = 16.dp, vertical = 24.dp)
             .widthIn(max = 420.dp),
         shape = RoundedCornerShape(28.dp),
@@ -219,9 +176,7 @@ internal fun SwitchPanelContent(
                         .padding(horizontal = 24.dp, vertical = 20.dp),
                 )
             } else {
-                // fill = false so a short list keeps the sheet short; the
-                // weight only matters once the list would outgrow the
-                // screen, and then it is what keeps Done reachable.
+                // Short lists keep the sheet short; long ones keep Done reachable.
                 SpeakerList(
                     receivers = receivers,
                     controls = controls,
@@ -243,14 +198,8 @@ internal fun SwitchPanelContent(
 }
 
 /**
- * The short bar under the instruction, which the system panels use to say
- * whether they are still looking.
- *
- * It animates only until the first receiver arrives and is a flat rule after
- * that. Discovery genuinely never stops, so an indicator tied to *that* would
- * animate forever and start reading as "stuck" — the same reason the main
- * list has no progress bar across its top. Tying it to "have we found
- * anything yet" keeps it honest and keeps it brief.
+ * Animates until the first receiver arrives. Discovery never stops, so tied to
+ * that it would animate forever and read as stuck.
  */
 @Composable
 private fun ScanTrack(scanning: Boolean) {
@@ -264,9 +213,7 @@ private fun ScanTrack(scanning: Boolean) {
                     .width(120.dp)
                     .height(4.dp)
                     .clip(shape)
-                    // outlineVariant, not a surface tone: the surface roles
-                    // either side of the sheet's own are a shade apart from it
-                    // and the rule disappears.
+                    // A surface tone would vanish against the sheet.
                     .background(MaterialTheme.colorScheme.outlineVariant),
             )
         }

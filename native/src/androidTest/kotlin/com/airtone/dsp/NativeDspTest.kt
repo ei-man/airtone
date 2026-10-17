@@ -14,15 +14,9 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Correctness checks for the native DSP layer, run on-device against the real
- * arm64 build.
- *
- * These exist because both failure modes that matter here are silent. A
- * resampler can link and run while producing the wrong frame count, which
- * shows up only as slow drift over hours. An ALAC encoder built without
- * TARGET_RT_LITTLE_ENDIAN byte-swaps nothing on ARM and emits noise, with no
- * error raised anywhere. Neither is caught by "does it load", so both are
- * verified numerically.
+ * The native DSP on the device's real build, checked numerically: a wrong frame
+ * count is slow drift, and ALAC built without TARGET_RT_LITTLE_ENDIAN emits
+ * noise, both without an error.
  */
 @RunWith(AndroidJUnit4::class)
 class NativeDspTest {
@@ -91,11 +85,7 @@ class NativeDspTest {
         }
     }
 
-    /**
-     * Byte-order canary. A 16-bit sine is highly predictable and ALAC should
-     * compress it well below raw size. Byte-swapped input would look like
-     * noise and land at or above raw size.
-     */
+    /** Byte-order canary: a sine compresses well; byte-swapped, it looks like noise. */
     @Test
     fun alacCompressesSineWellBelowRawSize() {
         AlacEncoder().use { encoder ->

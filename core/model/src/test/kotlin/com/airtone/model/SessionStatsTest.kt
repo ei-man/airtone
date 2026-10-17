@@ -67,12 +67,7 @@ class SessionStatsTest {
         assertNull(bitrateBetween(stats(1_000, 500), stats(1_500, 100), SONOS))
     }
 
-    /**
-     * A receiver that joined mid-stream has no earlier byte count to subtract,
-     * so it is the same "nothing to compare against" as the first sample of the
-     * session — not a rate measured from zero, which would read as a huge burst
-     * for one interval.
-     */
+    /** A receiver that just joined has nothing to compare against, not a burst from zero. */
     @Test
     fun bitrateNeedsThePreviousReadingToContainTheReceiver() {
         val before = statsOf(1_000, receiverStats(SONOS, 0))

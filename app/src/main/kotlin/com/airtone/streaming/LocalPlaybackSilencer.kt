@@ -5,27 +5,12 @@ import android.media.AudioManager
 import android.util.Log
 
 /**
- * Mutes this phone's own music output while audio is going to the receiver.
+ * Mutes this phone's music output while streaming: capture is a tap, not a
+ * route, and an app can't redirect another app's audio.
  *
- * Capturing with `MediaProjection` is a tap, not a route: the mix keeps playing
- * on the phone as well, so without this the same audio comes out of both, a
- * fraction of a second apart. There is no API to redirect another app's audio —
- * Chromecast avoids the problem by handing the *content* to the receiver (the
- * casting app stops playing locally), and system screen-casting does it with
- * privileged audio routing that replaces the output device. Neither is open to
- * a third-party app, so the local end is all we can act on.
- *
- * **Muting the music stream does not quieten the capture**: the
- * playback-capture tap sits upstream of stream volume (measured: full-scale
- * capture at media volume 0).
- *
- * `ADJUST_MUTE` is used rather than setting the level to zero because the
- * system remembers the level for us and `ADJUST_UNMUTE` puts it back.
- *
- * A mute is system state and outlives the process, so a crash mid-session
- * leaves the phone muted. That is deliberately not defended against: one press
- * of volume-up clears it, and the session is over by then, so nothing is
- * intercepting the key.
+ * **Muting doesn't quieten the capture**, which sits upstream of stream volume.
+ * `ADJUST_MUTE` keeps the level for `ADJUST_UNMUTE`. A crash leaves the phone
+ * muted; one volume-up press clears it.
  */
 class LocalPlaybackSilencer(context: Context) {
 
