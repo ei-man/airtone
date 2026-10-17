@@ -9,12 +9,10 @@ package com.airtone.model
  * costs one glyph.
  */
 enum class ReceiverKind {
-    /** The fallback, and the truth for most of them: something audio comes out of. */
     SPEAKER,
     TELEVISION,
     COMPUTER,
 
-    /** A hi-fi or home-cinema amplifier. */
     AV_RECEIVER,
     ;
 

@@ -30,20 +30,12 @@ class LogEntry(
 )
 
 /**
- * Protocol events, in a rotating file and exportable as text. Failures here are
- * silent (a receiver can report itself playing and emit nothing), so sessions
- * must be reconstructable afterwards.
+ * Protocol events in two rotating files of [maxFileBytes], exportable as text.
  *
  * **Callers never touch the disk:** [log] queues and returns, as callers
- * include the audio thread. A full queue drops entries, counted in the export.
- *
- * **Writes are batched** ([batchSize] entries or [flushIntervalMillis]), so the
- * log doesn't wake storage for every line.
- *
- * Two files of [maxFileBytes]: the current one and the one before it.
- *
- * **A new process appends:** the session worth reading is usually the one
- * before a crash or update restarted the process.
+ * include the audio thread; a full queue drops entries, counted in the export.
+ * Writes are batched to spare storage wake-ups. A new process appends, as the
+ * session worth reading is usually the one before a crash.
  */
 class ProtocolLog(
     directory: File,
@@ -55,7 +47,6 @@ class ProtocolLog(
     private val mirror: (LogEntry) -> Unit = {},
 ) : Closeable {
 
-    /** The file being written now. */
     val currentFile = File(directory, "airtone-log.txt")
 
     /** The one before it, so a rotation doesn't lose the lead-up. */
@@ -67,7 +58,6 @@ class ProtocolLog(
     private val originNanos = System.nanoTime()
     private val originWallMillis = System.currentTimeMillis()
 
-    /** Entries dropped because the writer could not keep up. */
     private val droppedEntries = AtomicLong()
 
     /** How many times the log has rolled over. */
@@ -101,7 +91,6 @@ class ProtocolLog(
     /** The `(String) -> Unit` sink the protocol and audio layers take. */
     fun sinkFor(category: LogCategory): (String) -> Unit = { log(category, it) }
 
-    /** Bytes on disk across both files. */
     val sizeBytes: Long get() = currentFile.length() + previousFile.length()
 
     /** Waits for everything logged so far to reach the disk. */
@@ -139,8 +128,6 @@ class ProtocolLog(
         writerThread.interrupt()
         writerThread.join(FLUSH_TIMEOUT_SECONDS * 1000)
     }
-
-    // -- writer thread -------------------------------------------------------
 
     private fun writeLoop() {
         val batch = ArrayList<LogEntry>(batchSize)
@@ -197,10 +184,8 @@ class ProtocolLog(
         /** Two files at this cap bound disk use at ~50 MB. */
         const val DEFAULT_MAX_FILE_BYTES = 25L * 1024 * 1024
 
-        /** Entries per disk write, when they arrive faster than the timer. */
         const val DEFAULT_BATCH_SIZE = 128
 
-        /** How long an entry may sit in memory before it is written. */
         const val DEFAULT_FLUSH_INTERVAL_MILLIS = 2_000L
 
         /** Deep enough never to drop; the slot array costs a few hundred KB. */

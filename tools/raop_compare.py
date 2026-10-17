@@ -58,28 +58,17 @@ import bisect
 import json
 import sys
 
-# Frames in one RAOP audio packet. Used to state a difference in packets as well
-# as frames, and to check that a stream advanced by exactly one packet per
-# packet.
+# Frames in one RAOP audio packet.
 FRAMES_PER_PACKET = 352
 
-# How far apart two samples may sit in receive time and still be taken for the
-# same emitted packet. All sinks receive one emitted packet within microseconds
-# of each other, and samples within a sink are a second apart, so anything in
-# between separates a real pairing from no pairing at all. 50 ms is generous
-# against process scheduling on a busy host while staying far below the one
-# second that would let a sample pair with its neighbour.
+# How far apart in receive time two samples may be and still be one emitted
+# packet: sinks get it within microseconds, and samples are a second apart.
 MATCH_TOLERANCE_S = 0.050
 
 
 def s32(delta):
-    """The signed 32-bit reading of a difference between RTP timestamps.
-
-    RTP timestamps wrap at 2**32 and a session can sit across the wrap, so the
-    subtraction has to happen in 32 bits and be given a sign afterwards.
-    Widening to Python's unbounded integers first and subtracting there turns a
-    one-frame step across the wrap into a four-billion-frame jump, which is the
-    single easiest way to get a confidently wrong answer out of this script.
+    """The signed 32-bit reading of a difference between RTP timestamps, which wrap:
+    subtracting unbounded integers would turn a one-frame step into four billion.
     """
     return ((delta + 0x80000000) & 0xFFFFFFFF) - 0x80000000
 
@@ -91,12 +80,9 @@ def millis(frames, rate):
 class Stream:
     """One sink's run: what audio reached it, and when.
 
-    Receive times are lifted onto the host's monotonic clock by adding back the
-    probe's own start, since each probe records `at` relative to itself. Both
-    probes run on the machine the firewall range belongs to, where
-    CLOCK_MONOTONIC has one system-wide origin, so this puts every instance on a
-    single axis. A summary without that field is treated as starting at zero;
-    it has no audio samples either, so it can only be described, not compared.
+    Receive times are put on the host's monotonic clock, shared by every probe on
+    the machine. A summary without a start is treated as starting at zero; it has
+    no audio samples, so it can only be described.
     """
 
     def __init__(self, path, summary):

@@ -11,15 +11,12 @@ data class ReceiverStats(
     val syncsSent: Long,
     /** Clock queries answered. Zero means the receiver never engaged. */
     val timingRequests: Long,
-    /** Resend requests received from the receiver. */
     val resendRequests: Long,
-    /** Packets re-sent in answer. */
     val packetsResent: Long,
     /** Requests for packets already evicted from the ring, i.e. asked too late. */
     val resendMisses: Long,
     /** Buffer depth reported at RECORD; null, the usual case, if none. */
     val advertisedLatencyFrames: Int?,
-    /** Handshakes redone after a network loss or an access-point roam. */
     val reconnects: Int,
     /** Audio *this* speaker lost, in frames, from the group clock while it was detached. */
     val framesDropped: Long,
@@ -37,7 +34,6 @@ data class ReceiverStats(
 data class SessionStats(
     val sampleRate: Int,
     val elapsedMillis: Long,
-    /** Ratio trim being applied right now, in parts per million. */
     val driftPpm: Double,
     /** Total time the drift controller has added or removed. */
     val clockCorrectionMillis: Double,
@@ -50,7 +46,6 @@ data class SessionStats(
     val targetLatencyFrames: Int,
     /** The depth plus the drift error: straying from the target means a lost lock. */
     val bufferOccupancyFrames: Int,
-    /** In the order added. */
     val receivers: List<ReceiverStats>,
 ) {
     val targetLatencyMillis: Int
@@ -76,7 +71,6 @@ data class SessionHealth(
     val milliAmps: Double?,
     /** `NONE`, `LIGHT`, `MODERATE`, `SEVERE`, … as reported by the platform. */
     val thermalStatus: String,
-    /** Our process's CPU use as a percentage of one core, over the session. */
     val cpuPercentOfOneCore: Double,
     val wifiRssiDbm: Int?,
     val wifiLinkSpeedMbps: Int?,

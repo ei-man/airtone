@@ -63,7 +63,6 @@ data class Capabilities(
     /** TXT keys actually sent: most receivers omit `sr`, `ss` and `ch`. */
     val advertisedKeys: Set<String> = emptySet(),
 ) {
-    /** True when [key] was present in the TXT record rather than defaulted. */
     fun isAdvertised(key: String): Boolean = key.lowercase() in advertisedKeys
 
     /**
@@ -79,7 +78,6 @@ data class Capabilities(
             if (AudioCodec.PCM in codecs) add(AudioCodec.PCM)
         }
 
-    /** The codec we will actually stream with, or null if none is usable. */
     val preferredCodec: AudioCodec?
         get() = codecPreferenceOrder.firstOrNull()
 
@@ -103,7 +101,6 @@ data class Capabilities(
             (it and (1L shl 38)) != 0L || (it and (1L shl 48)) != 0L
         } == true
 
-    /** Why this receiver cannot be streamed to, or null if it can. */
     val unsupportedReason: String?
         get() = when {
             preferredCodec == null ->

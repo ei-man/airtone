@@ -29,7 +29,6 @@ class PasswordVault(context: Context) {
 
     private val store = context.applicationContext.passwordStore
 
-    /** Returns the stored password for [receiverId], or null. */
     suspend fun get(receiverId: String): String? {
         val stored = store.data.first()[key(receiverId)] ?: return null
         return decrypt(stored)

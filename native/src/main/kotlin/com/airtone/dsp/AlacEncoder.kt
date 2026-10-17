@@ -19,11 +19,7 @@ class AlacEncoder(
     /** Upper bound on a single encoded frame; size output buffers to this. */
     val maxOutputBytes: Int
 
-    /**
-     * `ALACSpecificConfig` in the exact field order RAOP's SDP `a=fmtp:` line
-     * expects: frameLength, compatibleVersion, bitDepth, pb, mb, kb,
-     * numChannels, maxRun, maxFrameBytes, avgBitRate, sampleRate.
-     */
+    /** `ALACSpecificConfig` in the field order RAOP's SDP `a=fmtp:` line expects. */
     val config: IntArray
 
     init {
@@ -37,11 +33,9 @@ class AlacEncoder(
     /** Bytes of PCM consumed per [encode] call. */
     val inputBytesPerFrame: Int = frameSize * channels * (bitDepth / 8)
 
-    /** Allocates a correctly sized, native-order direct input buffer. */
     fun allocateInputBuffer(): ByteBuffer =
         ByteBuffer.allocateDirect(inputBytesPerFrame).order(ByteOrder.nativeOrder())
 
-    /** Allocates a direct output buffer large enough for any single frame. */
     fun allocateOutputBuffer(): ByteBuffer =
         ByteBuffer.allocateDirect(maxOutputBytes).order(ByteOrder.nativeOrder())
 

@@ -10,7 +10,6 @@ object NtpTime {
     private val baseNanos = System.nanoTime()
     private val baseEpochNanos = System.currentTimeMillis() * 1_000_000L
 
-    /** Current time as a 64-bit NTP value. */
     fun now(): Long = fromNanos(baseEpochNanos + (System.nanoTime() - baseNanos))
 
     fun fromNanos(nanos: Long): Long {

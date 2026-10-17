@@ -8,19 +8,14 @@ import kotlin.math.roundToInt
  */
 object AirPlayVolume {
 
-    /** Quietest audible level. */
     const val MIN_DB = -30f
-
-    /** Loudest level. */
     const val MAX_DB = 0f
-
-    /** Sentinel meaning muted; not a point on the usable scale. */
     const val MUTE_DB = -144f
 
     /** Where a new speaker starts; low, as its first play is a bad time to be loud. */
     const val DEFAULT_LEVEL = 20
 
-    /** Converts a 0-100 level to the dB value to send. 0 means mute. */
+    /** 0 means mute. */
     fun levelToDecibels(level: Int): Float {
         val clamped = level.coerceIn(0, 100)
         if (clamped == 0) return MUTE_DB
@@ -34,6 +29,5 @@ object AirPlayVolume {
         return ((decibels - MIN_DB) / (MAX_DB - MIN_DB) * 100f).roundToInt().coerceIn(0, 100)
     }
 
-    /** True if [decibels] represents mute rather than a level. */
     fun isMuted(decibels: Float): Boolean = decibels <= MIN_DB
 }

@@ -30,7 +30,6 @@ class LivenessTracker(
         failures.remove(id)
     }
 
-    /** Current consecutive failure count, for diagnostics. */
     fun failureCount(id: String): Int = failures[id] ?: 0
 
     companion object {

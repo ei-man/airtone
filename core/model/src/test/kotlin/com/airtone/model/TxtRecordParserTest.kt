@@ -135,8 +135,8 @@ class TxtRecordParserTest {
     }
 
     /**
-     * Based on a record from a Sonos One gen 2 on the target network via
-     * `avahi-browse -rtp _raop._tcp`. Note it advertises neither sr, ss nor ch.
+     * Based on a record from a Sonos One gen 2 with `avahi-browse -rtp
+     * _raop._tcp`. It advertises neither sr, ss nor ch.
      */
     @Test
     fun decodesRealSonosOneRecord() {
@@ -167,7 +167,7 @@ class TxtRecordParserTest {
         assertTrue(caps.isAdvertised("cn"))
     }
 
-    /** Based on a record from the Denon AVC-X3800H on the target network. */
+    /** Based on a record from a Denon AVC-X3800H. */
     @Test
     fun decodesRealDenonRecord() {
         val caps = TxtRecordParser.parse(

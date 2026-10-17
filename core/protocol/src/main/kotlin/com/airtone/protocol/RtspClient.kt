@@ -35,10 +35,8 @@ class ControlChannelSilentException(receiverName: String) :
 class ControlChannelClosedException(receiverName: String, cause: Throwable) :
     Exception("$receiverName closed the control connection", cause)
 
-/** Ports the receiver told us to send to. */
 data class ServerPorts(val audio: Int, val control: Int, val timing: Int)
 
-/** One parsed RTSP reply. */
 data class RtspResponse(
     val status: Int,
     val reason: String,
@@ -467,7 +465,7 @@ class RtspClient(
         return RtspResponse(status, parts.getOrElse(2) { "" }, headers, body)
     }
 
-    /** Reads one CRLF-terminated line. Returns null at end of stream. */
+    /** Null at end of stream. */
     private fun readLine(): String? {
         val builder = StringBuilder()
         while (true) {

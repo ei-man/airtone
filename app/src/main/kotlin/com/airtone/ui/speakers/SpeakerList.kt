@@ -710,7 +710,6 @@ private fun memberWord(status: ReceiverStatus): String? = when (val stage = stat
     is ReceiverStatus.Stage.Failed -> stage.message
 }
 
-/** How long a failed receiver keeps its row before it clears itself. */
 private const val FAILURE_LINGER_SECONDS = 15
 
 private const val OFFSET_RANGE_MILLIS = 1000f

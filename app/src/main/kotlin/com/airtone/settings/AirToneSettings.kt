@@ -133,14 +133,12 @@ class AirToneSettings(context: Context) {
         store.edit { it[booleanPreferencesKey(AIRPLAY1_ONLY_PREFIX + receiverId)] = true }
     }
 
-    /** How far ahead of the receiver's playback point to run; see [BufferDepth]. */
     val bufferDepth: Flow<BufferDepth> = store.data.map { BufferDepth.fromName(it[BUFFER_DEPTH]) }
 
     suspend fun setBufferDepth(depth: BufferDepth) {
         store.edit { it[BUFFER_DEPTH] = depth.name }
     }
 
-    /** How long a receiver that dropped off is retried before it is given up on. */
     val reconnectWindow: Flow<ReconnectWindow> =
         store.data.map { ReconnectWindow.fromStored(it[RECONNECT_WINDOW]) }
 

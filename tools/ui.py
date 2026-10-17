@@ -145,12 +145,8 @@ class Node:
         return f"{self.label()}{suffix}  {where}"
 
     def nearest_clickable(self):
-        """Self, or the closest ancestor that handles a tap.
-
-        A Compose `Text` inside a clickable `Card` is the common case; without
-        this, tapping the name of a speaker would tap a node with no action on
-        it. Falls back to the node itself so a tap is still attempted at a
-        sensible point rather than refused.
+        """Self, or the closest ancestor that handles a tap, as for a `Text` in a
+        clickable `Card`. Falls back to the node itself.
         """
         node = self
         while node is not None:
@@ -262,10 +258,8 @@ def find(nodes, needle, exact=False):
 def interesting(nodes):
     """The nodes worth printing: anything labelled, anything tappable.
 
-    Deliberately not "anything with a resource-id" — SystemUI alone puts a
-    dozen ids on invisible full-screen containers, and they bury the handful
-    of lines that say what the screen is. A tagged container is still found by
-    `find`, which searches everything.
+    Not "anything with a resource-id": SystemUI tags invisible containers.
+    `find` still searches everything.
     """
     return [
         node
@@ -346,20 +340,9 @@ def swipe(serial, container, towards):
 def search(serial, needle, exact, scroll=True):
     """Look for [needle], scrolling the screen to find it if it is not here.
 
-    A dump only ever contains what is currently rendered, so anything off the
-    fold — the buffer depth settings, a speaker far down a long list — simply
-    does not exist as far as matching is concerned. Without this, every one of
-    those costs a scroll issued by hand and another dump read back, which is
-    the round trip this whole tool exists to remove.
-
-    Scrolling back to the top before scanning down, rather than only scanning
-    down from wherever the screen happens to be, is not caution: a screen left
-    part-scrolled by the previous command has controls *above* it, and looking
-    only downward walks away from them. That failure is a confusing one,
-    because the tool reports the thing as absent while it is plainly on the
-    screen a moment earlier.
-
-    A swipe that changes nothing means that end has been reached.
+    A dump only holds what is rendered. Scrolls to the top first, as the last
+    command may have left the screen part-scrolled. A swipe that changes nothing
+    means that end has been reached.
     """
     nodes = screen(serial)
     found = find(nodes, needle, exact)

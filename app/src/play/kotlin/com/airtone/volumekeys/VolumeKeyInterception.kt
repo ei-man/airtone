@@ -12,7 +12,6 @@ import android.content.Intent
  */
 object VolumeKeyInterception {
 
-    /** False in this distribution. */
     const val isSupported: Boolean = false
 
     fun isEnabled(context: Context): Boolean = false

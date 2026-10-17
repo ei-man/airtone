@@ -10,7 +10,6 @@ package com.airtone.protocol
  */
 class PacketRing(requestedCapacity: Int, private val maxPacketBytes: Int) {
 
-    /** Slots, rounded up to a power of two. */
     val capacity: Int = Integer.highestOneBit(maxOf(1, requestedCapacity - 1)) * 2
 
     private val mask = capacity - 1
@@ -22,7 +21,6 @@ class PacketRing(requestedCapacity: Int, private val maxPacketBytes: Int) {
 
     private val lock = Any()
 
-    /** Copies one sent packet in, evicting whatever occupied the slot. */
     fun store(sequence: Int, packet: ByteArray, length: Int) {
         require(length <= maxPacketBytes) { "packet of $length exceeds ring slot $maxPacketBytes" }
         val index = sequence and mask
@@ -48,7 +46,6 @@ class PacketRing(requestedCapacity: Int, private val maxPacketBytes: Int) {
         }
     }
 
-    /** Forgets everything, e.g. after a reconnect re-anchors the sequence. */
     fun clear() {
         synchronized(lock) { sequences.fill(EMPTY) }
     }

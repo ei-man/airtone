@@ -71,16 +71,13 @@ object RaopPackets {
         return out
     }
 
-    /** True if [packet] is a timing request from the receiver. */
     fun isTimingRequest(packet: ByteArray, length: Int): Boolean =
         length >= TIMING_BYTES &&
             (packet[1].toInt() and 0x7F) == PAYLOAD_TIMING_REQUEST
 
-    /** True if [packet] is a retransmit request. */
     fun isResendRequest(packet: ByteArray, length: Int): Boolean =
         length >= 4 && (packet[1].toInt() and 0x7F) == PAYLOAD_RESEND_REQUEST
 
-    /** The first sequence number a resend request is asking for. */
     fun resendFirstSequence(packet: ByteArray): Int = readShort(packet, 4)
 
     /** At least one, so a malformed count doesn't ignore a real loss. */

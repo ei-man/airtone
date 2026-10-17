@@ -145,7 +145,6 @@ class RemoteVolumeSession(
          */
         const val VOLUME_STEPS = 25
 
-        /** One step on the 0-100 scale. */
         const val LEVEL_PER_STEP = 100 / VOLUME_STEPS
 
         fun levelToSteps(level: Int): Int =

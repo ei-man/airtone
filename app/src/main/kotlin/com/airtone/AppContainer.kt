@@ -68,7 +68,6 @@ class AppContainer(context: Context) {
 
     val settings: AirToneSettings by lazy { AirToneSettings(appContext) }
 
-    /** Receiver passwords, encrypted under an Android Keystore key. */
     val passwords: PasswordVault by lazy { PasswordVault(appContext) }
 
     val silencer: LocalPlaybackSilencer by lazy { LocalPlaybackSilencer(appContext) }

@@ -1,15 +1,11 @@
 package com.airtone.model
 
 /**
- * How far ahead of the receiver's playback point the stream is kept. Deeper
- * leaves more time for resends; shallower makes a pause in the source heard
- * sooner. Volume goes over RTSP, unaffected.
+ * How far ahead of the receiver's playback point the stream is kept: deeper
+ * leaves more time for resends, shallower hears a pause in the source sooner.
  *
- * No "automatic": SYNC sets the depth, and receivers never state their
- * capacity. `Audio-Latency` at RECORD is extra latency, not capacity.
- *
- * [DEFAULT] is two seconds, which every receiver tested plays. Deeper than a
- * receiver can hold is silently discarded.
+ * No "automatic": receivers never state their capacity, and audio deeper than
+ * they hold is silently discarded. [DEFAULT] plays on every receiver tested.
  */
 enum class BufferDepth(
     val millis: Int,
@@ -31,7 +27,6 @@ enum class BufferDepth(
         /** Roughly 100 ms at 44.1 kHz — a dozen packets. */
         const val MINIMUM_FRAMES = 4_400
 
-        /** Anything unknown reads as [DEFAULT]. */
         fun fromName(name: String?): BufferDepth =
             entries.firstOrNull { it.name == name } ?: DEFAULT
     }

@@ -181,14 +181,9 @@ def even(n):
 def locate(serial, name, needle, marks, boxes):
     """Remember where something on screen is, so a step can aim at it by name.
 
-    Tile order is the thing this demo is about, so hard-coded coordinates rot
-    the moment the layout shifts by one slot — and a blind replay then drags a
-    confidently wrong tile. `locate TILE Speakers` reads the position out of the
-    accessibility tree instead, and `$TILE` expands to it.
-
-    A dump costs about three seconds, which is three seconds of frozen screen if
-    it happens mid-recording. Locate in the setup half and use the mark in the
-    recorded half; the layout is the same by then.
+    Tile positions shift, so `locate TILE Speakers` reads one from the
+    accessibility tree and `$TILE` expands to it. A dump takes about three
+    seconds of frozen screen, so locate during setup.
     """
     nodes = ui.screen(serial)
     # Exact first: "Add tile" is also a prefix of "Add tile to Quick Settings",
@@ -405,13 +400,8 @@ EXIT_DROP = 0.55        # of a frame height, how far the hand falls on its way o
 
 
 def pointer_alpha(gestures, t, settings):
-    """How solid the hand is: it thins while dragging, and leaves at the end.
-
-    A drag is the one moment the hand is carrying something the viewer needs to
-    read, and the sprite sits right on top of it — the tile follows the
-    fingertip and the hand hangs across it. Thinning the fill is what lets the
-    label show through without moving the touch point off the thing it is
-    holding.
+    """How solid the hand is: it thins while dragging, so the tile's label shows
+    through, and leaves at the end.
     """
     alpha = 1.0
     drag_alpha = float(settings["dragalpha"])
@@ -473,14 +463,9 @@ def to_output(px, py, box, s, out_w, out_h):
 def _hand_parts(u):
     """A pointing hand as separate rounded fingers, back to front.
 
-    Line art rather than a silhouette: each part is filled white over its own
-    dark outline, and drawing them in order leaves the outlines showing between
-    them, which is what makes the folded fingers read as fingers. A single
-    merged blob does not — and with the index rising out of the middle of it,
-    reads as a different gesture entirely.
-
-    Origin is the fingertip, which is also the touch point. The hand hangs down
-    and to the right, the way a right hand does, clear of what it is pressing.
+    Each part is white over its own dark outline, so the folded fingers read as
+    fingers. The origin is the fingertip, the touch point; the hand hangs down and
+    to the right.
     """
     # Index and palm share a left edge, so the finger doesn't rise out of a
     # fist; the other three curl over the palm. No thumb.
@@ -557,17 +542,9 @@ SPOT_PULSE = 0.9                    # seconds per breath of the ring
 def spotlight(frame, box, envelope, pulse, colour, scrim, dim):
     """Push everything but one control back, and ring it.
 
-    The clip is telling someone which of thirteen tiles is theirs, and a
-    recording of the right gesture does not do that — by the time the tile
-    moves, whoever was still hunting for it has missed the answer. Dimming is
-    the only thing that survives being watched once, at a third of life size,
-    on a screen that already has thirteen other tiles on it.
-
-    `dim` is the colour the surroundings go towards, and it is not always black:
-    over a light shade, black at any strength that reads as emphasis also reads
-    as a rendering fault. Fading towards white instead leaves the ringed tile
-    the only saturated thing on screen, which is the same cue without the
-    bruise.
+    Dimming is what shows which of thirteen tiles is meant, at a third of life
+    size. `dim` is the colour the rest fades to: over a light shade, black reads
+    as a rendering fault, so white is used there.
     """
     from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -598,13 +575,8 @@ def spotlight(frame, box, envelope, pulse, colour, scrim, dim):
 def composite(raw, mp4, decode, encode, geom, fps, plan, settings):
     """Draw the camera, the spotlights and the pointer, decoder to encoder.
 
-    Frame by frame rather than an ffmpeg `overlay`: the filter can move an image
-    along an expression but cannot change it, and the whole difficulty here is
-    that the pointer has to *change* — press, lift, ripple — to be readable.
-
-    The crop is here for the same reason and a stronger one: the pointer and the
-    spotlights have to land on the picture after it moves, so the camera and the
-    things drawn on top of it cannot be computed in two different places.
+    Frame by frame, not ffmpeg `overlay`, which can move an image but not change
+    it; the crop is here too, so the overlays land where the picture moved.
     """
     import math
     from PIL import Image
@@ -684,11 +656,8 @@ def composite(raw, mp4, decode, encode, geom, fps, plan, settings):
 def loop_seam(clip, out, total, fade):
     """Cross-dissolve the clip's tail over its own head, so it loops with no join.
 
-    The clip plays on repeat in a dialog. Fading to a colour marks the boundary
-    but also puts a flat frame in the middle of a loop, and there is no colour
-    that is right: the app has a dozen palettes and the surface behind the video
-    is different in each. Blending the last `fade` seconds out over the first
-    instead leaves nothing to see at the join at all.
+    Fading to a colour would put a flat frame mid-loop, in a colour wrong for some
+    palette.
     """
     body = total - fade
     subprocess.run(

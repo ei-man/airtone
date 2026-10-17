@@ -35,7 +35,6 @@ class Resampler(
     /** Result of one [process] call, in frames. */
     data class Progress(val inputFramesUsed: Int, val outputFramesGenerated: Int)
 
-    /** Allocates a direct, native-order float buffer for [frames] frames. */
     fun allocateBuffer(frames: Int): FloatBuffer =
         ByteBuffer.allocateDirect(frames * channels * Float.SIZE_BYTES)
             .order(ByteOrder.nativeOrder())

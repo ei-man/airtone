@@ -35,16 +35,13 @@ data class ReceiverStatus(
     }
 }
 
-/** What the streaming session is currently doing. */
 sealed interface SessionState {
 
     /** Every receiver the session is holding, in the order they were added. */
     val receivers: List<ReceiverStatus> get() = emptyList()
 
-    /** True while audio is, or is meant to be, flowing to at least one receiver. */
     val isActive: Boolean get() = this is Active
 
-    /** The receivers that have not failed, with their stages. */
     val activeReceivers: List<ReceiverStatus> get() = receivers.filter { it.isLive }
 
     val streamingReceivers: List<ReceiverStatus>

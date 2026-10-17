@@ -1,34 +1,22 @@
 package com.airtone.model
 
 /**
- * Keeps the resampler's output clock locked to the sender's own clock.
- *
- * Neither the phone's nor the receiver's audio clock runs at its nominal rate,
- * so a fixed resample ratio drifts without bound: a few ppm is seconds over a
- * long session. SYNC states frame positions against our clock, so the
- * receiver's buffer slowly drains or overruns, ending in a dropout.
- *
- * The error needs only our monotonic clock, which SYNC is expressed in (RAOP
- * gives no reading of the receiver's):
+ * Locks the resampler's output to our monotonic clock, which SYNC is stated
+ * in. Audio clocks are never quite nominal, and at a fixed ratio a few ppm
+ * drains or overruns the receiver's buffer over a long session.
  *
  * ```
  * expected frames = elapsed seconds × output sample rate
  * error           = produced − expected      (positive: running fast)
  * ```
  *
- * Buffer occupancy is the depth plus this error.
+ * `AudioRecord.getTimestamp()` doesn't help: subtracting its lag doubles the
+ * error's spread (measured). The number to beat is a 6.5 ms standard
+ * deviation with the screen off.
  *
- * `AudioRecord.getTimestamp()` doesn't help: its capture rate is nominal to
- * 0.1 ppm, its lag only ever reads one of two values a chunk apart, and
- * subtracting it doubles the error's spread (measured). The number to beat is
- * an error standard deviation of 6.5 ms with the screen off.
- *
- * PI, because only an integral term can hold the constant trim a constant
- * clock difference needs. Corrections are a few ppm, applied continuously
- * through libsamplerate's variable ratio, so nothing clicks; a fixed-ratio
- * resampler would break this design.
- *
- * Not thread-safe: it belongs to the audio thread.
+ * PI, as only an integral term holds the constant trim a clock difference
+ * needs, applied through libsamplerate's variable ratio so nothing clicks.
+ * Not thread-safe.
  */
 class DriftController(
     private val outputSampleRate: Int,
@@ -49,7 +37,6 @@ class DriftController(
     private var anchorOutputFrames = 0L
     private var lastNanos = 0L
 
-    /** Integrated error, in frame-seconds. */
     private var integral = 0.0
 
     /** Low-passed error driving the proportional term only. */
@@ -145,7 +132,6 @@ class DriftController(
         smoothedErrorSeconds = 0.0
     }
 
-    /** Forgets everything, including the learned clock difference. */
     fun reset() {
         reanchor()
         integral = 0.0

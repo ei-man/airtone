@@ -37,7 +37,6 @@ data class Receiver(
     val requiresPassword: Boolean
         get() = protocol == Protocol.AIRPLAY && capabilities.requiresPassword
 
-    /** Why this receiver cannot be streamed to over [protocol], or null if it can. */
     val unsupportedReason: String?
         get() = if (protocol == Protocol.AIRPLAY) capabilities.unsupportedReason else null
 
@@ -55,7 +54,6 @@ data class Receiver(
     val defaultCodec: AudioCodec
         get() = if (protocol == Protocol.AIRPLAY) capabilities.preferredCodec ?: AudioCodec.PCM else AudioCodec.PCM
 
-    /** What the wire will carry, for the format line. */
     val formatLabel: String
         get() = when (protocol) {
             Protocol.AIRPLAY -> capabilities.preferredCodec?.displayName ?: "No lossless format"

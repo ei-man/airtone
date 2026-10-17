@@ -25,7 +25,7 @@ class ReceiverKindTest {
         assertEquals(ReceiverKind.SPEAKER, kind("AirPort10,115"))
     }
 
-    /** The Denon under test advertises exactly this. */
+    /** A Denon AVC-X3800H advertises exactly this. */
     @Test
     fun readsAvReceiverModels() {
         assertEquals(ReceiverKind.AV_RECEIVER, kind("Denon AVC-X3800H"))

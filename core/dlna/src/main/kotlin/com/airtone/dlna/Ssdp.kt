@@ -80,6 +80,6 @@ object Ssdp {
         return replies.values.toList()
     }
 
-    /** Seconds a device may spread its reply over; both target receivers answer well inside it. */
+    /** Seconds a device may spread its reply over; receivers tested answer well inside it. */
     const val DEFAULT_MX = 2
 }

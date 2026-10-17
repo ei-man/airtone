@@ -3,10 +3,8 @@ package com.airtone.capture
 import android.content.Context
 
 /**
- * Play-distribution stub. The shortcut allows this package's `PROJECT_MEDIA`
- * app op, and a flow whose purpose is removing a consent dialog reads as
- * circumventing the permission framework, which Play policy covers. This build
- * contains none of it; `foss` has the implementation behind the same API.
+ * Play-distribution stub: Play policy reads removing a consent dialog as
+ * circumventing permissions. `foss` has the implementation.
  */
 object ConsentShortcut {
 

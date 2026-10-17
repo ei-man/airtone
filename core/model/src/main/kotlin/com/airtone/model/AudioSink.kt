@@ -1,12 +1,9 @@
 package com.airtone.model
 
 /**
- * A receiver the audio fan-out can feed.
- *
- * Timestamps count frames on the group clock. A sink must have accounted for
- * exactly [nextTimestamp] frames -- silence included -- when it is handed the
- * packet that carries that timestamp; that is what keeps every member of a
- * group playing the same frame at the same instant.
+ * A receiver the audio fan-out feeds. When handed the packet stamped
+ * [nextTimestamp], a sink must have sent exactly that many frames, silence
+ * included, which keeps a group in step.
  */
 interface AudioSink {
     val sampleRate: Int

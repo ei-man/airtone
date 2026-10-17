@@ -135,7 +135,6 @@ class ReceiverLink(receiver: Receiver) {
         }
     }
 
-    /** Records where the group clock stood as this link left the fan-out. */
     fun noteDetached(groupTimestamp: Int) {
         detachedAtGroupTimestamp = groupTimestamp
     }

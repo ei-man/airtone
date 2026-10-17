@@ -37,11 +37,9 @@ class RaopSession(
     private val log: ProtocolLog,
     /** The first format to try, from settings; null follows the receiver. */
     private val codecOverride: AudioCodec? = null,
-    /** How far ahead of playback to run; see [BufferDepth]. */
     private val bufferDepth: BufferDepth = BufferDepth.DEFAULT,
     /** Called once when the link is judged dead ([startKeepAlive]); the caller reconnects. */
     private val onLinkFailure: (Throwable) -> Unit = {},
-    /** Which AirPlay to speak; see [AirPlayVersion]. */
     private val airPlayVersion: AirPlayVersion = AirPlayVersion.AUTOMATIC,
     /** Builds the payload encoder. A seam for JVM tests, where the native ALAC encoder cannot load. */
     private val encoderFactory: (AudioCodec, Int) -> PayloadEncoder = ::defaultEncoder,
@@ -95,7 +93,6 @@ class RaopSession(
     override var targetLatencyFrames: Int = 0
         private set
 
-    /** The format actually negotiated. */
     lateinit var codec: AudioCodec
         private set
 
@@ -133,11 +130,9 @@ class RaopSession(
     @Volatile override var packetsSent: Long = 0L
         private set
 
-    /** Resend requests seen from the receiver. */
     @Volatile var resendRequests: Long = 0L
         private set
 
-    /** Packets put back on the wire in answer. */
     @Volatile var packetsResent: Long = 0L
         private set
 
@@ -616,12 +611,10 @@ class RaopSession(
         if (now - lastSyncNanos >= SYNC_INTERVAL_NANOS) sendSync()
     }
 
-    /** Last known receiver level, 0-100. */
     @Volatile
     override var volumeLevel: Int = AirPlayVolume.DEFAULT_LEVEL
         private set
 
-    /** Sets the receiver's volume from a 0-100 level. */
     override fun setVolumeLevel(level: Int) {
         volumeChanges++
         val clamped = level.coerceIn(0, 100)
@@ -943,7 +936,6 @@ class RaopSession(
     /** Everything the receiver has sent us; only changes matter. */
     private fun receiverTraffic(): Long = timingRequests + resendRequests
 
-    /** True once the link has been reported dead, so it is reported only once. */
     @Volatile private var linkFailureReported = false
 
     private fun reportLinkFailure(cause: Throwable) {
