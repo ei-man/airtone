@@ -1,0 +1,162 @@
+# AirTone
+
+An Android app that streams the phone's audio to AirPlay 2, AirPlay 1 (RAOP)
+and UPnP/DLNA speakers on the local network, to several at once in sync. It is
+headed for Google Play and is open source under GPL-3.0-only.
+
+User-facing overview: `README.md`.
+
+## Scope
+
+AirPlay 2 with transient pairing and NTP timing, AirPlay 1, DLNA
+(AVTransport + RenderingControl, live WAV over HTTP).
+
+**Receiver-agnostic only.** No vendor-specific features or workarounds. A
+receiver misbehaving on Wi-Fi is far more often its own weak link than a
+protocol quirk: check its signal before changing protocol code.
+
+## Layout
+
+```
+app/            Compose UI, StreamingService/Controller, settings
+app/src/foss/   Side-loaded build only: volume-key accessibility service, Shizuku
+app/src/play/   Stubs for the foss-only pieces
+core/model/     Pure JVM: domain types, DriftController, ProtocolLog
+core/discovery/ mDNS (NsdManager) and SSDP discovery
+core/protocol/  RTSP, RAOP/AirPlay 2 sessions, packets, NTP clock. Mostly pure JVM
+core/dlna/      Pure JVM: SSDP, SOAP, live WAV server, DlnaSession
+core/audio/     MediaProjection capture, resample/packetise pipeline
+native/         JNI over vendored ALAC and libsamplerate
+tools/          Desktop helpers; each opens with a docstring
+```
+
+## Build and test
+
+```bash
+./gradlew :app:assembleFossDebug    # the one to test with
+./gradlew :app:assemblePlayDebug    # build it too; it can break on its own
+./gradlew test                      # JVM tests, no device
+adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
+adb logcat -s AirTone:V             # everything logs under one tag
+```
+
+- **Gradle needs the JDK bundled with Android Studio (JBR)**, via `JAVA_HOME`
+  or `org.gradle.java.home`. The SDK path is in the untracked
+  `local.properties`.
+- **Version pins carry their reason** in `gradle/libs.versions.toml` and the
+  build files. Read it before bumping one: CMake stays on 3.x for
+  libsamplerate, and Robolectric is held on a beta for API 37.
+- **Both flavours share one application id.** Debug installs as
+  `com.airtone.debug`, and installing one flavour replaces the other.
+- **Robolectric runs at `sdk = 36`**, and the unit tests need
+  `--add-exports java.base/jdk.internal.access` (in `app/build.gradle.kts`).
+- **Connected tests: run them on the phone, not the emulator.** The API 36
+  emulator lacks `ACCESS_LOCAL_NETWORK`. Set `ANDROID_SERIAL`.
+
+### `play` and `foss`
+
+`foss` has two features Play policy rules out:
+- a global volume-key filter (`AccessibilityService`, `com.airtone.volumekeys`);
+- skipping the capture consent dialog via the `PROJECT_MEDIA` app op, set
+  through adb or Shizuku (`ConsentShortcut`).
+
+**`play` must not contain that code at all**, not merely leave it unreachable.
+Each has a stub in `src/play`, and `isSupported` is a per-flavour `const`.
+Nothing outside `com.airtone.volumekeys` may reference the accessibility
+service type. Check with `dexdump` on the APK: `project_media` must not appear
+in `play`.
+
+The Shizuku grant shells out to `cmd appops` through a `UserService`. Don't
+call `IAppOpsService` over binder: its transaction codes drift between
+releases.
+
+## Testing on the phone
+
+- **Wireless adb:** `export ANDROID_SERIAL=$(./tools/adb_wifi.sh <serial>)`.
+  The TLS port changes whenever adbd restarts.
+- **Grant local network access first** (Android 17). Without it, discovery
+  still works but every LAN socket fails, which looks like a network fault:
+  `adb shell pm grant com.airtone.debug android.permission.ACCESS_LOCAL_NETWORK`.
+- **No capture-consent dialog means the `PROJECT_MEDIA` op is set.** Reset it
+  with `adb shell cmd appops set com.airtone.debug PROJECT_MEDIA default`.
+- **A VPN that routes the LAN** (Tailscale subnet router, exit node) breaks
+  streaming but not discovery, and the app can't route around it. `VpnRoute`
+  detects it; the fix is excluding AirTone from the VPN.
+- **Drive the UI with `tools/ui.py`**, which works through the accessibility
+  tree. Prefer `testTag`s (they surface as `resource-id`). Tags don't reach
+  inside a `Dialog`; match its buttons by label there.
+- **`cmd statusbar set-tiles` replaces the whole Quick Settings shade** and
+  can't be undone. On a phone someone uses, use `add-tile`/`remove-tile`.
+- **Look at the UI without deploying:** `ScreenSamples.kt` (debug source set)
+  renders in Android Studio's preview, or run
+  `./gradlew :app:recordRoborazziFossDebug && tools/contact_sheet.py`.
+
+**`RaopSessionTest` drives a real `RaopSession` against `FakeRaopReceiver`
+on loopback**: handshake, priming, resends, link failure and a group join, in
+`./gradlew test`. Extend it before reaching for hardware.
+
+**`ShairportSyncInteropTest` checks a real decoder plays the tone**: AirPlay 1
+to shairport-sync in Docker, host networking, avahi held to loopback. Opt-in:
+`AIRTONE_SHAIRPORT=1`. Passing it says nothing about stricter receivers.
+
+**`LiveReceiverTest` streams to a real receiver from the desktop**, for trying
+protocol changes without the phone. It is skipped unless
+`AIRTONE_LIVE_RECEIVER` is set; its KDoc lists the other variables. A
+default-deny inbound firewall drops the receiver's clock queries and SETUP
+then never answers, so allow inbound UDP from the receiver.
+
+```bash
+AIRTONE_LIVE_RECEIVER=<ip> ./gradlew :core:protocol:testDebugUnitTest --tests '*LiveReceiverTest' --rerun
+```
+
+`tools/raop_probe.py` is a fake receiver that requests retransmissions. Its UDP
+ports must be open in the host firewall, or every audio packet is silently
+dropped.
+
+## Design rules that are easy to break
+
+- **One frame counter for the whole group**, owned by `AudioStreamer`. A
+  receiver joining mid-stream primes to the group's timestamp instead of
+  starting its own. The group shares one buffer depth, rounded down to whole
+  packets (`RtpClock.alignDown`).
+- **Volume is remembered per speaker, never read from it.** The session writes
+  the stored level at handshake. The one default is
+  `AirPlayVolume.DEFAULT_LEVEL`, resolved only in
+  `StreamingController.levelFor`. RAOP refuses volume queries before a
+  session exists, so reading isn't possible anyway.
+- **The capture source is fixed for a session** and travels in the start
+  intent, so a settings write can't race the consent dialog.
+- **Android's "share one app" consent option doesn't scope the audio.** Only
+  AirTone's own picker does, by uid. Don't disable that option in the system
+  dialog.
+- **Link failures:** a keep-alive timeout alone never ends a session. A
+  hang-up, a failed send, or two minutes of total silence reconnects
+  (`RaopSession.startKeepAlive`).
+
+## Conventions
+
+- **Audio threads** (capture, encode, send) are plain threads, never
+  coroutines, and must not allocate in steady state. Coroutines and `Flow` are
+  for the control plane and UI.
+- **Never log per packet.** Log per session, per state change, or on the 30 s
+  `HEALTH` line.
+- **Keep protocol code in pure-JVM modules**, so it is testable without a
+  device.
+- **Stock Material 3 components only.** The speaker list is one composable
+  (`ui/speakers/SpeakerList`) shared by the main screen and the Quick Settings
+  panel.
+- **Diagnostics sit behind Advanced mode** (`showTechnicalDetails`). The app is
+  for people who just want their audio on a speaker.
+- **Battery is a requirement.**
+- **Comments say why, briefly, and only when the code can't.** Typically a
+  measurement or a platform fact someone would otherwise re-debug. None in UI
+  code unless it is genuinely surprising. Read a comment before changing what
+  it guards; most cite a measurement.
+- **No DI framework.** Manual constructor injection.
+- **Keep these true as the app changes:**
+  - `PRIVACY.md` is the privacy policy Play links to, copied into the app at
+    build. A new permission, new stored data, or anything sent off the LAN
+    means editing it.
+  - Settings → Libraries used is a hand-kept list in `LicencesScreen.kt`, with
+    the texts in `res/raw`. Add an entry for a dependency from a new project or
+    for vendored code.
