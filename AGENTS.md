@@ -26,7 +26,7 @@ core/discovery/ mDNS (NsdManager) and SSDP discovery
 core/protocol/  RTSP, RAOP/AirPlay 2 sessions, packets, NTP clock. Mostly pure JVM
 core/dlna/      Pure JVM: SSDP, SOAP, live WAV server, DlnaSession
 core/audio/     MediaProjection capture, resample/packetise pipeline
-native/         JNI over vendored ALAC and libsamplerate
+native/         JNI over ALAC and libsamplerate (git submodules)
 tools/          Desktop helpers; each opens with a docstring
 ```
 
@@ -43,6 +43,11 @@ adb logcat -s AirTone:V             # everything logs under one tag
 - **Gradle needs the JDK bundled with Android Studio (JBR)**, via `JAVA_HOME`
   or `org.gradle.java.home`. The SDK path is in the untracked
   `local.properties`.
+- **ALAC and libsamplerate are unmodified submodules** under
+  `native/src/main/cpp/third_party`, pinned to upstream `c38887c` and tag
+  `0.2.2`. Clone with `--recurse-submodules`, or run
+  `git submodule update --init`. `CMakeLists.txt` compiles only the files it
+  needs and supplies its own `config.h`, so keep local changes out of them.
 - **Version pins carry their reason** in `gradle/libs.versions.toml` and the
   build files. Read it before bumping one: CMake stays on 3.x for
   libsamplerate, and Robolectric is held on a beta for API 37.
@@ -159,4 +164,4 @@ dropped.
     means editing it.
   - Settings → Libraries used is a hand-kept list in `LicencesScreen.kt`, with
     the texts in `res/raw`. Add an entry for a dependency from a new project or
-    for vendored code.
+    for a new submodule.

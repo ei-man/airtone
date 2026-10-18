@@ -38,6 +38,8 @@ Google Play's rules don't allow those two extras, so they exist only in the side
 ## Building
 
 ```bash
+git clone --recurse-submodules https://github.com/ei-man/airtone
+cd airtone
 ./gradlew :app:assembleFossDebug
 ./gradlew :app:assemblePlayDebug
 ```

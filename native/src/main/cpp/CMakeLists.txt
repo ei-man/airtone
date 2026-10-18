@@ -8,6 +8,10 @@ set(THIRD_PARTY ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 set(ALAC_DIR ${THIRD_PARTY}/alac/codec)
 set(LSR_DIR ${THIRD_PARTY}/libsamplerate)
 
+if(NOT EXISTS ${ALAC_DIR}/ALACEncoder.cpp OR NOT EXISTS ${LSR_DIR}/src/samplerate.c)
+    message(FATAL_ERROR "ALAC or libsamplerate is missing: run `git submodule update --init`")
+endif()
+
 # ---------------------------------------------------------------------------
 # Apple ALAC reference encoder (Apache-2.0)
 #
