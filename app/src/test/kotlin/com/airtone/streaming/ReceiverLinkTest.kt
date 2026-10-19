@@ -17,6 +17,7 @@ class ReceiverLinkTest {
             capabilities = Capabilities(),
             lastSeenAtMillis = 0L,
         ),
+        volumeLevel = 20,
     )
 
     @Test

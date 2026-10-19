@@ -222,7 +222,7 @@ class StreamingService : Service() {
         releaseSession()
         val epoch = ++sessionEpoch
 
-        val link = ReceiverLink(receiver).also { links[receiver.id] = it }
+        val link = ReceiverLink(receiver, controller.levelFor(receiver.id)).also { links[receiver.id] = it }
 
         // The projection is only handed to a foreground service.
         createNotificationChannel()
@@ -296,7 +296,7 @@ class StreamingService : Service() {
             stale.closed = true
             linkExecutor.execute { stale.release() }
         }
-        val link = ReceiverLink(receiver).also { links[receiver.id] = it }
+        val link = ReceiverLink(receiver, controller.levelFor(receiver.id)).also { links[receiver.id] = it }
         thread(name = connectThreadName(link)) { connectLink(link) }
         publish()
         updateNotification()
@@ -305,7 +305,7 @@ class StreamingService : Service() {
     /** Lists a receiver that cannot join, so the row can say why. */
     @Synchronized
     private fun addAsFailed(receiver: Receiver, message: String, technicalDetail: String?) {
-        val link = ReceiverLink(receiver).also { links[receiver.id] = it }
+        val link = ReceiverLink(receiver, controller.levelFor(receiver.id)).also { links[receiver.id] = it }
         link.stage = ReceiverStatus.Stage.Failed(message, technicalDetail)
         protocolLog.log(
             LogCategory.NET,
@@ -595,7 +595,7 @@ class StreamingService : Service() {
     private fun replacementFor(link: ReceiverLink, epoch: Int): ReceiverLink? {
         if (sessionEpoch != epoch || isCurrent(link)) return null
         val receiver = pendingAdds.removeFirstOrNull() ?: return null
-        return ReceiverLink(receiver).also { links[receiver.id] = it }
+        return ReceiverLink(receiver, controller.levelFor(receiver.id)).also { links[receiver.id] = it }
     }
 
     /**

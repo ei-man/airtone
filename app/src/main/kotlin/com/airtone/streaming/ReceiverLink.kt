@@ -14,7 +14,7 @@ import java.util.concurrent.locks.LockSupport
  * Everything the service knows about one receiver in the session. Free of
  * Android imports, so the frame accounting is testable on the JVM.
  */
-class ReceiverLink(receiver: Receiver) {
+class ReceiverLink(receiver: Receiver, volumeLevel: Int) {
 
     /** The mDNS service name, stable across a re-resolve, unlike the address. */
     val id: String = receiver.id
@@ -41,9 +41,13 @@ class ReceiverLink(receiver: Receiver) {
     @Volatile
     var airPlayVersion: Int? = null
 
-    /** Last level applied, 0-100; see [submitVolume]. */
+    /**
+     * Last level applied, 0-100; see [submitVolume]. Until the handshake, the
+     * one it opens at: the link is published while connecting, and the
+     * published level is stored as the speaker's.
+     */
     @Volatile
-    var volumeLevel: Int = 0
+    var volumeLevel: Int = volumeLevel
 
     /** Handshakes redone after a link failure, for this receiver alone. */
     @Volatile
