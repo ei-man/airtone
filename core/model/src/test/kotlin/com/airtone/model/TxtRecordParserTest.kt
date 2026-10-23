@@ -39,37 +39,13 @@ class TxtRecordParserTest {
         assertEquals("Sonos One", caps.model)
     }
 
-    /**
-     * ALAC leads even when PCM is advertised: a Sonos One advertises cn=0,
-     * completes the L16 handshake and stays silent, while ALAC plays.
-     */
+    /** Only ALAC is sent, so PCM and the lossy formats don't make a receiver usable. */
     @Test
-    fun prefersAlacOverAdvertisedPcm() {
-        val caps = TxtRecordParser.parse(mapOf("cn" to "0,1", "et" to "0"))
-        assertEquals(AudioCodec.ALAC, caps.preferredCodec)
-        assertEquals(listOf(AudioCodec.ALAC, AudioCodec.PCM), caps.codecPreferenceOrder)
-    }
-
-    /** PCM is still used when it is the only lossless format on offer. */
-    @Test
-    fun fallsBackToPcmWhenAlacUnavailable() {
-        val caps = TxtRecordParser.parse(mapOf("cn" to "0,2", "et" to "0"))
-        assertEquals(AudioCodec.PCM, caps.preferredCodec)
-    }
-
-    @Test
-    fun fallsBackToAlacWhenPcmUnavailable() {
-        val caps = TxtRecordParser.parse(mapOf("cn" to "1,2,3", "et" to "0"))
-        assertEquals(AudioCodec.ALAC, caps.preferredCodec)
-    }
-
-    /** Lossy codecs must never be selected, even if they are all that is offered. */
-    @Test
-    fun refusesLossyOnlyReceiver() {
-        val caps = TxtRecordParser.parse(mapOf("cn" to "2,3", "et" to "0"))
-        assertNull(caps.preferredCodec)
+    fun refusesReceiverWithoutAlac() {
+        val caps = TxtRecordParser.parse(mapOf("cn" to "0,2,3", "et" to "0"))
+        assertFalse(caps.offersAlac)
         assertFalse(caps.isSupported)
-        assertTrue(caps.unsupportedReason!!.contains("lossless"))
+        assertTrue(caps.unsupportedReason!!.contains("ALAC"))
     }
 
     @Test
@@ -105,7 +81,7 @@ class TxtRecordParserTest {
     @Test
     fun treatsKeysCaseInsensitively() {
         val caps = TxtRecordParser.parse(mapOf("CN" to "0,1", "ET" to "0", "PW" to "true"))
-        assertEquals(AudioCodec.ALAC, caps.preferredCodec)
+        assertTrue(caps.offersAlac)
         assertTrue(caps.requiresPassword)
     }
 
@@ -150,8 +126,8 @@ class TxtRecordParserTest {
             ),
         )
 
-        // Advertises PCM, but only ALAC actually produces sound on this model.
-        assertEquals(AudioCodec.ALAC, caps.preferredCodec)
+        // Advertises PCM too, which plays silence on this model.
+        assertTrue(caps.offersAlac)
         // et=0,4 is "none or MFi-SAP"; we take none rather than failing on MFi.
         assertEquals(EncryptionType.NONE, caps.preferredEncryption)
         assertTrue(caps.isSupported)
@@ -180,7 +156,7 @@ class TxtRecordParserTest {
             ),
         )
 
-        assertEquals(AudioCodec.ALAC, caps.preferredCodec)
+        assertTrue(caps.offersAlac)
         assertEquals(EncryptionType.NONE, caps.preferredEncryption)
         assertTrue(caps.isSupported)
         assertEquals("Denon AVC-X3800H", caps.model)

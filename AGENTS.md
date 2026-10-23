@@ -134,6 +134,10 @@ dropped.
 - **Android's "share one app" consent option doesn't scope the audio.** Only
   AirTone's own picker does, by uid. Don't disable that option in the system
   dialog.
+- **AirPlay streams ALAC only.** Apple's senders send nothing else, so every
+  receiver decodes it, while an advertised PCM can't be trusted: a Sonos One
+  completes the L16 handshake and plays silence. A receiver without ALAC is
+  refused (`Capabilities.offersAlac`). DLNA's WAV is the only PCM.
 - **Link failures:** a keep-alive timeout alone never ends a session. A
   hang-up, a failed send, or two minutes of total silence reconnects
   (`RaopSession.startKeepAlive`).

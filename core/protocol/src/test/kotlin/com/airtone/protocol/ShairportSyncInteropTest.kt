@@ -77,7 +77,7 @@ class ShairportSyncInteropTest {
                 log = log,
                 onLinkFailure = { failures += it },
                 airPlayVersion = AirPlayVersion.AIRPLAY_1,
-                encoderFactory = { _, _ -> UncompressedAlacEncoder() },
+                encoderFactory = { _ -> UncompressedAlacEncoder() },
             )
             try {
                 // Full volume, so the tone comes out at the level it went in.

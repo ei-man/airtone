@@ -20,31 +20,6 @@ interface PayloadEncoder : AutoCloseable {
     fun encode(input: ShortArray, frames: Int, output: ByteArray): Int
 }
 
-/** Uncompressed big-endian `L16`, only when ALAC isn't on offer. */
-class PcmPayloadEncoder(
-    private val channels: Int = 2,
-    sampleRate: Int = 44_100,
-) : PayloadEncoder {
-
-    override val maxPayloadBytes: Int =
-        RaopPackets.FRAMES_PER_PACKET * channels * Short.SIZE_BYTES
-
-    override val sdpAttributes: List<String> = listOf("rtpmap:96 L16/$sampleRate/$channels")
-
-    override fun encode(input: ShortArray, frames: Int, output: ByteArray): Int {
-        val samples = frames * channels
-        var out = 0
-        for (i in 0 until samples) {
-            val sample = input[i].toInt()
-            output[out++] = (sample ushr 8).toByte()
-            output[out++] = sample.toByte()
-        }
-        return out
-    }
-
-    override fun close() = Unit
-}
-
 /** Apple Lossless. The `fmtp` line comes from the encoder's config, so they can't drift. */
 class AlacPayloadEncoder(
     private val channels: Int = 2,

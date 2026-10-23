@@ -33,7 +33,7 @@ class ReceiverLink(receiver: Receiver, volumeLevel: Int) {
     @Volatile
     var stage: ReceiverStatus.Stage = ReceiverStatus.Stage.Connecting
 
-    /** The format this receiver actually accepted, reused by its reconnects. */
+    /** The format it streams in; null until a session is up. */
     @Volatile
     var negotiatedCodec: AudioCodec? = null
 

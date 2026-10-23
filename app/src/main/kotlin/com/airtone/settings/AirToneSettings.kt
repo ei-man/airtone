@@ -12,7 +12,6 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.airtone.capture.CaptureChoice
 import com.airtone.capture.CaptureSource
 import com.airtone.model.AirPlayVersion
-import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
 import com.airtone.model.Protocol
 import com.airtone.model.ReconnectWindow
@@ -82,7 +81,7 @@ class AirToneSettings(context: Context) {
     }
 
     /**
-     * Shows the protocol detail: codecs, buffers, stats, overrides and the log.
+     * Shows the protocol detail: codecs, buffers, stats and the log.
      * Off by default, so a working app doesn't look like a diagnostic tool.
      */
     val showTechnicalDetails: Flow<Boolean> = store.data.map { it[TECHNICAL] ?: false }
@@ -96,17 +95,6 @@ class AirToneSettings(context: Context) {
 
     suspend fun setScaleGroupVolume(scale: Boolean) {
         store.edit { it[SCALE_GROUP_VOLUME] = scale }
-    }
-
-    /** Forces a codec, to test what the receiver didn't advertise; null is automatic. */
-    val codecOverride: Flow<AudioCodec?> = store.data.map { preferences ->
-        preferences[CODEC]?.let { name -> AudioCodec.entries.firstOrNull { it.name == name } }
-    }
-
-    suspend fun setCodecOverride(codec: AudioCodec?) {
-        store.edit { preferences ->
-            if (codec == null) preferences.remove(CODEC) else preferences[CODEC] = codec.name
-        }
     }
 
     /**
@@ -205,7 +193,6 @@ class AirToneSettings(context: Context) {
 
     private companion object {
         val SILENCE = booleanPreferencesKey("silence_this_phone")
-        val CODEC = stringPreferencesKey("codec_override")
         val TECHNICAL = booleanPreferencesKey("show_technical_details")
         val CAPTURE_EXPLAINED = booleanPreferencesKey("capture_explained")
         val THEME_COLOR = stringPreferencesKey("theme_color")

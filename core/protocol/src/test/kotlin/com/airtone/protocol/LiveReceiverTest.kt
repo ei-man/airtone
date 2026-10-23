@@ -53,7 +53,7 @@ class LiveReceiverTest {
             receiver = receiver,
             log = log,
             airPlayVersion = version,
-            encoderFactory = { _, _ ->
+            encoderFactory = { _ ->
                 System.getenv("AIRTONE_LIVE_ALAC_FRAMES")?.let { RecordedAlacEncoder(File(it)) } ?: UncompressedAlacEncoder()
             },
             onLinkFailure = { synchronized(failures) { failures += it } },

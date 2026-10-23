@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.airtone.model.AirPlayVersion
-import com.airtone.model.AudioCodec
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 
@@ -117,8 +116,7 @@ fun ReceiverDetailsScreen(
                         "Will stream as",
                         when {
                             receiver.protocol == Protocol.DLNA -> "Uncompressed PCM over HTTP (WAV)"
-                            caps.preferredCodec == AudioCodec.PCM -> "Uncompressed PCM (no encoding)"
-                            caps.preferredCodec == AudioCodec.ALAC -> "ALAC (lossless)"
+                            caps.offersAlac -> "ALAC (lossless)"
                             else -> "unavailable"
                         },
                     )
@@ -151,12 +149,6 @@ fun ReceiverDetailsScreen(
                             .joinToString { it.displayName }
                             .ifEmpty { "none advertised" },
                     )
-                    if (caps.codecPreferenceOrder.size > 1) {
-                        DetailRow(
-                            "If that fails",
-                            caps.codecPreferenceOrder.drop(1).joinToString { it.displayName },
-                        )
-                    }
                     // Most receivers omit sr/ss/ch entirely and rely on the
                     // RAOP defaults, so say which values were actually sent.
                     DetailRow(

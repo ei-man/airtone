@@ -66,20 +66,12 @@ data class Capabilities(
     fun isAdvertised(key: String): Boolean = key.lowercase() in advertisedKeys
 
     /**
-     * Lossless codecs to try, best first; empty if none is usable.
-     *
-     * **ALAC always leads.** A receiver can advertise `cn=0`, accept the whole
-     * L16 handshake, report itself playing and emit nothing. ALAC also about
-     * halves the bitrate, saving radio time, and both are lossless.
+     * ALAC is the only format sent. Apple's senders send nothing else, so every
+     * receiver plays it, while an advertised PCM isn't to be trusted: a Sonos
+     * One accepts the whole L16 handshake, reports itself playing and emits
+     * nothing.
      */
-    val codecPreferenceOrder: List<AudioCodec>
-        get() = buildList {
-            if (AudioCodec.ALAC in codecs) add(AudioCodec.ALAC)
-            if (AudioCodec.PCM in codecs) add(AudioCodec.PCM)
-        }
-
-    val preferredCodec: AudioCodec?
-        get() = codecPreferenceOrder.firstOrNull()
+    val offersAlac: Boolean get() = AudioCodec.ALAC in codecs
 
     /** Prefers none, then RSA/AES; null if only FairPlay/MFi is offered. */
     val preferredEncryption: EncryptionType?
@@ -103,8 +95,8 @@ data class Capabilities(
 
     val unsupportedReason: String?
         get() = when {
-            preferredCodec == null ->
-                "Offers no lossless format (advertised: " +
+            !offersAlac ->
+                "Does not offer ALAC (advertised: " +
                     (codecs.joinToString { it.displayName }.ifEmpty { "none" }) + ")"
 
             preferredEncryption == null ->

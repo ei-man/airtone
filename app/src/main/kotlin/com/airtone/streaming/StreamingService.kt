@@ -37,7 +37,6 @@ import com.airtone.dlna.LiveWavServer
 import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
 import com.airtone.model.AirPlayVersion
-import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
@@ -429,7 +428,6 @@ class StreamingService : Service() {
 
             // Off the main thread: DataStore's first read touches disk.
             bufferDepth = settings.blockingRead(settings.bufferDepth)
-            val codecOverride = settings.blockingRead(settings.codecOverride)
             val silenceThisPhone = settings.blockingRead(settings.silenceThisPhone)
 
             var captureRate = 0
@@ -439,7 +437,7 @@ class StreamingService : Service() {
             connecting@ while (true) {
                 var first: ReceiverSession
                 while (true) {
-                    val attempt = runCatching { openSession(link, link.receiver, codecOverride) }
+                    val attempt = runCatching { openSession(link, link.receiver) }
                     val next = replacementFor(link, epoch)
                     if (next == null) {
                         first = attempt.getOrThrow()
@@ -628,11 +626,7 @@ class StreamingService : Service() {
     private fun connectLink(link: ReceiverLink) {
         var opened: ReceiverSession? = null
         try {
-            // Its last working format, so a re-added speaker skips the fallback chain.
-            val codecOverride = link.negotiatedCodec
-                ?: settings.blockingRead(settings.codecOverride)
-
-            val fresh = openSession(link, link.receiver, codecOverride)
+            val fresh = openSession(link, link.receiver)
             opened = fresh
 
             val active = synchronized(this) { if (isCurrent(link)) streamer else null }
@@ -677,7 +671,7 @@ class StreamingService : Service() {
     /** Records a freshly opened session on its link. Requires the monitor. */
     private fun adoptLocked(link: ReceiverLink, session: ReceiverSession) {
         link.session = session
-        link.negotiatedCodec = (session as? RaopSession)?.codec ?: AudioCodec.PCM
+        link.negotiatedCodec = link.receiver.defaultCodec
         link.airPlayVersion = (session as? RaopSession)?.protocolVersion
         link.adoptVolume(session)
         link.reconnecting = false
@@ -698,7 +692,6 @@ class StreamingService : Service() {
     private fun openSession(
         link: ReceiverLink,
         target: Receiver,
-        codecOverride: AudioCodec?,
     ): ReceiverSession {
         if (vpnRoute.carries(target.host)) {
             protocolLog.log(LogCategory.NET, "${target.displayName} at ${target.host} is routed through a VPN")
@@ -741,7 +734,6 @@ class StreamingService : Service() {
             // Read per attempt, so a reconnect uses a password entered since.
             password = container.passwords.blockingGet(target.id),
             log = protocolLog,
-            codecOverride = codecOverride,
             bufferDepth = bufferDepth,
             onLinkFailure = { cause -> linkExecutor.execute { beginReconnect(link, cause, reporter) } },
             airPlayVersion = airPlayVersion,
@@ -816,9 +808,6 @@ class StreamingService : Service() {
         runCatching { link.session?.close() }
         link.session = null
 
-        // The format that just worked: each step down the fallback chain costs
-        // a connect timeout.
-        val codecOverride = link.negotiatedCodec ?: settings.blockingRead(settings.codecOverride)
         var backoffMillis = RECONNECT_BACKOFF_START_MILLIS
         var attempt = 0
 
@@ -828,7 +817,7 @@ class StreamingService : Service() {
             var fresh: ReceiverSession? = null
             try {
                 target = resolveReceiver(link.receiver)
-                fresh = openSession(link, target, codecOverride)
+                fresh = openSession(link, target)
                 val active = synchronized(this) { if (isCurrent(link)) streamer else null }
                     ?: throw IllegalStateException("the session ended while reconnecting")
                 // Outside the monitor. Returns the timestamp it joined at, so

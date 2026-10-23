@@ -50,13 +50,13 @@ data class Receiver(
     fun canStreamAt(sampleRate: Int): Boolean =
         protocol == Protocol.DLNA || capabilities.sampleRate == sampleRate
 
-    /** The format a session will try first; DLNA carries PCM only. */
+    /** The format a session streams in: ALAC over AirPlay, PCM over DLNA. */
     val defaultCodec: AudioCodec
-        get() = if (protocol == Protocol.AIRPLAY) capabilities.preferredCodec ?: AudioCodec.PCM else AudioCodec.PCM
+        get() = if (protocol == Protocol.AIRPLAY) AudioCodec.ALAC else AudioCodec.PCM
 
     val formatLabel: String
         get() = when (protocol) {
-            Protocol.AIRPLAY -> capabilities.preferredCodec?.displayName ?: "No lossless format"
+            Protocol.AIRPLAY -> if (capabilities.offersAlac) AudioCodec.ALAC.displayName else "No ALAC"
             Protocol.DLNA -> AudioCodec.PCM.displayName
         }
 

@@ -55,7 +55,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
 import com.airtone.capture.ConsentShortcut
 import com.airtone.model.AirPlayVersion
-import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
 import com.airtone.model.ReconnectWindow
 import com.airtone.ui.switcher.SwitchTileService
@@ -79,7 +78,6 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
     val uriHandler = LocalUriHandler.current
 
     val silenceThisPhone by settings.silenceThisPhone.collectAsStateWithLifecycle(initialValue = true)
-    val codecOverride by settings.codecOverride.collectAsStateWithLifecycle(initialValue = null)
     val airPlayVersion by settings.airPlayVersion
         .collectAsStateWithLifecycle(initialValue = AirPlayVersion.AUTOMATIC)
     val bufferDepth by settings.bufferDepth
@@ -304,33 +302,6 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
             }
             ChoiceRow("Always AirPlay 1", tag = "airplay_1", airPlayVersion == AirPlayVersion.AIRPLAY_1) {
                 scope.launch { settings.setAirPlayVersion(AirPlayVersion.AIRPLAY_1) }
-            }
-
-            HorizontalDivider(Modifier.padding(top = 8.dp))
-
-            Text(
-                text = "Audio format",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-            )
-            Text(
-                text = "Automatic prefers ALAC. What a receiver advertises and " +
-                    "what it will actually play are different questions — the " +
-                    "target hardware advertises PCM and then plays silence — so " +
-                    "these are for testing a format deliberately.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            ChoiceRow("Automatic", tag = "codec_automatic", codecOverride == null) {
-                scope.launch { settings.setCodecOverride(null) }
-            }
-            ChoiceRow("Always ALAC", tag = "codec_alac", codecOverride == AudioCodec.ALAC) {
-                scope.launch { settings.setCodecOverride(AudioCodec.ALAC) }
-            }
-            ChoiceRow("Always PCM", tag = "codec_pcm", codecOverride == AudioCodec.PCM) {
-                scope.launch { settings.setCodecOverride(AudioCodec.PCM) }
             }
 
             HorizontalDivider(Modifier.padding(top = 8.dp))

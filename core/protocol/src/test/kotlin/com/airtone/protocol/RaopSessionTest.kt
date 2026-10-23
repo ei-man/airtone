@@ -168,7 +168,7 @@ class RaopSessionTest {
         bufferDepth = BufferDepth.MILLIS_500,
         onLinkFailure = { failures += it },
         airPlayVersion = AirPlayVersion.AIRPLAY_1,
-        encoderFactory = { _, _ -> UncompressedAlacEncoder() },
+        encoderFactory = { _ -> UncompressedAlacEncoder() },
         linkTimings = timings,
     ).also { opened += AutoCloseable(it::close) }
 

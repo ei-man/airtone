@@ -4,7 +4,6 @@ import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
 import com.airtone.model.AirPlayVersion
 import com.airtone.model.AirPlayVolume
-import com.airtone.model.AudioCodec
 import com.airtone.model.BufferDepth
 import com.airtone.model.EncryptionType
 import com.airtone.model.Receiver
@@ -35,14 +34,12 @@ class RaopSession(
     private val receiver: Receiver,
     password: String? = null,
     private val log: ProtocolLog,
-    /** The first format to try, from settings; null follows the receiver. */
-    private val codecOverride: AudioCodec? = null,
     private val bufferDepth: BufferDepth = BufferDepth.DEFAULT,
     /** Called once when the link is judged dead ([startKeepAlive]); the caller reconnects. */
     private val onLinkFailure: (Throwable) -> Unit = {},
     private val airPlayVersion: AirPlayVersion = AirPlayVersion.AUTOMATIC,
-    /** Builds the payload encoder. A seam for JVM tests, where the native ALAC encoder cannot load. */
-    private val encoderFactory: (AudioCodec, Int) -> PayloadEncoder = ::defaultEncoder,
+    /** Builds the payload encoder for a sample rate. A seam for JVM tests, where the native ALAC encoder cannot load. */
+    private val encoderFactory: (Int) -> PayloadEncoder = { sampleRate -> AlacPayloadEncoder(sampleRate = sampleRate) },
     /** How patient to be with a quiet receiver. A seam for tests; the defaults are the real ones. */
     private val linkTimings: LinkTimings = LinkTimings(),
 ) : ReceiverSession {
@@ -91,9 +88,6 @@ class RaopSession(
 
     /** The depth actually held: what SYNC states and priming fills. */
     override var targetLatencyFrames: Int = 0
-        private set
-
-    lateinit var codec: AudioCodec
         private set
 
     /** 2 once an AirPlay 2 handshake has succeeded; 1 otherwise. */
@@ -218,52 +212,15 @@ class RaopSession(
             }
         }
 
-        // An override goes first even if not advertised, since advertising and
-        // playing differ (Capabilities.codecPreferenceOrder). The rest stay as
-        // fallbacks, so a bad override can't stop streaming altogether.
-        val advertised = capabilities.codecPreferenceOrder
-        val candidates = buildList {
-            codecOverride?.let { add(it) }
-            advertised.forEach { if (it != codecOverride) add(it) }
+        if (!capabilities.offersAlac) {
+            throw RaopProtocolException("Receiver does not offer ALAC")
         }
-        if (candidates.isEmpty()) {
-            throw RaopProtocolException("Receiver offers no lossless format")
-        }
-        if (codecOverride != null) {
-            log.log(LogCategory.RTSP, "codec override: trying $codecOverride first")
-        }
-
-        var lastError: Exception? = null
-        for ((index, candidate) in candidates.withIndex()) {
-            try {
-                openWith(candidate, groupTimestamp, groupLatencyFrames, initialVolumeLevel)
-                return
-            } catch (e: ReceiverBusyException) {
-                throw e // Retrying with another codec cannot help.
-            } catch (e: ReceiverUnreachableException) {
-                throw e // A link fault: no codec can help.
-            } catch (e: AuthenticationException) {
-                throw e
-            } catch (e: Exception) {
-                lastError = e
-                val remaining = candidates.size - index - 1
-                log.log(LogCategory.RTSP, "handshake as $candidate failed (${e.message}), $remaining format(s) left")
-                abandonAttempt()
-            }
-        }
-        throw lastError ?: RaopProtocolException("Could not negotiate a format")
+        openAirPlay1(groupTimestamp, groupLatencyFrames, initialVolumeLevel)
     }
 
-    private fun openWith(
-        candidate: AudioCodec,
-        groupTimestamp: Int?,
-        groupLatencyFrames: Int?,
-        initialVolumeLevel: Int,
-    ) {
+    private fun openAirPlay1(groupTimestamp: Int?, groupLatencyFrames: Int?, initialVolumeLevel: Int) {
         val capabilities = receiver.capabilities
-        codec = candidate
-
-        encoder = encoderFactory(candidate, capabilities.sampleRate)
+        encoder = encoderFactory(capabilities.sampleRate)
         packetBuffer = ByteArray(RaopPackets.AUDIO_HEADER_BYTES + encoder.maxPayloadBytes)
         payloadScratch = ByteArray(encoder.maxPayloadBytes)
 
@@ -321,8 +278,7 @@ class RaopSession(
         if (capabilities.sampleRate != AIRPLAY2_SAMPLE_RATE) {
             throw RaopProtocolException("AirPlay 2 is only spoken at $AIRPLAY2_SAMPLE_RATE Hz")
         }
-        codec = AudioCodec.ALAC
-        encoder = encoderFactory(AudioCodec.ALAC, capabilities.sampleRate)
+        encoder = encoderFactory(capabilities.sampleRate)
         packetBuffer = ByteArray(
             RaopPackets.AUDIO_HEADER_BYTES + encoder.maxPayloadBytes + ChaCha20Poly1305.TAG_BYTES + AUDIO_NONCE_TRAILER_BYTES,
         )
@@ -483,7 +439,7 @@ class RaopSession(
         try {
             client.connect(readTimeoutMillis = linkTimings.rtspReadTimeoutMillis)
         } catch (e: java.io.IOException) {
-            // A link fault, so it must not use up a codec candidate.
+            // A link fault, so falling back to AirPlay 1 cannot help.
             throw ReceiverUnreachableException(receiver.displayName, e)
         }
     }
@@ -511,7 +467,7 @@ class RaopSession(
         }
         log.log(
             LogCategory.RTSP,
-            "negotiated $codec over AirPlay $protocolVersion, receiver advertises " +
+            "negotiated ALAC over AirPlay $protocolVersion, receiver advertises " +
                 (advertisedLatencyFrames?.let {
                     "$it frames (${it * 1000 / capabilities.sampleRate} ms)"
                 } ?: "no latency") +
@@ -706,7 +662,7 @@ class RaopSession(
     }
 
     /**
-     * Discards a failed handshake so the next codec starts clean. No TEARDOWN:
+     * Discards a failed AirPlay 2 handshake so AirPlay 1 starts clean. No TEARDOWN:
      * a receiver that ignored SETUP would ignore it too, costing a read timeout.
      */
     private fun abandonAttempt() {
@@ -991,9 +947,3 @@ class LinkTimings(
      */
     val silenceTimeoutMillis: Long = 120_000L,
 )
-
-private fun defaultEncoder(codec: AudioCodec, sampleRate: Int): PayloadEncoder = when (codec) {
-    AudioCodec.PCM -> PcmPayloadEncoder(sampleRate = sampleRate)
-    AudioCodec.ALAC -> AlacPayloadEncoder(sampleRate = sampleRate)
-    else -> throw RaopProtocolException("Refusing lossy codec $codec")
-}
