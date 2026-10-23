@@ -22,7 +22,7 @@ import kotlin.math.sin
  * AIRTONE_LIVE_TXT       its `_raop._tcp` TXT as k=v;k=v (defaults to an AirPlay 2 AVR's)
  * AIRTONE_LIVE_VERSION   AUTOMATIC, AIRPLAY_2 (default) or AIRPLAY_1
  * AIRTONE_LIVE_SECONDS   how long to play (default 40)
- * AIRTONE_LIVE_LEVELS    volume levels in turn, capped at 18 (default 10,16,10)
+ * AIRTONE_LIVE_LEVELS    volume levels in turn (default 10,16,10)
  * AIRTONE_LIVE_LOG       directory for the protocol log
  * AIRTONE_LIVE_ALAC_FRAMES  replay compressed ALAC frames from this file
  *                         ([u16 BE length][frame]...) instead of escape frames,
@@ -40,7 +40,7 @@ class LiveReceiverTest {
         val version = AirPlayVersion.fromName(System.getenv("AIRTONE_LIVE_VERSION") ?: "AIRPLAY_2")
         val seconds = System.getenv("AIRTONE_LIVE_SECONDS")?.toIntOrNull() ?: 40
         val levels = (System.getenv("AIRTONE_LIVE_LEVELS") ?: "10,16,10").split(',')
-            .map { it.trim().toInt().coerceIn(0, MAX_LEVEL) }
+            .map { it.trim().toInt().coerceIn(0, 100) }
         val logDir = File(System.getenv("AIRTONE_LIVE_LOG") ?: System.getProperty("java.io.tmpdir"))
 
         val log = ProtocolLog(logDir)
@@ -92,7 +92,6 @@ class LiveReceiverTest {
     }
 
     private companion object {
-        const val MAX_LEVEL = 18
         const val AMPLITUDE = 0.05 * 32767
         const val DENON_TXT = "cn=0,1;da=true;et=0,4;ft=0x445F8A00,0x801C340;md=0,1,2;" +
             "am=Denon AVC-X3800H;sf=0x4;tp=UDP;vn=65537;vs=366.0"
