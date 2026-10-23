@@ -114,7 +114,7 @@ fun CaptureSourceRow(controls: CaptureSourceControls, modifier: Modifier = Modif
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = count),
                     enabled = !controls.locked,
                     icon = {},
-                    label = { SegmentLabel("System audio") },
+                    label = { SegmentLabel("All audio") },
                 )
                 SegmentedButton(
                     selected = controls.selected == null,
@@ -171,7 +171,7 @@ private fun CaptureSourceDialog(asksConsent: Boolean, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "Choose what plays on your speakers: everything your phone " +
-                        "plays (System audio), or the sound of one app.",
+                        "plays (All audio), or the sound of one app.",
                 )
                 if (asksConsent) {
                     Text(
