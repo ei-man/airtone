@@ -165,10 +165,11 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
             )
             Text(
-                text = "How much audio is sent ahead to the speaker. More rides out a " +
-                    "weak Wi-Fi without dropouts; less makes pausing and skipping " +
-                    "respond faster. Two seconds suits most speakers. If a speaker " +
-                    "goes silent after you raise this, lower it again.",
+                text = "How much audio is sent ahead to the speaker. More depth provides " +
+                    "a more reliable stream on a weak Wi-Fi; less makes pausing and " +
+                    "skipping respond faster. Two seconds suits most speakers. If a " +
+                    "speaker goes silent after you change this, reset back to the " +
+                    "original value.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -193,8 +194,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
             )
             Text(
                 text = "If a speaker drops off, for example when the Wi-Fi goes away, " +
-                    "AirTone keeps trying to reach it for this long. Other speakers " +
-                    "keep playing. Waiting longer uses a little more battery.",
+                    "AirTone keeps trying to reach it for this long.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -286,10 +286,9 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
             )
             Text(
-                text = "Automatic uses AirPlay 2 where a speaker offers it, which keeps " +
-                    "volume control working for the whole stream, and falls back to " +
-                    "AirPlay 1 for a speaker that will not take it. A speaker that fell " +
-                    "back is remembered until this is changed.",
+                text = "Automatic uses AirPlay 2 when a speaker offers it, and falls back " +
+                    "to AirPlay 1 for a speaker that will not take it. A speaker that " +
+                    "fell back is remembered until this is changed.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -310,7 +309,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 title = "Export protocol log",
                 description = "${protocolLog.sizeBytes / 1024} KB recorded. Handshake, " +
                     "timing and audio events with millisecond timing, enough to " +
-                    "reconstruct a dropout. Credentials are redacted.",
+                    "reconstruct a dropout. Speaker passwords are never recorded.",
                 tag = "setting_export_log",
                 onClick = { exportLauncher.launch(exportFileName()) },
             )
