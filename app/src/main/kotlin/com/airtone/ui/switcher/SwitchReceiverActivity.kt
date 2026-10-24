@@ -43,6 +43,7 @@ import com.airtone.ui.capture.CaptureSourceRow
 import com.airtone.ui.capture.captureSourceControls
 import com.airtone.ui.permission.LocalNetworkPermission
 import com.airtone.ui.session.StreamingLaunchHost
+import com.airtone.ui.speakers.SessionErrorCard
 import com.airtone.ui.speakers.SpeakerControls
 import com.airtone.ui.speakers.SpeakerList
 import com.airtone.ui.speakers.speakerControls
@@ -166,6 +167,11 @@ internal fun SwitchPanelContent(
             if (!capture.locked) {
                 CaptureSourceRow(capture, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp))
             }
+            SessionErrorCard(
+                session = controls.session,
+                onDismiss = controls.onDismissError,
+                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            )
             ScanTrack(scanning = receivers.isEmpty())
 
             if (receivers.isEmpty()) {

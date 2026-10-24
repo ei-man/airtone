@@ -49,6 +49,13 @@ class AirToneSettings(context: Context) {
         store.edit { it[CAPTURE_EXPLAINED] = explained }
     }
 
+    /** Asked once at first launch; a stream start asks again if it was refused. */
+    val microphoneAsked: Flow<Boolean> = store.data.map { it[MICROPHONE_ASKED] ?: false }
+
+    suspend fun setMicrophoneAsked() {
+        store.edit { it[MICROPHONE_ASKED] = true }
+    }
+
     /** Only the package name: the label goes stale on a rename or language change. */
     val captureChoice: Flow<CaptureChoice> = store.data.map { preferences ->
         val app = preferences[CAPTURE_APP]
@@ -211,6 +218,7 @@ class AirToneSettings(context: Context) {
         val SILENCE = booleanPreferencesKey("silence_this_phone")
         val TECHNICAL = booleanPreferencesKey("show_technical_details")
         val CAPTURE_EXPLAINED = booleanPreferencesKey("capture_explained")
+        val MICROPHONE_ASKED = booleanPreferencesKey("microphone_asked")
         val THEME_COLOR = stringPreferencesKey("theme_color")
         val BUFFER_DEPTH = stringPreferencesKey("buffer_depth")
         val RECONNECT_WINDOW = longPreferencesKey("reconnect_window_seconds")

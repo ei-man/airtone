@@ -19,8 +19,12 @@ object RaopFailure {
      */
     fun describe(receiverName: String, cause: Throwable, throughVpn: Boolean = false): String {
         if (throughVpn && unanswered(cause)) {
-            return "$receiverName did not answer: a VPN on this phone is routing " +
-                "AirTone's traffic to it. Exclude AirTone from the VPN, or switch the VPN off."
+            return "$receiverName did not answer: $VPN_ADVICE"
+        }
+        // A subnet router does carry the handshake, but from the tunnel's address,
+        // and the speaker turns SETUP down (Tailscale: 400, then 520 over AirPlay 1).
+        if (throughVpn && cause is RaopProtocolException) {
+            return "$receiverName turned the stream down: $VPN_ADVICE"
         }
         return describeCause(receiverName, cause)
     }
@@ -64,6 +68,9 @@ object RaopFailure {
 
         else -> "Could not stream to $receiverName."
     }
+
+    private const val VPN_ADVICE =
+        "a VPN on this phone is routing AirTone's traffic to it. Exclude AirTone from the VPN, or switch the VPN off."
 
     /** Nothing came back, which is all a VPN in the way looks like. */
     private fun unanswered(cause: Throwable): Boolean = when (cause) {

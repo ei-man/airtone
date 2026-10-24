@@ -36,6 +36,7 @@ class SpeakerControls(
     /** Heard at once on a playing speaker, not saved. */
     val onOffsetPreview: (String, Int) -> Unit,
     val onNicknameChange: (String, String) -> Unit,
+    val onDismissError: () -> Unit = {},
     val onInspect: ((Receiver) -> Unit)? = null,
 )
 
@@ -95,6 +96,7 @@ fun speakerControls(
         onOffsetChange = { id, millis -> scope.launch { settings.setDlnaOffset(id, millis) } },
         onOffsetPreview = controller::previewDlnaOffset,
         onNicknameChange = { id, nickname -> scope.launch { settings.setReceiverNickname(id, nickname) } },
+        onDismissError = controller::dismissError,
         onInspect = onInspect,
     )
 }

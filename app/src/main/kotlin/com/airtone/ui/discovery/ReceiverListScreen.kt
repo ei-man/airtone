@@ -49,6 +49,7 @@ import com.airtone.model.SessionState
 import com.airtone.ui.capture.CaptureSourceControls
 import com.airtone.ui.capture.CaptureSourceRow
 import com.airtone.ui.rememberOnResume
+import com.airtone.ui.speakers.SessionErrorCard
 import com.airtone.ui.speakers.SpeakerControls
 import com.airtone.ui.speakers.SpeakerList
 import com.airtone.volumekeys.VolumeKeyInterception
@@ -93,8 +94,14 @@ fun ReceiverListScreen(
         Column(Modifier.fillMaxSize().padding(insets)) {
             CaptureSourceRow(controls = capture)
 
-            if (state is DiscoveryUiState.Receivers && state.receivers.isNotEmpty()) {
-                StatusLine(session = sessionState)
+            if (sessionState is SessionState.Failed) {
+                SessionErrorCard(
+                    session = sessionState,
+                    onDismiss = controls.onDismissError,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                )
+            } else if (state is DiscoveryUiState.Receivers && state.receivers.isNotEmpty()) {
+                Hint()
             }
 
             PullToRefreshBox(
@@ -125,18 +132,12 @@ fun ReceiverListScreen(
 }
 
 @Composable
-private fun StatusLine(session: SessionState) {
-    val failure = session as? SessionState.Failed
+private fun Hint() {
     Text(
-        text = failure?.message
-            ?: "Turn on a speaker to start streaming to it. You can set the " +
+        text = "Turn on a speaker to start streaming to it. You can set the " +
             "volume before starting the stream to the speaker.",
         style = MaterialTheme.typography.bodyMedium,
-        color = if (failure != null) {
-            MaterialTheme.colorScheme.error
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)

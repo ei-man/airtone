@@ -779,7 +779,7 @@ private fun subtitleFor(
         !receiver.isSupported -> receiver.unsupportedReason
         status != null -> memberWord(status)
         intent == RowIntent.PASSWORD -> "Needs a password"
-        intent == RowIntent.RETRY -> "Did not answer. Turn it on to try again."
+        intent == RowIntent.RETRY -> "Didn't connect. Turn it on to try again."
         !compatible -> "Cannot play at the same time as the others"
         receiver.requiresPassword -> "Needs a password"
         else -> null

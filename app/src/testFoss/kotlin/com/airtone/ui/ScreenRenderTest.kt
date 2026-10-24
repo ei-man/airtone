@@ -80,6 +80,12 @@ class ScreenRenderTest {
     @Test
     fun panelTrouble() = renderPanel("10-panel-trouble", SpeakerListCase.TROUBLE)
 
+    @Test
+    fun failed() = render("11-failed", SpeakerListCase.FAILED)
+
+    @Test
+    fun panelFailed() = renderPanel("12-panel-failed", SpeakerListCase.FAILED)
+
     private fun render(name: String, case: SpeakerListCase) {
         setScreen { ReceiverListSample(case) }
         capture(name)

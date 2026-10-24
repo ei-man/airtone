@@ -20,7 +20,7 @@ import com.airtone.ui.discovery.DiscoveryUiState
 import com.airtone.ui.discovery.DiscoveryViewModel
 import com.airtone.ui.discovery.ReceiverDetailsScreen
 import com.airtone.ui.discovery.ReceiverListScreen
-import com.airtone.ui.permission.LocalNetworkPermissionGate
+import com.airtone.ui.permission.PermissionGate
 import com.airtone.ui.session.StreamingLaunchHost
 import com.airtone.ui.settings.LicencesScreen
 import com.airtone.ui.settings.PrivacyPolicyScreen
@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
             val themeColor by settings.themeColor
                 .collectAsStateWithLifecycle(initialValue = ThemeColor.DEFAULT)
             AirToneTheme(themeColor = themeColor) {
-                LocalNetworkPermissionGate {
+                PermissionGate {
                     AirToneApp()
                 }
             }

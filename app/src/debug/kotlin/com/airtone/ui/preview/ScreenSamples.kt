@@ -55,6 +55,9 @@ enum class SpeakerListCase {
 
     /** Discovery running with nothing found yet. */
     EMPTY,
+
+    /** The last start failed, with a message long enough to wrap. */
+    FAILED,
 }
 
 /** Draws [case], dark and from the wallpaper; change either argument to see others. */
@@ -138,6 +141,11 @@ private fun receiversFor(case: SpeakerListCase) = when (case) {
 
 private fun sessionFor(case: SpeakerListCase) = when (case) {
     SpeakerListCase.IDLE, SpeakerListCase.EMPTY -> SessionState.Idle
+    SpeakerListCase.FAILED -> SessionState.Failed(
+        receiver = KITCHEN,
+        message = "Kitchen turned the stream down: a VPN on this phone is routing AirTone's " +
+            "traffic to it. Exclude AirTone from the VPN, or switch the VPN off.",
+    )
     SpeakerListCase.PLAYING -> active(streaming(KITCHEN))
     SpeakerListCase.GROUP, SpeakerListCase.TECHNICAL ->
         active(streaming(KITCHEN), streaming(GYM))

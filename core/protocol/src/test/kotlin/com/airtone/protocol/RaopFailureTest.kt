@@ -107,14 +107,20 @@ class RaopFailureTest {
         }
     }
 
-    /** A VPN can only be blamed for silence. Anything the speaker actually said stands. */
+    @Test
+    fun `a stream turned down through a VPN blames the VPN`() {
+        val message = RaopFailure.describe("Kitchen", RaopProtocolException("SETUP failed: 520 Origin Error"), throughVpn = true)
+        assertTrue(message, message.startsWith("Kitchen turned the stream down"))
+        assertTrue(message, message.contains("Exclude AirTone from the VPN"))
+    }
+
+    /** Busy, a password, a refusal: a VPN doesn't explain those, so they stand. */
     @Test
     fun `an answer through a VPN is still an answer`() {
         val answers = listOf(
             ReceiverBusyException(),
             AuthenticationException("Password rejected by receiver"),
             ConnectException("isConnected failed: ECONNREFUSED (Connection refused)"),
-            RaopProtocolException("SETUP returned no Session header"),
             UnknownHostException("kitchen.local"),
             IOException("sendto failed: ENETUNREACH (Network is unreachable)"),
         )
