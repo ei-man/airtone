@@ -40,6 +40,8 @@ class RaopSession(
     private val airPlayVersion: AirPlayVersion = AirPlayVersion.AUTOMATIC,
     /** What the receiver shows as playing, and as the sender: the phone's name. */
     private val senderName: String = "AirTone",
+    /** Shown as the album, under [senderName]: what is being captured. */
+    private val sourceName: String? = null,
     /** Builds the payload encoder for a sample rate. A seam for JVM tests, where the native ALAC encoder cannot load. */
     private val encoderFactory: (Int) -> PayloadEncoder = { sampleRate -> AlacPayloadEncoder(sampleRate = sampleRate) },
     /** How patient to be with a quiet receiver. A seam for tests; the defaults are the real ones. */
@@ -506,7 +508,8 @@ class RaopSession(
         // Progress, metadata, volume, as working senders do. A receiver that
         // never gets progress can accept the session and stay silent.
         client.setProgress(start = nextTimestamp, current = nextTimestamp, end = nextTimestamp)
-        sendMetadata(title = senderName, artist = null, album = null)
+        // An empty artist, or a receiver keeps the last sender's.
+        sendMetadata(title = senderName, artist = "", album = sourceName.orEmpty())
 
         // Written, never read back: the app owns the level, and shows it before
         // any session exists.

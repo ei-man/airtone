@@ -47,12 +47,13 @@ object Didl {
     const val CONTENT_FEATURES =
         "DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
 
-    fun audioItem(title: String, url: String, mimeType: String = "audio/wav"): String =
+    fun audioItem(title: String, url: String, mimeType: String = "audio/wav", album: String? = null): String =
         "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
             "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +
             "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">" +
             "<item id=\"1\" parentID=\"0\" restricted=\"1\">" +
             "<dc:title>${Xml.escape(title)}</dc:title>" +
+            (album?.let { "<upnp:album>${Xml.escape(it)}</upnp:album>" } ?: "") +
             "<upnp:class>object.item.audioItem.musicTrack</upnp:class>" +
             "<res protocolInfo=\"http-get:*:$mimeType:$CONTENT_FEATURES\">${Xml.escape(url)}</res>" +
             "</item></DIDL-Lite>"

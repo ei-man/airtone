@@ -731,6 +731,7 @@ class StreamingService : Service() {
                 initialOffsetMillis = settings.blockingRead(settings.dlnaOffsetFor(target.id)),
                 onLinkFailure = { cause -> linkExecutor.execute { beginReconnect(link, cause, reporter) } },
                 title = phoneName,
+                album = captureTitle,
             ).also {
                 reporter = it
                 it.open(
@@ -757,6 +758,7 @@ class StreamingService : Service() {
             onLinkFailure = { cause -> linkExecutor.execute { beginReconnect(link, cause, reporter) } },
             airPlayVersion = airPlayVersion,
             senderName = phoneName,
+            sourceName = captureTitle,
         ).also {
             reporter = it
             it.open(
@@ -1524,7 +1526,7 @@ class StreamingService : Service() {
     }
 
     companion object {
-        private const val ALL_AUDIO = "All audio"
+        private const val ALL_AUDIO = "All phone audio"
 
         const val ACTION_START = "com.airtone.action.START"
         const val ACTION_ADD = "com.airtone.action.ADD"

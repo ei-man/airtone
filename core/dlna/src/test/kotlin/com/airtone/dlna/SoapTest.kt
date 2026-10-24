@@ -26,12 +26,13 @@ class SoapTest {
 
     @Test
     fun `DIDL item names the stream and its format`() {
-        val didl = Didl.audioItem("AirTone", "http://10.0.0.2:5000/stream/ab.wav")
+        val didl = Didl.audioItem("AirTone", "http://10.0.0.2:5000/stream/ab.wav", album = "All phone audio")
         assertEquals(
             "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
                 "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +
                 "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">" +
                 "<item id=\"1\" parentID=\"0\" restricted=\"1\"><dc:title>AirTone</dc:title>" +
+                "<upnp:album>All phone audio</upnp:album>" +
                 "<upnp:class>object.item.audioItem.musicTrack</upnp:class>" +
                 "<res protocolInfo=\"http-get:*:audio/wav:${Didl.CONTENT_FEATURES}\">" +
                 "http://10.0.0.2:5000/stream/ab.wav</res></item></DIDL-Lite>",

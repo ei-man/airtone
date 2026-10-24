@@ -41,6 +41,8 @@ class DlnaSession(
     private val onLinkFailure: (Throwable) -> Unit = {},
     /** What the renderer shows as playing: the phone's name. */
     private val title: String = "AirTone",
+    /** Shown as the album: what is being captured. */
+    private val album: String? = null,
 ) : ReceiverSession {
 
     private val endpoint: DlnaEndpoint =
@@ -109,7 +111,7 @@ class DlnaSession(
         running = true
         var told = false
         try {
-            transport.setUri(streamUrl, Didl.audioItem(title, streamUrl))
+            transport.setUri(streamUrl, Didl.audioItem(title, streamUrl, album = album))
             setVolumeLevel(initialVolumeLevel)
             transport.play()
             told = true
