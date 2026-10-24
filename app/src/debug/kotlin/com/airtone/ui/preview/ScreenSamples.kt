@@ -112,6 +112,7 @@ private fun sampleControls(case: SpeakerListCase) = SpeakerControls(
     onProtocolChange = { _, _ -> },
     dlnaOffsets = mapOf(HALLWAY.id to -60),
     onOffsetChange = { _, _ -> },
+    onOffsetPreview = { _, _ -> },
     onNicknameChange = { _, _ -> },
     onInspect = {},
 )

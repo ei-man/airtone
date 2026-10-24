@@ -23,7 +23,9 @@ import kotlin.random.Random
  * DLNA has no shared clock, so the live WAV stream starts with exactly the
  * group's depth of silence: each frame then plays the depth after capture, as
  * on AirPlay. [offsetMillis] trims for the renderer's own output latency; a
- * renderer that buffers more than the depth plays late regardless.
+ * renderer that buffers more than the depth plays late regardless. Moving it
+ * mid-stream inserts silence (later) or skips audio (earlier), so it can be
+ * tuned by ear.
  *
  * A ring buffer hands audio to the fetch's thread, which does the blocking
  * writes. A full ring or the watchdog notices a renderer that stopped.
@@ -35,7 +37,7 @@ class DlnaSession(
     private val log: ProtocolLog,
     private val bufferDepth: BufferDepth = BufferDepth.DEFAULT,
     /** Trim on the leading silence, for the renderer's own latency. */
-    private val offsetMillis: Int = 0,
+    initialOffsetMillis: Int = 0,
     private val onLinkFailure: (Throwable) -> Unit = {},
     /** What the renderer shows as playing: the phone's name. */
     private val title: String = "AirTone",
@@ -53,9 +55,11 @@ class DlnaSession(
     @Volatile override var nextTimestamp: Int = 0
         private set
 
-    /** Frames of silence ahead of the audio on every fetch: the depth plus the trim. */
-    var primeFrames: Int = 0
-        private set
+    /** Positive plays later. Read by the fetch's thread as it writes. */
+    @Volatile var offsetMillis: Int = initialOffsetMillis
+
+    /** Frames of silence ahead of the audio on a new fetch: the depth plus the trim. */
+    val primeFrames: Int get() = maxOf(0, targetLatencyFrames + trimFrames())
 
     lateinit var streamUrl: String
         private set
@@ -97,7 +101,6 @@ class DlnaSession(
         targetLatencyFrames = groupLatencyFrames
             ?: bufferDepth.framesFor(sampleRate).let { it - it % AudioSink.FRAMES_PER_PACKET }
         nextTimestamp = groupTimestamp ?: (System.currentTimeMillis() * sampleRate / 1000).toInt()
-        primeFrames = maxOf(0, targetLatencyFrames + (offsetMillis.toLong() * sampleRate / 1000).toInt())
 
         val token = Random.nextLong().toULong().toString(16)
         this.token = token
@@ -215,15 +218,24 @@ class DlnaSession(
 
         val out = connection.output
         val chunk = ByteArray(CHUNK_BYTES)
+        val zeros = ByteArray(CHUNK_BYTES)
         try {
             out.write(WavHeader.live(sampleRate, CHANNELS))
-            writeSilence(out, chunk, primeFrames.toLong() * BYTES_PER_FRAME)
+            var trim = trimFrames()
+            writeSilence(out, zeros, maxOf(0, targetLatencyFrames + trim).toLong() * BYTES_PER_FRAME)
             var first = true
             while (true) {
                 val count: Int
+                val wanted: Int
                 synchronized(ringLock) {
                     while (running && activeFetch == serial && readPos == writePos) ringLock.wait()
                     if (!running || activeFetch != serial) return
+                    wanted = trimFrames()
+                    if (wanted < trim) {
+                        val skip = minOf((trim - wanted).toLong() * BYTES_PER_FRAME, writePos - readPos)
+                        readPos += skip
+                        trim -= (skip / BYTES_PER_FRAME).toInt()
+                    }
                     count = minOf(chunk.size.toLong(), writePos - readPos).toInt()
                     val start = (readPos % ring.size).toInt()
                     val head = minOf(count, ring.size - start)
@@ -231,6 +243,11 @@ class DlnaSession(
                     if (head < count) System.arraycopy(ring, 0, chunk, head, count - head)
                     readPos += count
                 }
+                if (wanted > trim) {
+                    writeSilence(out, zeros, (wanted - trim).toLong() * BYTES_PER_FRAME)
+                    trim = wanted
+                }
+                if (count == 0) continue
                 if (first) {
                     first = false
                     val waitedFrames = (System.nanoTime() - fetchedAtNanos) / 1_000_000_000.0 * sampleRate
@@ -261,6 +278,8 @@ class DlnaSession(
             return
         }
     }
+
+    private fun trimFrames(): Int = (offsetMillis.toLong() * sampleRate / 1000).toInt()
 
     private fun writeSilence(out: java.io.OutputStream, zeros: ByteArray, bytes: Long) {
         var remaining = bytes

@@ -116,6 +116,7 @@ class ReceiverListRefreshTest {
         onProtocolChange = { _, _ -> },
         dlnaOffsets = emptyMap(),
         onOffsetChange = { _, _ -> },
+        onOffsetPreview = { _, _ -> },
         onNicknameChange = { _, _ -> },
     )
 

@@ -192,6 +192,7 @@ class StreamingService : Service() {
             ACTION_SWITCH -> handleSwitch(receiverId)
             ACTION_STOP -> stopStreaming(SessionState.Idle)
             ACTION_SET_VOLUME -> applyVolume(receiverId, intent.getIntExtra(EXTRA_VOLUME_LEVEL, -1))
+            ACTION_SET_DLNA_OFFSET -> applyDlnaOffset(receiverId, intent.getIntExtra(EXTRA_OFFSET_MILLIS, 0))
             else -> stopSelf()
         }
         // An action for a session that has gone: nothing to do, so don't linger.
@@ -727,7 +728,7 @@ class StreamingService : Service() {
                 sampleRate = group?.outputSampleRate ?: target.preferredSampleRate,
                 log = protocolLog,
                 bufferDepth = bufferDepth,
-                offsetMillis = settings.blockingRead(settings.dlnaOffsetFor(target.id)),
+                initialOffsetMillis = settings.blockingRead(settings.dlnaOffsetFor(target.id)),
                 onLinkFailure = { cause -> linkExecutor.execute { beginReconnect(link, cause, reporter) } },
                 title = phoneName,
             ).also {
@@ -1201,6 +1202,11 @@ class StreamingService : Service() {
         publish()
     }
 
+    /** Not saved: a reconnect goes back to the setting. */
+    private fun applyDlnaOffset(id: String?, millis: Int) {
+        synchronized(this) { (links[id]?.session as? DlnaSession)?.offsetMillis = millis }
+    }
+
     /**
      * Moves every receiver by [delta], from the volume keys. Each clamps at its
      * own limit, so the balance holds everywhere except at the limits.
@@ -1525,6 +1531,8 @@ class StreamingService : Service() {
         const val ACTION_SET_VOLUME = "com.airtone.action.SET_VOLUME"
         const val EXTRA_RECEIVER_ID = "receiver_id"
         const val EXTRA_VOLUME_LEVEL = "volume_level"
+        const val ACTION_SET_DLNA_OFFSET = "com.airtone.action.SET_DLNA_OFFSET"
+        const val EXTRA_OFFSET_MILLIS = "offset_millis"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
 

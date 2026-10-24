@@ -115,7 +115,7 @@ class DlnaSessionTest {
 
     @Test
     fun `tells the renderer to play, leads with the depth in silence, then streams the audio`() {
-        val session = DlnaSession(receiver(), server, 44100, log, BufferDepth.MILLIS_500, offsetMillis = -100)
+        val session = DlnaSession(receiver(), server, 44100, log, BufferDepth.MILLIS_500, initialOffsetMillis = -100)
         val packet = ShortArray(AudioSink.FRAMES_PER_PACKET * 2) { 0x0101 }
         val audioBytes = packet.size * 2 * 3
         renderer.wanted = Int.MAX_VALUE
@@ -151,6 +151,45 @@ class DlnaSessionTest {
 
         session.close()
         assertEquals("Stop", renderer.actions.last())
+        assertTrue(renderer.fetchDone.await(2, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `moving the offset mid-stream inserts silence or skips audio`() {
+        val session = DlnaSession(receiver(), server, 44100, log, BufferDepth.MILLIS_500)
+        renderer.wanted = Int.MAX_VALUE
+        session.open(groupTimestamp = null, groupLatencyFrames = null, initialVolumeLevel = 10)
+        fun packet(value: Short) = ShortArray(AudioSink.FRAMES_PER_PACKET * 2) { value }
+        fun fetched() = synchronized(renderer.fetched) { renderer.fetched.toByteArray() }
+        fun awaitEnding(value: Byte, bytes: Int): ByteArray {
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (System.nanoTime() < deadline) {
+                val now = fetched()
+                if (now.size >= bytes && now.takeLast(bytes).all { it == value }) return now
+                Thread.sleep(10)
+            }
+            throw AssertionError("stream never ended in $bytes bytes of $value")
+        }
+        val packetBytes = AudioSink.FRAMES_PER_PACKET * 4
+
+        session.sendFrames(packet(0x0101), AudioSink.FRAMES_PER_PACKET, 0)
+        val before = awaitEnding(1, packetBytes).size
+
+        // 10 ms later: 441 frames of silence ahead of the next packet.
+        session.offsetMillis = 10
+        session.sendFrames(packet(0x0202), AudioSink.FRAMES_PER_PACKET, 352)
+        val later = awaitEnding(2, packetBytes)
+        assertEquals(before + 441 * 4 + packetBytes, later.size)
+        assertTrue(later.copyOfRange(before, before + 441 * 4).all { it == 0.toByte() })
+
+        // Back to 0: the next 441 frames are dropped, all of one packet and 89 of the next.
+        session.offsetMillis = 0
+        session.sendFrames(packet(0x0303), AudioSink.FRAMES_PER_PACKET, 704)
+        session.sendFrames(packet(0x0404), AudioSink.FRAMES_PER_PACKET, 1056)
+        val earlier = awaitEnding(4, (352 - 89) * 4)
+        assertEquals(later.size + (352 - 89) * 4, earlier.size)
+
+        session.close()
         assertTrue(renderer.fetchDone.await(2, TimeUnit.SECONDS))
     }
 

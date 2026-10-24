@@ -80,6 +80,17 @@ class StreamingController(private val context: Context) {
         }
     }
 
+    /** Moves a playing DLNA speaker's offset for listening; the setting is saved separately. */
+    fun previewDlnaOffset(receiverId: String, millis: Int) {
+        if (_state.value.statusFor(receiverId)?.isLive != true) return
+        context.startService(
+            serviceIntent(StreamingService.ACTION_SET_DLNA_OFFSET).apply {
+                putExtra(StreamingService.EXTRA_RECEIVER_ID, receiverId)
+                putExtra(StreamingService.EXTRA_OFFSET_MILLIS, millis)
+            },
+        )
+    }
+
     /**
      * Sets every live receiver from the group slider. [scale] moves them all by
      * the change in their mean, keeping the spread, as the volume keys do;

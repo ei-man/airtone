@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
@@ -588,6 +589,7 @@ private fun ProtocolMenu(receiver: Receiver, switchable: Boolean, controls: Spea
             millis = controls.dlnaOffsets[receiver.id] ?: 0,
             playing = !switchable,
             onChange = { controls.onOffsetChange(receiver.id, it) },
+            onPreview = { controls.onOffsetPreview(receiver.id, it) },
             onDismiss = { trimming = false },
         )
     }
@@ -608,25 +610,26 @@ private fun NicknameDialog(receiver: Receiver, onSave: (String) -> Unit, onDismi
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        title = { Text("Nickname") },
+        title = { Text("Rename speaker") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { value = it },
-                    placeholder = { Text(receiver.name) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Column {
-                    Text(
-                        text = "Original name",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(receiver.name)
-                }
-            }
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it },
+                label = { Text("Nickname") },
+                placeholder = { Text("(no nickname)") },
+                supportingText = { Text("Original name: ${receiver.name}") },
+                trailingIcon = if (value.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { value = "" }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Clear")
+                        }
+                    }
+                } else {
+                    null
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
         },
     )
 }
@@ -637,11 +640,16 @@ private fun SyncOffsetDialog(
     millis: Int,
     playing: Boolean,
     onChange: (Int) -> Unit,
+    onPreview: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var value by remember { mutableStateOf(millis.toFloat()) }
+    val cancel = {
+        if (playing) onPreview(millis)
+        onDismiss()
+    }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = cancel,
         confirmButton = {
             TextButton(
                 onClick = {
@@ -650,7 +658,7 @@ private fun SyncOffsetDialog(
                 },
             ) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
         title = { Text("Sync offset for ${receiver.displayName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -665,14 +673,17 @@ private fun SyncOffsetDialog(
                 )
                 Slider(
                     value = value,
-                    onValueChange = { value = it },
+                    onValueChange = {
+                        if (playing && it.roundToInt() != value.roundToInt()) onPreview(it.roundToInt())
+                        value = it
+                    },
                     valueRange = -OFFSET_RANGE_MILLIS..OFFSET_RANGE_MILLIS,
                     steps = (2 * OFFSET_RANGE_MILLIS / OFFSET_STEP_MILLIS).toInt() - 1,
                     modifier = Modifier.semantics { contentDescription = "Sync offset in milliseconds" },
                 )
                 if (playing) {
                     Text(
-                        text = "Takes effect the next time this speaker connects.",
+                        text = "Heard as you move it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
