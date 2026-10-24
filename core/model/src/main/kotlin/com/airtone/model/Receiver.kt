@@ -6,18 +6,22 @@ package com.airtone.model
  * [id] is the mDNS service name (`<MAC>@<Name>`), stable across address
  * changes, or the renderer's UDN for DLNA only. [port] is 0 for DLNA only.
  * [dlna] is a renderer at the same address. [preferredProtocol] is the user's
- * choice; see [protocol].
+ * choice; see [protocol]. [name] is what the speaker advertises, [nickname] what
+ * the user calls it.
  */
 data class Receiver(
     val id: String,
-    val displayName: String,
+    val name: String,
     val host: String,
     val port: Int,
     val capabilities: Capabilities,
     val lastSeenAtMillis: Long,
     val dlna: DlnaEndpoint? = null,
     val preferredProtocol: Protocol = Protocol.AIRPLAY,
+    val nickname: String? = null,
 ) {
+    val displayName: String get() = nickname ?: name
+
     val hardwareAddress: String? = id.substringBefore('@', "").takeIf { it.length == 12 }
 
     val protocols: Set<Protocol> = buildSet {
@@ -30,7 +34,7 @@ data class Receiver(
         if (preferredProtocol in protocols) preferredProtocol else protocols.first()
 
     /** Guessed from the model and the name; see [ReceiverKind]. */
-    val kind: ReceiverKind = ReceiverKind.infer(capabilities.model ?: dlna?.model, displayName)
+    val kind: ReceiverKind = ReceiverKind.infer(capabilities.model ?: dlna?.model, name)
 
     val model: String? get() = capabilities.model ?: dlna?.model
 
@@ -62,6 +66,9 @@ data class Receiver(
 
     fun withProtocol(choice: Protocol?): Receiver =
         if (choice == null || choice == preferredProtocol) this else copy(preferredProtocol = choice)
+
+    fun withNickname(nickname: String?): Receiver =
+        if (nickname == this.nickname) this else copy(nickname = nickname)
 
     companion object {
         /** Strips the `<MAC>@` prefix mDNS service names carry. */

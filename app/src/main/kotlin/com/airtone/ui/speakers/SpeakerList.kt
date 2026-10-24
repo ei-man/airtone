@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Warning
@@ -34,6 +36,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -82,8 +85,10 @@ fun SpeakerList(
     val session = controls.session
     val memberIds = session.receivers.mapTo(HashSet()) { it.receiver.id }
     // From the session: a speaker that stops advertising mid-stream still plays.
-    val playing = session.activeReceivers.map { it.receiver }
-    val refused = session.failedReceivers.map { it.receiver }
+    // The discovered copy where there is one, so a rename shows at once.
+    val latest = receivers.associateBy { it.id }
+    val playing = session.activeReceivers.map { latest[it.receiver.id] ?: it.receiver }
+    val refused = session.failedReceivers.map { latest[it.receiver.id] ?: it.receiver }
     val others = receivers.filter { it.id !in memberIds }
 
     // Failures clear themselves. Timed here, so scrolling a row away doesn't
@@ -211,6 +216,7 @@ private fun PlayingPanel(
                 },
                 // By the title: on the slider row it would cost a third of the slider.
                 nameBadge = {
+                    Spacer(Modifier.width(8.dp))
                     IconButton(
                         onClick = { explainVolumeModes = true },
                         modifier = Modifier.testTag("explain_volume_modes"),
@@ -355,6 +361,16 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
         else -> "Start playing to ${receiver.displayName}"
     }
 
+    val inspect = controls.onInspect?.takeIf { controls.showTechnicalDetails }
+    var renaming by remember { mutableStateOf(false) }
+    if (renaming) {
+        NicknameDialog(
+            receiver = receiver,
+            onSave = { controls.onNicknameChange(receiver.id, it) },
+            onDismiss = { renaming = false },
+        )
+    }
+
     val subtitle = subtitleFor(
         receiver = receiver,
         status = status,
@@ -394,56 +410,68 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                 )
             }
         },
-        slider = if (receiver.isSupported) {
-            {
-                VolumeSlider(
-                    level = controls.volumeLevels[receiver.id] ?: AirPlayVolume.DEFAULT_LEVEL,
-                    description = "Volume for ${receiver.displayName}",
-                    onChange = { level -> controls.onVolumeChange(receiver.id, level) },
-                    active = member,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        } else {
-            null
-        },
-        nameBadge = if (receiver.requiresPassword || Protocol.DLNA in receiver.protocols) {
+        slider = if (receiver.isSupported || inspect != null) {
             {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (Protocol.DLNA in receiver.protocols) {
-                        ProtocolMenu(
-                            receiver = receiver,
-                            switchable = status == null,
-                            controls = controls,
+                    if (receiver.isSupported) {
+                        VolumeSlider(
+                            level = controls.volumeLevels[receiver.id] ?: AirPlayVolume.DEFAULT_LEVEL,
+                            description = "Volume for ${receiver.displayName}",
+                            onChange = { level -> controls.onVolumeChange(receiver.id, level) },
+                            active = member,
+                            modifier = Modifier.weight(1f),
                         )
+                    } else {
+                        Spacer(Modifier.weight(1f))
                     }
-                    if (receiver.requiresPassword) {
-                        Spacer(Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.Outlined.Lock,
-                            contentDescription = "Password required",
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-        } else {
-            null
-        },
-        trailing = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                controls.onInspect?.let { inspect ->
-                    if (controls.showTechnicalDetails) {
-                        IconButton(onClick = { inspect(receiver) }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Info,
-                                contentDescription = "Details for ${receiver.displayName}",
-                                tint = scheme.onSurfaceVariant,
-                            )
+                    if (inspect != null) {
+                        Box(Modifier.width(SWITCH_WIDTH), contentAlignment = Alignment.Center) {
+                            IconButton(onClick = { inspect(receiver) }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = "Details for ${receiver.displayName}",
+                                    tint = scheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
+            }
+        } else {
+            null
+        },
+        nameBadge = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (receiver.requiresPassword) {
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Outlined.Lock,
+                        contentDescription = "Password required",
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(
+                    onClick = { renaming = true },
+                    modifier = Modifier.size(32.dp).testTag("rename"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = "Rename ${receiver.displayName}",
+                        tint = scheme.outline,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        },
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProtocolMenu(
+                    receiver = receiver,
+                    switchable = status == null,
+                    controls = controls,
+                )
+                Spacer(Modifier.width(8.dp))
                 if (!receiver.isSupported) {
                     Box(
                         modifier = Modifier.size(BUTTON_SIZE),
@@ -471,40 +499,59 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
 }
 
 /**
- * The protocol a speaker that offers more than one is reached over. A session
- * fixes it, so the choice is only offered before one starts.
+ * The protocol a speaker is reached over, and the choice of it where it offers
+ * more than one. A session fixes it, so the choice is only offered before one
+ * starts.
  */
 @Composable
 private fun ProtocolMenu(receiver: Receiver, switchable: Boolean, controls: SpeakerControls) {
     val scheme = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
     var trimming by remember { mutableStateOf(false) }
-
-    Box {
-        Surface(
-            onClick = { open = true },
-            shape = MaterialTheme.shapes.small,
-            color = scheme.secondaryContainer,
-            contentColor = scheme.onSecondaryContainer,
+    val hasMenu = receiver.protocols.size > 1 || receiver.protocol == Protocol.DLNA
+    val label = @Composable {
+        // One width for every row, so the labels and the buttons beside them line up.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
             modifier = Modifier
-                .testTag("protocol_menu")
-                .semantics { contentDescription = "Plays over ${receiver.protocol.label}. Tap to change." },
+                .width(PROTOCOL_LABEL_WIDTH)
+                .padding(start = 8.dp, end = if (hasMenu) 2.dp else 8.dp, top = 2.dp, bottom = 2.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
-            ) {
-                Text(
-                    text = receiver.protocol.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                )
+            Text(
+                text = receiver.protocol.label,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+            )
+            if (hasMenu) {
                 Icon(
                     imageVector = Icons.Outlined.ArrowDropDown,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
                 )
             }
+        }
+    }
+
+    Box {
+        if (hasMenu) {
+            Surface(
+                onClick = { open = true },
+                shape = MaterialTheme.shapes.small,
+                color = scheme.secondaryContainer,
+                contentColor = scheme.onSecondaryContainer,
+                modifier = Modifier
+                    .testTag("protocol_menu")
+                    .semantics { contentDescription = "Plays over ${receiver.protocol.label}. Tap to change." },
+                content = label,
+            )
+        } else {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = scheme.secondaryContainer,
+                contentColor = scheme.onSecondaryContainer,
+                content = label,
+            )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             receiver.protocols.forEach { protocol ->
@@ -544,6 +591,44 @@ private fun ProtocolMenu(receiver: Receiver, switchable: Boolean, controls: Spea
             onDismiss = { trimming = false },
         )
     }
+}
+
+@Composable
+private fun NicknameDialog(receiver: Receiver, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var value by remember { mutableStateOf(receiver.displayName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    // The original name kept as it is sets no nickname.
+                    onSave(if (value.trim() == receiver.name) "" else value)
+                    onDismiss()
+                },
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        title = { Text("Nickname") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    placeholder = { Text(receiver.name) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Column {
+                    Text(
+                        text = "Original name",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(receiver.name)
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -624,19 +709,20 @@ private fun SpeakerListItem(
                     Text(
                         text = name,
                         color = nameColor,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    nameBadge?.let {
-                        Spacer(Modifier.width(8.dp))
-                        // Weighted, so the badge gives way to the name.
-                        Box(Modifier.weight(1f, fill = false)) { it() }
-                    }
+                    nameBadge?.invoke()
                 }
             },
-            supportingContent = supporting,
             trailingContent = trailing ?: { Spacer(Modifier.width(BUTTON_SIZE)) },
         )
+        // Below the item, not in its supporting slot: the buttons beside the name
+        // would leave it a few characters.
+        supporting?.let {
+            Box(Modifier.offset(y = (-8).dp).padding(start = 16.dp + GLYPH_WIDTH + 16.dp, end = 16.dp)) { it() }
+        }
         // Not in the supporting slot, where ListItem would centre the glyph on it.
         slider?.let {
             Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) { it() }
@@ -717,6 +803,12 @@ private const val OFFSET_STEP_MILLIS = 10f
 
 /** The M3 icon-button container, for the rows that hold a placeholder instead. */
 private val BUTTON_SIZE = 40.dp
+
+/** Fits "AirPlay" and its menu arrow. */
+private val PROTOCOL_LABEL_WIDTH = 72.dp
+
+/** The M3 switch, for the button centred under it. */
+private val SWITCH_WIDTH = 52.dp
 
 /** The receiver drawables are drawn for 24 dp. */
 private val GLYPH_WIDTH = 24.dp

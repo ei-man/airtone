@@ -93,7 +93,7 @@ class ReceiverListRefreshTest {
 
     private val receiver = Receiver(
         id = "AABBCCDDEEFF@Kitchen",
-        displayName = "Kitchen",
+        name = "Kitchen",
         host = "10.0.0.2",
         port = 7000,
         capabilities = Capabilities(),
@@ -116,6 +116,7 @@ class ReceiverListRefreshTest {
         onProtocolChange = { _, _ -> },
         dlnaOffsets = emptyMap(),
         onOffsetChange = { _, _ -> },
+        onNicknameChange = { _, _ -> },
     )
 
     private val capture = CaptureSourceControls(

@@ -104,7 +104,7 @@ class DlnaSessionTest {
 
     private fun receiver() = Receiver(
         id = "uuid:fake",
-        displayName = "Fake",
+        name = "Fake",
         host = "127.0.0.1",
         port = 0,
         capabilities = Capabilities(),

@@ -19,7 +19,7 @@ class ReceiverTest {
 
     private fun airplay(dlna: DlnaEndpoint? = null, preferred: Protocol = Protocol.AIRPLAY) = Receiver(
         id = "AABBCCDDEEFF@Gym",
-        displayName = "Gym",
+        name = "Gym",
         host = "10.0.0.2",
         port = 7000,
         capabilities = Capabilities(codecs = setOf(AudioCodec.ALAC), sampleRate = 48000, requiresPassword = true),

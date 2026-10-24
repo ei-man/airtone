@@ -36,7 +36,7 @@ class AppContainer(context: Context) {
 
     /**
      * Every receiver on the network, AirPlay and DLNA merged by address, each
-     * carrying the protocol the user chose for it.
+     * carrying the protocol and nickname the user chose for it.
      */
     val discovery: ReceiverDiscovery by lazy {
         val merged = MergedDiscovery(
@@ -45,8 +45,14 @@ class AppContainer(context: Context) {
         )
         object : ReceiverDiscovery {
             override val receivers: Flow<List<Receiver>> =
-                combine(merged.receivers, settings.receiverProtocols) { receivers, choices ->
-                    receivers.map { it.withProtocol(choices[it.id]) }
+                combine(
+                    merged.receivers,
+                    settings.receiverProtocols,
+                    settings.receiverNicknames,
+                ) { receivers, protocols, nicknames ->
+                    receivers
+                        .map { it.withProtocol(protocols[it.id]).withNickname(nicknames[it.id]) }
+                        .sortedBy { it.displayName.lowercase() }
                 }.distinctUntilChanged()
 
             override suspend fun refresh() = merged.refresh()

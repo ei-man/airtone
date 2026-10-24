@@ -50,7 +50,7 @@ class TcpReachabilityProbeTest {
 
     private fun receiverOn(port: Int, host: String = "127.0.0.1") = Receiver(
         id = "AA@Test",
-        displayName = "Test",
+        name = "Test",
         host = host,
         port = port,
         capabilities = Capabilities(),

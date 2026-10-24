@@ -112,6 +112,7 @@ private fun sampleControls(case: SpeakerListCase) = SpeakerControls(
     onProtocolChange = { _, _ -> },
     dlnaOffsets = mapOf(HALLWAY.id to -60),
     onOffsetChange = { _, _ -> },
+    onNicknameChange = { _, _ -> },
     onInspect = {},
 )
 
@@ -167,7 +168,7 @@ private fun receiver(
     // The real id is `<MAC>@<name>`, worth keeping honest since the list is
     // keyed on it and displayName is derived from it.
     id = "%012X@%s".format(name.hashCode().toLong() and 0xFFFFFFFFL, name),
-    displayName = name,
+    name = name,
     host = "192.168.2.%d".format(20 + name.length),
     port = 7000,
     capabilities = Capabilities(
@@ -185,7 +186,7 @@ private fun receiver(
 /** A speaker found by SSDP alone, as a DLNA-only renderer is. */
 private fun dlnaReceiver(name: String, model: String? = null) = Receiver(
     id = "uuid:%08x-0000-1000-8000-000000000000".format(name.hashCode()),
-    displayName = name,
+    name = name,
     host = "192.168.2.%d".format(40 + name.length),
     port = 0,
     capabilities = Capabilities(),
@@ -215,13 +216,13 @@ private fun active(vararg statuses: ReceiverStatus) = SessionState.Active(
 private const val MUSIC_APP = "com.example.music"
 
 private val GYM = receiver("Gym", model = "One", dlna = true)
-private val HALLWAY = dlnaReceiver("Hallway", model = "WiiM Mini")
+private val HALLWAY = dlnaReceiver("[LG] webOS TV OLED65A16LA", model = "OLED65A16LA")
 private val KITCHEN = receiver("Kitchen", model = "One")
 private val LIVING_ROOM = receiver("Living Room", model = "AVR-X3800H", dlna = true, preferredProtocol = Protocol.DLNA)
 private val STUDY_MAC = receiver("Study Mac", model = "MacBookPro18,3")
 
 /** What a working network shows, in the order discovery sorts them. */
-private val EVERYTHING = listOf(GYM, HALLWAY, KITCHEN, LIVING_ROOM, STUDY_MAC)
+private val EVERYTHING = listOf(HALLWAY, GYM, KITCHEN, LIVING_ROOM, STUDY_MAC)
 
 private val TROUBLE = listOf(
     // A television at 48 kHz: perfectly playable alone, and unable to join a

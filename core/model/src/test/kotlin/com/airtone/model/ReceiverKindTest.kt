@@ -77,7 +77,7 @@ class ReceiverKindTest {
     fun receiverExposesItsOwnKind() {
         val receiver = Receiver(
             id = "b8e93791ffff@Study",
-            displayName = "Study",
+            name = "Study",
             host = "192.168.1.40",
             port = 7000,
             capabilities = Capabilities(model = "AppleTV5,3"),

@@ -33,6 +33,7 @@ class SpeakerControls(
     val onProtocolChange: (String, Protocol) -> Unit,
     val dlnaOffsets: Map<String, Int>,
     val onOffsetChange: (String, Int) -> Unit,
+    val onNicknameChange: (String, String) -> Unit,
     val onInspect: ((Receiver) -> Unit)? = null,
 )
 
@@ -90,6 +91,7 @@ fun speakerControls(
         onProtocolChange = { id, protocol -> scope.launch { settings.setReceiverProtocol(id, protocol) } },
         dlnaOffsets = dlnaOffsets,
         onOffsetChange = { id, millis -> scope.launch { settings.setDlnaOffset(id, millis) } },
+        onNicknameChange = { id, nickname -> scope.launch { settings.setReceiverNickname(id, nickname) } },
         onInspect = onInspect,
     )
 }

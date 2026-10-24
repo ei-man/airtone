@@ -8,7 +8,7 @@ class SessionStatsTest {
 
     private fun receiver(id: String) = Receiver(
         id = id,
-        displayName = Receiver.displayNameFrom(id),
+        name = Receiver.displayNameFrom(id),
         host = "192.168.1.2",
         port = 7000,
         capabilities = Capabilities(),

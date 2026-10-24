@@ -193,6 +193,7 @@ fun ReceiverDetailsScreen(
 
             item {
                 DetailSection("Device") {
+                    receiver.nickname?.let { DetailRow("Original name", receiver.name) }
                     DetailRow("Address", if (airplay) "${receiver.host}:${receiver.port}" else receiver.host)
                     receiver.hardwareAddress?.let { DetailRow("Hardware address", it) }
                     receiver.model?.let { DetailRow("Model", it) }

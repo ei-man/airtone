@@ -270,7 +270,7 @@ private fun NsdServiceInfo.toReceiver(): Receiver? {
 
     return Receiver(
         id = serviceName,
-        displayName = Receiver.displayNameFrom(serviceName),
+        name = Receiver.displayNameFrom(serviceName),
         host = address.hostAddress ?: return null,
         port = port,
         capabilities = TxtRecordParser.parse(txt),

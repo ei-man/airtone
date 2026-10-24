@@ -15,7 +15,7 @@ class MergedDiscoveryTest {
 
     private fun airplay(name: String, host: String) = Receiver(
         id = "AABBCCDDEEFF@$name",
-        displayName = name,
+        name = name,
         host = host,
         port = 7000,
         capabilities = Capabilities(),
@@ -24,7 +24,7 @@ class MergedDiscoveryTest {
 
     private fun renderer(name: String, host: String) = Receiver(
         id = "uuid:$name",
-        displayName = name,
+        name = name,
         host = host,
         port = 0,
         capabilities = Capabilities(),

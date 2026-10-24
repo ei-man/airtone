@@ -11,7 +11,7 @@ class ReceiverLinkTest {
     private fun link(): ReceiverLink = ReceiverLink(
         Receiver(
             id = "AABBCCDDEEFF@Living Room",
-            displayName = "Living Room",
+            name = "Living Room",
             host = "192.168.1.2",
             port = 7000,
             capabilities = Capabilities(),

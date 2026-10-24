@@ -59,7 +59,7 @@ class FakeRaopReceiver(private val audioLatency: Int? = null) : AutoCloseable {
     val receiver: Receiver
         get() = Receiver(
             id = "AABBCCDDEEFF@Fake ${rtsp.localPort}",
-            displayName = "Fake ${rtsp.localPort}",
+            name = "Fake ${rtsp.localPort}",
             host = loopback.hostAddress,
             port = rtsp.localPort,
             capabilities = TxtRecordParser.parse(

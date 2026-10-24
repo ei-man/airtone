@@ -69,7 +69,7 @@ class SsdpDiscovery(
                         log("found ${description.displayName} at ${reply.location}")
                         Receiver(
                             id = description.endpoint.udn,
-                            displayName = description.displayName,
+                            name = description.displayName,
                             host = host,
                             port = 0,
                             capabilities = Capabilities(),

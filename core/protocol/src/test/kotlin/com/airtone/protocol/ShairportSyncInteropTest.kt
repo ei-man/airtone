@@ -76,7 +76,7 @@ class ShairportSyncInteropTest {
             awaitAdvertised(receiverLog)
             val session = RaopSession(
                 receiver = Receiver(
-                    id = "AABBCCDDEEFF@AirTone interop", displayName = "AirTone interop",
+                    id = "AABBCCDDEEFF@AirTone interop", name = "AirTone interop",
                     host = "127.0.0.1", port = rtspPort,
                     capabilities = TxtRecordParser.parse(txt), lastSeenAtMillis = 0,
                 ),

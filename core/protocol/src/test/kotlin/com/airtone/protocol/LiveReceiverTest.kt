@@ -46,7 +46,7 @@ class LiveReceiverTest {
         val log = ProtocolLog(logDir)
         val failures = mutableListOf<Throwable>()
         val receiver = Receiver(
-            id = "live@$host", displayName = "live $host", host = host!!, port = 7000,
+            id = "live@$host", name = "live $host", host = host!!, port = 7000,
             capabilities = TxtRecordParser.parse(txt), lastSeenAtMillis = 0,
         )
         val session = RaopSession(

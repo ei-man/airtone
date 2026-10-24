@@ -167,6 +167,22 @@ class AirToneSettings(context: Context) {
         store.edit { it[stringPreferencesKey(PROTOCOL_PREFIX + receiverId)] = protocol.name }
     }
 
+    val receiverNicknames: Flow<Map<String, String>> = store.data.map { preferences ->
+        buildMap {
+            preferences.asMap().forEach { (key, value) ->
+                if (key.name.startsWith(NICKNAME_PREFIX) && value is String) {
+                    put(key.name.removePrefix(NICKNAME_PREFIX), value)
+                }
+            }
+        }
+    }
+
+    /** A blank [nickname] goes back to the advertised name. */
+    suspend fun setReceiverNickname(receiverId: String, nickname: String) {
+        val key = stringPreferencesKey(NICKNAME_PREFIX + receiverId)
+        store.edit { if (nickname.isBlank()) it.remove(key) else it[key] = nickname.trim() }
+    }
+
     /**
      * Per-receiver trim on the DLNA lead-in, in milliseconds. Positive plays the
      * renderer later; negative earlier, to cover its own output latency.
@@ -204,6 +220,7 @@ class AirToneSettings(context: Context) {
         val AIRPLAY_VERSION = stringPreferencesKey("airplay_version")
         const val VOLUME_PREFIX = "receiver_volume."
         const val PROTOCOL_PREFIX = "receiver_protocol."
+        const val NICKNAME_PREFIX = "receiver_nickname."
         const val DLNA_OFFSET_PREFIX = "dlna_offset."
         const val AIRPLAY1_ONLY_PREFIX = "airplay1_only."
         const val SOURCE_SYSTEM = "system"

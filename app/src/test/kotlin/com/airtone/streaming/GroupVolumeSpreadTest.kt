@@ -111,7 +111,7 @@ class GroupVolumeSpreadTest {
 
 private fun receiver(name: String) = Receiver(
     id = "%012X@%s".format(name.hashCode().toLong() and 0xFFFFFFFFL, name),
-    displayName = name,
+    name = name,
     host = "192.168.2.%d".format(20 + name.length),
     port = 7000,
     capabilities = Capabilities(
