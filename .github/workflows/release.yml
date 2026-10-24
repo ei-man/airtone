@@ -1,0 +1,54 @@
+name: Release
+
+# Pushing a version tag (v1.2.3) publishes a GitHub Release with the side-loaded
+# APK. The Play bundle is kept as a workflow artifact, for uploading by hand.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Install NDK and CMake
+        run: |
+          ndk=$(sed -n 's/^ndk = "\(.*\)"/\1/p' gradle/libs.versions.toml)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" "cmake;3.31.6" > /dev/null
+
+      - name: Test and build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AIRTONE_KEYSTORE_BASE64 }}
+          AIRTONE_KEYSTORE_PASSWORD: ${{ secrets.AIRTONE_KEYSTORE_PASSWORD }}
+        run: |
+          export AIRTONE_KEYSTORE="$RUNNER_TEMP/release.jks"
+          # Gone before the later steps, which don't need it.
+          trap 'rm -f "$AIRTONE_KEYSTORE"' EXIT
+          echo "$KEYSTORE_BASE64" | base64 -d > "$AIRTONE_KEYSTORE"
+          ./gradlew test :app:assembleFossRelease :app:bundlePlayRelease -PappVersion="${GITHUB_REF_NAME#v}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: play-bundle
+          path: app/build/outputs/bundle/playRelease/*.aab
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="AirTone-${GITHUB_REF_NAME#v}.apk"
+          cp app/build/outputs/apk/foss/release/app-foss-release.apk "$apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" --title "AirTone ${GITHUB_REF_NAME#v}" --generate-notes

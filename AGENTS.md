@@ -55,6 +55,9 @@ adb logcat -s AirTone:V             # everything logs under one tag
   `com.airtone.debug`, and installing one flavour replaces the other.
 - **Robolectric runs at `sdk = 36`**, and the unit tests need
   `--add-exports java.base/jdk.internal.access` (in `app/build.gradle.kts`).
+- **Releases: push a tag `vX.Y.Z`.** `.github/workflows/release.yml` sets the
+  version from it, publishes the signed `foss` APK and keeps the Play bundle as
+  an artifact. Signing reads `AIRTONE_KEYSTORE`/`AIRTONE_KEYSTORE_PASSWORD`.
 - **Connected tests: run them on the phone, not the emulator.** The API 36
   emulator lacks `ACCESS_LOCAL_NETWORK`. Set `ANDROID_SERIAL`.
 

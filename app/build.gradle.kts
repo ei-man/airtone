@@ -15,8 +15,12 @@ android {
         applicationId = "com.airtone"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI passes the release tag's version (-PappVersion=1.2.3); the code follows from it.
+        val appVersion = providers.gradleProperty("appVersion").getOrElse("0.1.0")
+        versionName = appVersion
+        versionCode = appVersion.split('.').map(String::toInt).let { (major, minor, patch) ->
+            major * 10_000 + minor * 100 + patch
+        }
 
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -38,8 +42,20 @@ android {
         }
     }
 
+    // From the environment (CI secrets, or ~/.config/airtone locally); release builds are unsigned without it.
+    val keystore = providers.environmentVariable("AIRTONE_KEYSTORE").orNull
+    if (keystore != null) {
+        signingConfigs.create("release") {
+            storeFile = file(keystore)
+            storePassword = providers.environmentVariable("AIRTONE_KEYSTORE_PASSWORD").get()
+            keyAlias = "airtone"
+            keyPassword = providers.environmentVariable("AIRTONE_KEYSTORE_PASSWORD").get()
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
