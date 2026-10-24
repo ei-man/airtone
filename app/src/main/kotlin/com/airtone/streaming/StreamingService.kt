@@ -20,17 +20,21 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import com.airtone.AirToneApplication
 import com.airtone.AppContainer
 import com.airtone.MainActivity
 import com.airtone.R
 import com.airtone.audio.AudioStreamer
+import com.airtone.capture.InstalledApps
 import com.airtone.audio.SystemAudioCapture
 import com.airtone.dlna.DlnaSession
 import com.airtone.dlna.LiveWavServer
@@ -102,7 +106,18 @@ class StreamingService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var volumeSession: RemoteVolumeSession? = null
     private var stolenKeys: StolenVolumeKeyRedirect? = null
-    private var wifiPolicy: WifiLockPolicy? = null
+    /** Android 14+ turns HIGH_PERF into low latency, honoured only with the screen on and AirTone in front. */
+    private var wifiLock: WifiManager.WifiLock? = null
+
+    /** Shown in the media notification: "All audio" or the captured app's name. */
+    @Volatile
+    private var captureTitle: String = ALL_AUDIO
+
+    /** What the speakers show as playing; the name set under Settings > About phone. */
+    private val phoneName: String by lazy {
+        Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
+            ?.takeIf { it.isNotBlank() } ?: Build.MODEL
+    }
     private var health: SessionHealthMonitor? = null
 
     /** Fixed by the first receiver. One resampler, so another rate is refused. */
@@ -245,6 +260,7 @@ class StreamingService : Service() {
                 return
             }
         }
+        captureTitle = capturePackage?.let { InstalledApps.labelOf(this, it) } ?: ALL_AUDIO
 
         acquireWakeLock()
 
@@ -502,12 +518,13 @@ class StreamingService : Service() {
 
                         installNetworkWatch(epoch)
 
-                        wifiPolicy = WifiLockPolicy(this, protocolLog).also { it.acquire() }
+                        wifiLock = getSystemService(WifiManager::class.java)
+                            .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, WIFI_LOCK_TAG)
+                            .apply { setReferenceCounted(false); acquire() }
                         health = SessionHealthMonitor(
                             context = this,
                             log = protocolLog,
                             stats = { controller.stats() },
-                            wifiPolicy = wifiPolicy,
                         ).also {
                             it.start()
                             controller.healthSource = { it.latest }
@@ -546,6 +563,7 @@ class StreamingService : Service() {
                     if (sessionEpoch != epoch) return@post
                     volumeSession = RemoteVolumeSession(
                         context = this,
+                        title = captureTitle,
                         label = label,
                         initialLevel = level,
                         onStopRequested = { stopStreaming(SessionState.Idle) },
@@ -650,7 +668,7 @@ class StreamingService : Service() {
 
             protocolLog.log(
                 LogCategory.NET,
-                "${link.receiver.displayName} joined the session as ${link.negotiatedCodec?.displayName}" +
+                "${link.receiver.displayName} joined the session as ${link.receiver.defaultCodec.displayName}" +
                     (link.airPlayVersion?.let { " over AirPlay $it" } ?: ""),
             )
             publish()
@@ -671,7 +689,6 @@ class StreamingService : Service() {
     /** Records a freshly opened session on its link. Requires the monitor. */
     private fun adoptLocked(link: ReceiverLink, session: ReceiverSession) {
         link.session = session
-        link.negotiatedCodec = link.receiver.defaultCodec
         link.airPlayVersion = (session as? RaopSession)?.protocolVersion
         link.adoptVolume(session)
         link.reconnecting = false
@@ -712,6 +729,7 @@ class StreamingService : Service() {
                 bufferDepth = bufferDepth,
                 offsetMillis = settings.blockingRead(settings.dlnaOffsetFor(target.id)),
                 onLinkFailure = { cause -> linkExecutor.execute { beginReconnect(link, cause, reporter) } },
+                title = phoneName,
             ).also {
                 reporter = it
                 it.open(
@@ -737,6 +755,7 @@ class StreamingService : Service() {
             bufferDepth = bufferDepth,
             onLinkFailure = { cause -> linkExecutor.execute { beginReconnect(link, cause, reporter) } },
             airPlayVersion = airPlayVersion,
+            senderName = phoneName,
         ).also {
             reporter = it
             it.open(
@@ -1142,7 +1161,7 @@ class StreamingService : Service() {
         var rate = 0
         synchronized(this) {
             links.values.forEach {
-                statuses += ReceiverStatus(it.receiver, it.stage, it.negotiatedCodec)
+                statuses += ReceiverStatus(it.receiver, it.stage)
                 if (it.isAlive) levels[it.id] = it.volumeLevel
             }
             depth = streamer?.groupLatencyFrames
@@ -1233,7 +1252,7 @@ class StreamingService : Service() {
         val session = any as? RaopSession
         return ReceiverStats(
             receiver = link.receiver,
-            codec = link.negotiatedCodec ?: link.receiver.defaultCodec,
+            codec = link.receiver.defaultCodec,
             airPlayVersion = link.airPlayVersion,
             packetsSent = any?.packetsSent ?: 0L,
             bytesSent = any?.bytesSent ?: 0L,
@@ -1286,8 +1305,8 @@ class StreamingService : Service() {
         // Before the sessions close, so the summary still has counters.
         health?.stop()
         health = null
-        wifiPolicy?.release()
-        wifiPolicy = null
+        wifiLock?.let { if (it.isHeld) runCatching { it.release() } }
+        wifiLock = null
         if (silencedLocalPlayback) {
             silencer.restore()
             silencedLocalPlayback = false
@@ -1418,22 +1437,19 @@ class StreamingService : Service() {
         }
     }
 
-    /** The codec only with one receiver; with several it is per row on screen. */
     private fun notificationStatus(): String {
         val alive = synchronized(this) {
-            links.values.filter { it.isAlive }.map { it.stage to it.negotiatedCodec }
+            links.values.filter { it.isAlive }.map { it.stage }
         }
         if (alive.isEmpty()) return "Connecting…"
         if (alive.size == 1) {
-            val (stage, codec) = alive[0]
-            return when (stage) {
-                is ReceiverStatus.Stage.Streaming ->
-                    codec?.let { "Streaming · ${it.displayName}" } ?: "Streaming"
+            return when (alive[0]) {
+                is ReceiverStatus.Stage.Streaming -> "Streaming"
                 is ReceiverStatus.Stage.Reconnecting -> "Reconnecting…"
                 else -> "Connecting…"
             }
         }
-        val streaming = alive.count { it.first is ReceiverStatus.Stage.Streaming }
+        val streaming = alive.count { it is ReceiverStatus.Stage.Streaming }
         return when (streaming) {
             0 -> "Connecting…"
             alive.size -> "Streaming to ${alive.size} speakers"
@@ -1499,6 +1515,8 @@ class StreamingService : Service() {
     }
 
     companion object {
+        private const val ALL_AUDIO = "All audio"
+
         const val ACTION_START = "com.airtone.action.START"
         const val ACTION_ADD = "com.airtone.action.ADD"
         const val ACTION_REMOVE = "com.airtone.action.REMOVE"
@@ -1517,6 +1535,7 @@ class StreamingService : Service() {
         private const val CHANNEL_ID = "streaming"
         private const val NOTIFICATION_ID = 1
         private const val WAKE_LOCK_TAG = "AirTone::streaming"
+        private const val WIFI_LOCK_TAG = "AirTone::wifi"
 
         private const val RECONNECT_BACKOFF_START_MILLIS = 250L
         private const val RECONNECT_BACKOFF_MAX_MILLIS = 8_000L

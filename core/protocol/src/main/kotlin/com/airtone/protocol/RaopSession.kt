@@ -38,6 +38,8 @@ class RaopSession(
     /** Called once when the link is judged dead ([startKeepAlive]); the caller reconnects. */
     private val onLinkFailure: (Throwable) -> Unit = {},
     private val airPlayVersion: AirPlayVersion = AirPlayVersion.AUTOMATIC,
+    /** What the receiver shows as playing, and as the sender: the phone's name. */
+    private val senderName: String = "AirTone",
     /** Builds the payload encoder for a sample rate. A seam for JVM tests, where the native ALAC encoder cannot load. */
     private val encoderFactory: (Int) -> PayloadEncoder = { sampleRate -> AlacPayloadEncoder(sampleRate = sampleRate) },
     /** How patient to be with a quiet receiver. A seam for tests; the defaults are the real ones. */
@@ -97,6 +99,9 @@ class RaopSession(
     /** Why AirPlay 2 was given up for AirPlay 1 during [open], or null if it was not. */
     var airPlay2FallbackReason: String? = null
         private set
+
+    /** AirPlay 1 with `et=1` only: the key every audio payload is encrypted with. */
+    private var rsaAes: RaopAes? = null
 
     /** AirPlay 2 only: the per-session key every audio payload is sealed with. */
     private var audioCipher: ChaCha20Poly1305? = null
@@ -221,6 +226,7 @@ class RaopSession(
     private fun openAirPlay1(groupTimestamp: Int?, groupLatencyFrames: Int?, initialVolumeLevel: Int) {
         val capabilities = receiver.capabilities
         encoder = encoderFactory(capabilities.sampleRate)
+        rsaAes = if (capabilities.preferredEncryption == EncryptionType.RSA) RaopAes() else null
         packetBuffer = ByteArray(RaopPackets.AUDIO_HEADER_BYTES + encoder.maxPayloadBytes)
         payloadScratch = ByteArray(encoder.maxPayloadBytes)
 
@@ -323,7 +329,7 @@ class RaopSession(
                 "macAddress" to deviceId,
                 // pyatv's identity, which receivers accept.
                 "model" to "iPhone14,3",
-                "name" to "AirTone",
+                "name" to senderName,
                 "osBuildVersion" to "20F66",
                 "osName" to "iPhone OS",
                 "osVersion" to "16.5",
@@ -467,7 +473,9 @@ class RaopSession(
         }
         log.log(
             LogCategory.RTSP,
-            "negotiated ALAC over AirPlay $protocolVersion, receiver advertises " +
+            "negotiated ALAC over AirPlay $protocolVersion" +
+                (if (rsaAes != null) ", RSA/AES-encrypted" else "") +
+                ", receiver advertises " +
                 (advertisedLatencyFrames?.let {
                     "$it frames (${it * 1000 / capabilities.sampleRate} ms)"
                 } ?: "no latency") +
@@ -498,7 +506,7 @@ class RaopSession(
         // Progress, metadata, volume, as working senders do. A receiver that
         // never gets progress can accept the session and stay silent.
         client.setProgress(start = nextTimestamp, current = nextTimestamp, end = nextTimestamp)
-        sendMetadata(title = "AirTone", artist = "System audio", album = null)
+        sendMetadata(title = senderName, artist = null, album = null)
 
         // Written, never read back: the app owns the level, and shows it before
         // any session exists.
@@ -534,6 +542,7 @@ class RaopSession(
         val cipher = audioCipher
         val total = if (cipher == null) {
             System.arraycopy(payloadScratch, 0, packetBuffer, RaopPackets.AUDIO_HEADER_BYTES, payloadBytes)
+            rsaAes?.encrypt(packetBuffer, RaopPackets.AUDIO_HEADER_BYTES, payloadBytes)
             RaopPackets.AUDIO_HEADER_BYTES + payloadBytes
         } else {
             // AirPlay 2: the payload sealed with the stream key, the RTP
@@ -702,7 +711,6 @@ class RaopSession(
     private lateinit var silenceScratch: ShortArray
 
     private fun buildSdp(): String = buildString {
-        val capabilities = receiver.capabilities
         append("v=0\r\n")
         // Receiver in o=, sender in c=, as iTunes does. Backwards, but expected.
         append("o=iTunes ${Random.nextInt(Int.MAX_VALUE)} 0 IN IP4 ${receiver.host}\r\n")
@@ -711,9 +719,7 @@ class RaopSession(
         append("t=0 0\r\n")
         append("m=audio 0 RTP/AVP 96\r\n")
         encoder.sdpAttributes.forEach { append("a=$it\r\n") }
-        require(capabilities.preferredEncryption?.txtValue == 0) {
-            "Only unencrypted RAOP is supported"
-        }
+        rsaAes?.sdpAttributes?.forEach { append("a=$it\r\n") }
     }
 
     private fun sendSync(timestamp: Int = nextTimestamp) {

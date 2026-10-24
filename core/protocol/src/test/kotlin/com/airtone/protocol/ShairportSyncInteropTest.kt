@@ -38,7 +38,13 @@ import org.junit.Test
 class ShairportSyncInteropTest {
 
     @Test
-    fun aToneSentOverAirPlay1ComesOutOfTheDecoder() {
+    fun aToneSentOverAirPlay1ComesOutOfTheDecoder() = assertToneComesOut(SHAIRPORT_TXT)
+
+    /** Advertised as RSA-only, so the stream goes out AES-encrypted. */
+    @Test
+    fun anRsaEncryptedToneComesOutOfTheDecoder() = assertToneComesOut(SHAIRPORT_TXT + ("et" to "1"))
+
+    private fun assertToneComesOut(txt: Map<String, String>) {
         assumeTrue("set AIRTONE_SHAIRPORT to run", System.getenv("AIRTONE_SHAIRPORT") != null)
 
         val dir = Files.createTempDirectory("shairport-interop").toFile()
@@ -72,7 +78,7 @@ class ShairportSyncInteropTest {
                 receiver = Receiver(
                     id = "AABBCCDDEEFF@AirTone interop", displayName = "AirTone interop",
                     host = "127.0.0.1", port = rtspPort,
-                    capabilities = TxtRecordParser.parse(SHAIRPORT_TXT), lastSeenAtMillis = 0,
+                    capabilities = TxtRecordParser.parse(txt), lastSeenAtMillis = 0,
                 ),
                 log = log,
                 onLinkFailure = { failures += it },

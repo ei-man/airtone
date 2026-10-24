@@ -27,7 +27,7 @@ class GroupVolumeSpreadTest {
         controller.update(
             SessionState.Active(
                 receivers = levels.map {
-                    ReceiverStatus(it.first, ReceiverStatus.Stage.Streaming, AudioCodec.ALAC)
+                    ReceiverStatus(it.first, ReceiverStatus.Stage.Streaming)
                 },
                 bufferFrames = 88000,
                 sampleRate = 44100,

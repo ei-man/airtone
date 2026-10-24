@@ -296,9 +296,6 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
             ChoiceRow("Automatic", tag = "airplay_automatic", airPlayVersion == AirPlayVersion.AUTOMATIC) {
                 scope.launch { settings.setAirPlayVersion(AirPlayVersion.AUTOMATIC) }
             }
-            ChoiceRow("Always AirPlay 2", tag = "airplay_2", airPlayVersion == AirPlayVersion.AIRPLAY_2) {
-                scope.launch { settings.setAirPlayVersion(AirPlayVersion.AIRPLAY_2) }
-            }
             ChoiceRow("Always AirPlay 1", tag = "airplay_1", airPlayVersion == AirPlayVersion.AIRPLAY_1) {
                 scope.launch { settings.setAirPlayVersion(AirPlayVersion.AIRPLAY_1) }
             }

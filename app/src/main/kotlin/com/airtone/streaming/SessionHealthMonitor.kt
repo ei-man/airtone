@@ -31,8 +31,6 @@ class SessionHealthMonitor(
     context: Context,
     private val log: ProtocolLog,
     private val stats: () -> SessionStats?,
-    /** Re-evaluated on the same tick, so there is only one timer. */
-    private val wifiPolicy: WifiLockPolicy?,
 ) {
 
     private val appContext = context.applicationContext
@@ -152,15 +150,12 @@ class SessionHealthMonitor(
 
         // A reconnect restarts a link's counters, and delta() then takes the new
         // total. **Per link, then summed:** summed first, one reconnect would
-        // report every other link's lifetime traffic and escalate the Wi-Fi policy.
+        // report every other link's lifetime traffic as this interval's.
         val perLinkPackets = receivers.map { delta(it.packetsSent, lastPacketsSent[it.receiver.id] ?: 0L) }
         val resendDelta = receivers.sumOf { delta(it.resendRequests, lastResendRequests[it.receiver.id] ?: 0L) }
         val packetDelta = perLinkPackets.sum()
         lastResendRequests = receivers.associate { it.receiver.id to it.resendRequests }
         lastPacketsSent = receivers.associate { it.receiver.id to it.packetsSent }
-
-        // Same tick, so the decision and its evidence are adjacent in the log.
-        wifiPolicy?.evaluate(resendDelta, INTERVAL_SECONDS, receivers.size)
 
         log.log(
             LogCategory.HEALTH,
@@ -176,7 +171,6 @@ class SessionHealthMonitor(
                 append("powersave=${power.isPowerSaveMode} ")
                 reading.wifiRssiDbm?.let { append("rssi=${it}dBm ") }
                 reading.wifiLinkSpeedMbps?.let { append("link=${it}Mbps ") }
-                append("lock=${if (wifiPolicy?.escalated == true) "LOW_LATENCY" else "HIGH_PERF"} ")
                 if (current == null) {
                     append("no_session")
                 } else {

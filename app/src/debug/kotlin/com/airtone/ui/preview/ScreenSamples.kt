@@ -144,7 +144,6 @@ private fun sessionFor(case: SpeakerListCase) = when (case) {
         ReceiverStatus(
             receiver = GYM,
             stage = ReceiverStatus.Stage.Reconnecting(attempt = 2),
-            codec = AudioCodec.ALAC,
         ),
         ReceiverStatus(
             receiver = LIVING_ROOM,
@@ -152,7 +151,6 @@ private fun sessionFor(case: SpeakerListCase) = when (case) {
                 message = "Already playing to another device",
                 isBusy = true,
             ),
-            codec = null,
         ),
     )
 }
@@ -206,7 +204,7 @@ private fun renderer(name: String, model: String?) = DlnaEndpoint(
 )
 
 private fun streaming(receiver: Receiver) =
-    ReceiverStatus(receiver, ReceiverStatus.Stage.Streaming, AudioCodec.ALAC)
+    ReceiverStatus(receiver, ReceiverStatus.Stage.Streaming)
 
 private fun active(vararg statuses: ReceiverStatus) = SessionState.Active(
     receivers = statuses.toList(),

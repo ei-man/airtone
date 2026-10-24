@@ -187,7 +187,7 @@ class StreamingController(private val context: Context) {
         // No depth until the handshake answers.
         _state.value = SessionState.Active(
             receivers = listOf(
-                ReceiverStatus(receiver, ReceiverStatus.Stage.Connecting, codec = null),
+                ReceiverStatus(receiver, ReceiverStatus.Stage.Connecting),
             ),
             bufferFrames = null,
             sampleRate = receiver.preferredSampleRate,

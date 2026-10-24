@@ -207,7 +207,6 @@ fun ReceiverDetailsScreen(
                             when {
                                 !caps.isAirPlay2Capable && !caps.supportsAirPlay2 -> "No"
                                 airPlayVersion == AirPlayVersion.AIRPLAY_1 -> "Yes — AirPlay 1 chosen in Settings"
-                                airPlayVersion == AirPlayVersion.AIRPLAY_2 -> "Yes — streams over AirPlay 2"
                                 !caps.supportsAirPlay2 -> "Yes — streams over AirPlay 1"
                                 airPlay1Only -> "Yes — AirPlay 1, after AirPlay 2 failed here"
                                 else -> "Yes — streams over AirPlay 2"

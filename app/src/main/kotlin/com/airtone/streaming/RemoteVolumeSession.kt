@@ -23,6 +23,8 @@ import kotlin.math.roundToInt
  */
 class RemoteVolumeSession(
     context: Context,
+    /** What is captured: "All audio" or the app's name. */
+    private val title: String,
     label: String,
     initialLevel: Int,
     private val onStopRequested: () -> Unit,
@@ -122,7 +124,7 @@ class RemoteVolumeSession(
     }
 
     private fun metadataFor(label: String): MediaMetadata = MediaMetadata.Builder()
-        .putString(MediaMetadata.METADATA_KEY_TITLE, "System audio")
+        .putString(MediaMetadata.METADATA_KEY_TITLE, title)
         .putString(MediaMetadata.METADATA_KEY_ARTIST, label)
         .build()
 

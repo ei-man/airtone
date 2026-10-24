@@ -1,6 +1,5 @@
 package com.airtone.streaming
 
-import com.airtone.model.AudioCodec
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverSession
 import com.airtone.model.ReceiverStatus
@@ -32,10 +31,6 @@ class ReceiverLink(receiver: Receiver, volumeLevel: Int) {
 
     @Volatile
     var stage: ReceiverStatus.Stage = ReceiverStatus.Stage.Connecting
-
-    /** The format it streams in; null until a session is up. */
-    @Volatile
-    var negotiatedCodec: AudioCodec? = null
 
     /** 1 or 2 for a live RAOP session; null for DLNA or before one is up. */
     @Volatile

@@ -4,8 +4,6 @@ package com.airtone.model
 data class ReceiverStatus(
     val receiver: Receiver,
     val stage: Stage,
-    /** The format negotiated with this receiver; null until its handshake finishes. */
-    val codec: AudioCodec?,
 ) {
     /** True while this receiver is, or is meant to be, playing. */
     val isLive: Boolean get() = stage !is Stage.Failed

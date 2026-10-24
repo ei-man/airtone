@@ -37,6 +37,8 @@ class DlnaSession(
     /** Trim on the leading silence, for the renderer's own latency. */
     private val offsetMillis: Int = 0,
     private val onLinkFailure: (Throwable) -> Unit = {},
+    /** What the renderer shows as playing: the phone's name. */
+    private val title: String = "AirTone",
 ) : ReceiverSession {
 
     private val endpoint: DlnaEndpoint =
@@ -104,7 +106,7 @@ class DlnaSession(
         running = true
         var told = false
         try {
-            transport.setUri(streamUrl, Didl.audioItem("AirTone", streamUrl))
+            transport.setUri(streamUrl, Didl.audioItem(title, streamUrl))
             setVolumeLevel(initialVolumeLevel)
             transport.play()
             told = true

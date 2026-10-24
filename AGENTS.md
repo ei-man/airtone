@@ -138,6 +138,8 @@ dropped.
   receiver decodes it, while an advertised PCM can't be trusted: a Sonos One
   completes the L16 handshake and plays silence. A receiver without ALAC is
   refused (`Capabilities.offersAlac`). DLNA's WAV is the only PCM.
+- **RSA (`et=1`):** no known speaker needs it, so after touching the AirPlay 1
+  send path run `ShairportSyncInteropTest`.
 - **Link failures:** a keep-alive timeout alone never ends a session. A
   hang-up, a failed send, or two minutes of total silence reconnects
   (`RaopSession.startKeepAlive`).
