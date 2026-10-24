@@ -87,6 +87,7 @@ fun SwitchPanelSample(case: SpeakerListCase) {
             SwitchPanelContent(
                 receivers = receiversFor(case),
                 controls = sampleControls(case),
+                capture = sampleCaptureSource(case),
                 onDismiss = {},
             )
         }

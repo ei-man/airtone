@@ -38,6 +38,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
 import com.airtone.MainActivity
 import com.airtone.model.Receiver
+import com.airtone.ui.capture.CaptureSourceControls
+import com.airtone.ui.capture.CaptureSourceRow
+import com.airtone.ui.capture.captureSourceControls
 import com.airtone.ui.permission.LocalNetworkPermission
 import com.airtone.ui.session.StreamingLaunchHost
 import com.airtone.ui.speakers.SpeakerControls
@@ -96,10 +99,13 @@ class SwitchReceiverActivity : ComponentActivity() {
                         },
                     )
 
+                    val capture = captureSourceControls(launch, streaming = controls.session.isActive)
+
                     if (picking) {
                         SwitchPanel(
                             receivers = receivers,
                             controls = controls,
+                            capture = capture,
                             onDismiss = ::finish,
                         )
                     }
@@ -120,13 +126,14 @@ class SwitchReceiverActivity : ComponentActivity() {
 private fun SwitchPanel(
     receivers: List<Receiver>,
     controls: SpeakerControls,
+    capture: CaptureSourceControls,
     onDismiss: () -> Unit,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        SwitchPanelContent(receivers, controls, onDismiss)
+        SwitchPanelContent(receivers, controls, capture, onDismiss)
     }
 }
 
@@ -135,6 +142,7 @@ private fun SwitchPanel(
 internal fun SwitchPanelContent(
     receivers: List<Receiver>,
     controls: SpeakerControls,
+    capture: CaptureSourceControls,
     onDismiss: () -> Unit,
 ) {
     Surface(
@@ -148,21 +156,16 @@ internal fun SwitchPanelContent(
     ) {
         Column(Modifier.padding(vertical = 24.dp)) {
             Text(
-                text = "Speakers",
+                text = "AirTone",
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Turn on a speaker to start streaming to it.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-            )
             Spacer(Modifier.height(16.dp))
+            if (!capture.locked) {
+                CaptureSourceRow(capture, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp))
+            }
             ScanTrack(scanning = receivers.isEmpty())
 
             if (receivers.isEmpty()) {

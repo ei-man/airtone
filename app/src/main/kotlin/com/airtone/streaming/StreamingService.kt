@@ -901,12 +901,15 @@ class StreamingService : Service() {
 
     /**
      * Looks the receiver up again, since a roam or DHCP renewal can move it.
-     * Falls back to the address already known.
+     * Falls back to the address already known. A listing without the session's
+     * protocol is skipped: taking it would quietly reconnect over the other one.
      */
     private fun resolveReceiver(previous: Receiver): Receiver = runBlocking {
         withTimeoutOrNull(RESOLVE_TIMEOUT_MILLIS) {
             container.discovery.receivers
-                .mapNotNull { list -> list.firstOrNull { it.id == previous.id } }
+                .mapNotNull { list ->
+                    list.firstOrNull { it.id == previous.id && previous.protocol in it.protocols }
+                }
                 .first()
                 .withProtocol(previous.preferredProtocol)
         } ?: previous.also {
