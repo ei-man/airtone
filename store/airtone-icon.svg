@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="18 18 72 72">
+  <!-- The launcher's visible 72 dp of the 108 dp adaptive canvas; paths from ic_launcher_foreground.xml. -->
+  <rect x="0" y="0" width="108" height="108" fill="#FFFFFF"/>
+  <g transform="translate(25.2 25.28) scale(2.5)" fill="none" stroke="#216C2A" stroke-linecap="round">
+    <path stroke-width="1.6" stroke-linejoin="round" d="M11.25,1.7 H18.25 A2,2 0 0 1 20.25,3.7 V17.3 A2,2 0 0 1 18.25,19.3 H15.6 M9.25,11 V3.7 A2,2 0 0 1 11.25,1.7"/>
+    <path stroke-width="1.6" d="M3.65,16.65 A3.95,3.95 0 0 1 7.6,20.6"/>
+    <path stroke-width="1.6" d="M3.65,13.05 A7.55,7.55 0 0 1 11.2,20.6"/>
+    <path fill="#216C2A" stroke="none" d="M3.65,20.6 m-1.05,0 a1.05,1.05 0 1 1,2.1 0 a1.05,1.05 0 1 1,-2.1 0"/>
+    <path stroke-width="1.2" stroke-linecap="butt" d="M14.75,6.3 m-1.15,0 a1.15,1.15 0 1 1,2.3 0 a1.15,1.15 0 1 1,-2.3 0"/>
+    <path stroke-width="1.2" stroke-linecap="butt" d="M14.75,13.25 m-2.7,0 a2.7,2.7 0 1 1,5.4 0 a2.7,2.7 0 1 1,-5.4 0"/>
+  </g>
+</svg>
