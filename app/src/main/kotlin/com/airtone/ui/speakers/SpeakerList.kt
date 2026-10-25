@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -780,20 +781,38 @@ private fun VolumeSlider(
     active: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Slider(
-        value = level.toFloat(),
-        onValueChange = { onChange(it.roundToInt()) },
-        valueRange = 0f..100f,
-        colors = if (active) {
-            SliderDefaults.colors()
-        } else {
-            SliderDefaults.colors(
-                thumbColor = scheme.outline,
-                activeTrackColor = scheme.outline,
+    val levelStyle = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Slider(
+            value = level.toFloat(),
+            onValueChange = { onChange(it.roundToInt()) },
+            valueRange = 0f..100f,
+            colors = if (active) {
+                SliderDefaults.colors()
+            } else {
+                SliderDefaults.colors(
+                    thumbColor = scheme.outline,
+                    activeTrackColor = scheme.outline,
+                )
+            },
+            modifier = Modifier.weight(1f).semantics { contentDescription = description },
+        )
+        // Sized for "100" with even-width digits, so the slider never shifts.
+        Box(contentAlignment = Alignment.CenterEnd, modifier = Modifier.padding(start = 12.dp)) {
+            Text(
+                text = "100",
+                style = levelStyle,
+                color = Color.Transparent,
+                modifier = Modifier.clearAndSetSemantics {},
             )
-        },
-        modifier = modifier.semantics { contentDescription = description },
-    )
+            Text(
+                text = level.toString(),
+                style = levelStyle,
+                color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+        }
+    }
 }
 
 private fun subtitleFor(
