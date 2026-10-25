@@ -149,6 +149,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.material3)
+    implementation(libs.material.color.utilities)
     // Not transitive from material3; Icons.* resolve from here.
     implementation(libs.compose.material.icons.core)
     implementation(libs.compose.ui.tooling.preview)

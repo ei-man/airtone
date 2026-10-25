@@ -19,6 +19,7 @@ import com.airtone.model.Protocol
 import com.airtone.model.ReconnectWindow
 import com.airtone.ui.theme.ThemeColor
 import com.airtone.ui.theme.ThemeMode
+import com.airtone.ui.theme.ThemeStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -58,6 +59,12 @@ class AirToneSettings(context: Context) {
 
     suspend fun setThemeWhenDark(mode: ThemeMode) {
         store.edit { it[THEME_WHEN_DARK] = mode.name }
+    }
+
+    val themeStyle: Flow<ThemeStyle> = store.data.map { ThemeStyle.fromName(it[THEME_STYLE]) }
+
+    suspend fun setThemeStyle(style: ThemeStyle) {
+        store.edit { it[THEME_STYLE] = style.name }
     }
 
     /** The colour behind [ThemeColor.CUSTOM], kept when another is chosen. */
@@ -252,6 +259,7 @@ class AirToneSettings(context: Context) {
         val CUSTOM_COLOR = intPreferencesKey("custom_color")
         val THEME_WHEN_LIGHT = stringPreferencesKey("theme_when_light")
         val THEME_WHEN_DARK = stringPreferencesKey("theme_when_dark")
+        val THEME_STYLE = stringPreferencesKey("theme_style")
         val BUFFER_DEPTH = stringPreferencesKey("buffer_depth")
         val RECONNECT_WINDOW = longPreferencesKey("reconnect_window_seconds")
         val SCALE_GROUP_VOLUME = booleanPreferencesKey("scale_group_volume")

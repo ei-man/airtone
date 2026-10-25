@@ -37,6 +37,7 @@ import com.airtone.capture.ConsentShortcutState
 import com.airtone.capture.InstalledApps
 import com.airtone.ui.RefreshOnResume
 import com.airtone.ui.session.StreamingLaunch
+import com.airtone.ui.theme.LocalBold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,8 +103,25 @@ fun CaptureSourceRow(controls: CaptureSourceControls, modifier: Modifier = Modif
     val count = if (hasApp) 3 else 2
 
     var explain by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    val colors = if (LocalBold.current) {
+        SegmentedButtonDefaults.colors(
+            activeContainerColor = scheme.primary,
+            activeContentColor = scheme.onPrimary,
+        )
+    } else {
+        SegmentedButtonDefaults.colors()
+    }
 
     Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+        if (controls.locked) {
+            Text(
+                text = "Stop streaming to choose another audio source.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier.weight(1f).testTag("capture_source"),
@@ -113,6 +131,7 @@ fun CaptureSourceRow(controls: CaptureSourceControls, modifier: Modifier = Modif
                     onClick = { controls.onSelect(CaptureSource.SystemAudio) },
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = count),
                     enabled = !controls.locked,
+                    colors = colors,
                     icon = {},
                     label = { SegmentLabel("All audio") },
                 )
@@ -121,6 +140,7 @@ fun CaptureSourceRow(controls: CaptureSourceControls, modifier: Modifier = Modif
                     onClick = controls.onChooseApp,
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = count),
                     enabled = !controls.locked,
+                    colors = colors,
                     icon = {},
                     label = { SegmentLabel("Choose app") },
                 )
@@ -130,6 +150,7 @@ fun CaptureSourceRow(controls: CaptureSourceControls, modifier: Modifier = Modif
                         onClick = { controls.onSelect(CaptureSource.App(appPackage)) },
                         shape = SegmentedButtonDefaults.itemShape(index = 2, count = count),
                         enabled = !controls.locked,
+                        colors = colors,
                         icon = {},
                         label = { SegmentLabel(appLabel) },
                     )
@@ -145,15 +166,6 @@ fun CaptureSourceRow(controls: CaptureSourceControls, modifier: Modifier = Modif
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-
-        if (controls.locked) {
-            Text(
-                text = "Stop streaming to send something else.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
         }
     }
 

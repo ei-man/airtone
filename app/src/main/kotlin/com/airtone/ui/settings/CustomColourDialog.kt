@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.airtone.ui.theme.AirToneTheme
 import com.airtone.ui.theme.ThemeColor
 import com.airtone.ui.theme.ThemeMode
+import com.airtone.ui.theme.ThemeStyle
 
 /**
  * Any colour, by hue, saturation and brightness or as hex. The dialog wears the
@@ -49,6 +50,7 @@ import com.airtone.ui.theme.ThemeMode
 internal fun CustomColourDialog(
     initial: Color,
     mode: ThemeMode,
+    style: ThemeStyle,
     onPick: (Color) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -67,7 +69,7 @@ internal fun CustomColourDialog(
     }
 
     val dark = mode.isDark
-    AirToneTheme(themeColor = ThemeColor.CUSTOM, customColor = picked, mode = mode) {
+    AirToneTheme(themeColor = ThemeColor.CUSTOM, customColor = picked, mode = mode, style = style) {
         val shown = MaterialTheme.colorScheme.primary
         AlertDialog(
             onDismissRequest = onDismiss,

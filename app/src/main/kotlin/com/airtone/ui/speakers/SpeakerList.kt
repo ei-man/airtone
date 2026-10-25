@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -63,6 +65,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.airtone.R
+import com.airtone.ui.theme.LocalBold
 import com.airtone.model.AirPlayVolume
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
@@ -126,7 +129,7 @@ fun SpeakerList(
 
         items(refused + others, key = { it.id }) { receiver ->
             SpeakerCard(
-                border = null,
+                playing = false,
                 modifier = Modifier.testTag("other_speaker"),
             ) {
                 row(receiver)
@@ -137,25 +140,60 @@ fun SpeakerList(
 
 @Composable
 private fun SpeakerCard(
-    border: BorderStroke?,
+    playing: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val color = MaterialTheme.colorScheme.surfaceContainer
-    if (border == null) {
-        Card(
+    val scheme = MaterialTheme.colorScheme
+    val bold = LocalBold.current
+    when {
+        playing && bold -> MaterialTheme(colorScheme = scheme.onPrimarySurface()) {
+            Card(
+                modifier = modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = scheme.primary),
+                content = content,
+            )
+        }
+
+        playing || bold -> OutlinedCard(
             modifier = modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = color),
+            colors = CardDefaults.outlinedCardColors(
+                containerColor = if (playing) scheme.surfaceContainer else scheme.surfaceContainerLowest,
+            ),
+            border = BorderStroke(1.dp, scheme.primary),
             content = content,
         )
-    } else {
-        OutlinedCard(
+
+        else -> Card(
             modifier = modifier.fillMaxWidth(),
-            colors = CardDefaults.outlinedCardColors(containerColor = color),
-            border = border,
+            colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
             content = content,
         )
     }
+}
+
+/**
+ * The scheme turned inside out for content on [ColorScheme.primary], so stock
+ * switches, sliders and chips stay readable there.
+ */
+private fun ColorScheme.onPrimarySurface(): ColorScheme {
+    val on = onPrimary
+    val base = primary
+    return copy(
+        primary = on,
+        onPrimary = base,
+        secondaryContainer = lerp(base, on, 0.25f),
+        onSecondaryContainer = on,
+        surface = base,
+        surfaceContainer = base,
+        surfaceContainerHighest = lerp(base, on, 0.2f),
+        onSurface = on,
+        onSurfaceVariant = lerp(base, on, 0.8f),
+        outline = lerp(base, on, 0.6f),
+        outlineVariant = lerp(base, on, 0.3f),
+        // The words say what went wrong; red on the accent wouldn't read.
+        error = on,
+    )
 }
 
 /** What switching this row on would do, once it is not already on. */
@@ -193,16 +231,16 @@ private fun PlayingPanel(
     groupLevel: Int?,
     row: @Composable (Receiver) -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
     var explainVolumeModes by remember { mutableStateOf(false) }
     if (explainVolumeModes) {
         VolumeModeDialog(onDismiss = { explainVolumeModes = false })
     }
 
     SpeakerCard(
-        border = BorderStroke(1.dp, scheme.primary),
+        playing = true,
         modifier = Modifier.testTag("speaker_group"),
     ) {
+        val scheme = MaterialTheme.colorScheme
         if (groupLevel != null) {
             SpeakerListItem(
                 name = "Active speakers",

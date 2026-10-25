@@ -8,8 +8,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -70,10 +72,39 @@ enum class ThemeMode(val label: String) {
     }
 }
 
-/** The settings swatch: the primary the choice gives in this mode. */
+/**
+ * How the colour spreads over the app: AirTone's own recipe ([Schemes]), the
+ * same with bolder speaker cards, or one of Google's ([GoogleSchemes]).
+ */
+enum class ThemeStyle(val label: String, internal val boldCards: Boolean = false) {
+    AIRTONE("AirTone"),
+    AIRTONE_BOLD("AirTone Bold", boldCards = true),
+    TONAL_SPOT("Tonal spot"),
+    NEUTRAL("Neutral"),
+    VIBRANT("Vibrant"),
+    EXPRESSIVE("Expressive"),
+    RAINBOW("Rainbow"),
+    FRUIT_SALAD("Fruit salad"),
+    MONOCHROME("Monochrome"),
+    FIDELITY("Fidelity"),
+    CONTENT("Content"),
+    ;
+
+    companion object {
+        val DEFAULT = AIRTONE
+
+        fun fromName(name: String?): ThemeStyle =
+            entries.firstOrNull { it.name == name } ?: DEFAULT
+    }
+}
+
+/** AirTone Bold: the accent fills what the classic style only tints. */
+internal val LocalBold = staticCompositionLocalOf { false }
+
+/** The settings swatch: the primary the choice gives in this mode and style. */
 @Composable
-fun ThemeColor.swatch(customColor: Color, mode: ThemeMode): Color =
-    colorScheme(this, customColor, mode).primary
+fun ThemeColor.swatch(customColor: Color, mode: ThemeMode, style: ThemeStyle): Color =
+    colorScheme(this, customColor, mode, style).primary
 
 /** The theme as chosen in settings. */
 @Composable
@@ -83,7 +114,8 @@ fun AirToneTheme(settings: AirToneSettings, content: @Composable () -> Unit) {
         .collectAsStateWithLifecycle(initialValue = ThemeColor.DEFAULT_CUSTOM)
     val whenLight by settings.themeWhenLight.collectAsStateWithLifecycle(initialValue = ThemeMode.WHEN_LIGHT)
     val whenDark by settings.themeWhenDark.collectAsStateWithLifecycle(initialValue = ThemeMode.WHEN_DARK)
-    AirToneTheme(themeColor, customColor, if (isSystemInDarkTheme()) whenDark else whenLight, content)
+    val style by settings.themeStyle.collectAsStateWithLifecycle(initialValue = ThemeStyle.DEFAULT)
+    AirToneTheme(themeColor, customColor, if (isSystemInDarkTheme()) whenDark else whenLight, style, content)
 }
 
 /**
@@ -97,23 +129,41 @@ fun AirToneTheme(
     themeColor: ThemeColor = ThemeColor.DEFAULT,
     customColor: Color = ThemeColor.DEFAULT_CUSTOM,
     mode: ThemeMode = ThemeMode.phone(),
+    style: ThemeStyle = ThemeStyle.DEFAULT,
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(colorScheme = colorScheme(themeColor, customColor, mode)) {
-        Box(Modifier.semantics { testTagsAsResourceId = true }) {
-            content()
+    MaterialTheme(colorScheme = colorScheme(themeColor, customColor, mode, style)) {
+        CompositionLocalProvider(LocalBold provides style.boldCards) {
+            Box(Modifier.semantics { testTagsAsResourceId = true }) {
+                content()
+            }
         }
     }
 }
 
+/** The scheme for a seed, apart from Midnight black, which [onBlack] adds. */
+internal fun schemeFor(seed: Color, style: ThemeStyle, dark: Boolean): ColorScheme = when (style) {
+    ThemeStyle.AIRTONE, ThemeStyle.AIRTONE_BOLD -> if (dark) Schemes.dark(seed) else Schemes.light(seed)
+    else -> GoogleSchemes.of(seed, style, dark)
+}
+
 @Composable
-private fun colorScheme(themeColor: ThemeColor, customColor: Color, mode: ThemeMode): ColorScheme {
+private fun colorScheme(
+    themeColor: ThemeColor,
+    customColor: Color,
+    mode: ThemeMode,
+    style: ThemeStyle,
+): ColorScheme {
     val dark = mode.isDark
     val seed = if (themeColor == ThemeColor.CUSTOM) customColor else themeColor.seed
-    val scheme = if (seed == null) {
-        wallpaperScheme(dark)
-    } else {
-        remember(seed, dark) { if (dark) Schemes.dark(seed) else Schemes.light(seed) }
+    val scheme = when {
+        seed != null -> remember(seed, style, dark) { schemeFor(seed, style, dark) }
+        // The phone's own scheme already is a style, so AirTone's leaves it be.
+        style == ThemeStyle.AIRTONE || style == ThemeStyle.AIRTONE_BOLD -> wallpaperScheme(dark)
+        else -> {
+            val wallpaperSeed = wallpaperSeed()
+            remember(wallpaperSeed, style, dark) { schemeFor(wallpaperSeed, style, dark) }
+        }
     }
     return if (mode == ThemeMode.BLACK) scheme.onBlack() else scheme
 }
@@ -123,6 +173,7 @@ private fun colorScheme(themeColor: ThemeColor, customColor: Color, mode: ThemeM
  * instead of going black too, so cards and sheets still stand off it.
  */
 internal fun ColorScheme.onBlack() = copy(
+    onPrimary = Color.Black,
     background = Color.Black,
     surface = Color.Black,
     surfaceDim = Color.Black,
@@ -133,7 +184,7 @@ internal fun ColorScheme.onBlack() = copy(
     surfaceContainerHighest = surfaceContainerHigh,
 )
 
-/** Material You. The version guard is for lint; minSdk already covers it. */
+/** Material You. The version guards are for lint; minSdk already covers them. */
 @Composable
 private fun wallpaperScheme(darkTheme: Boolean) = when {
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
@@ -143,4 +194,12 @@ private fun wallpaperScheme(darkTheme: Boolean) = when {
 
     darkTheme -> Schemes.dark(ThemeColor.AMBER.seed!!)
     else -> Schemes.light(ThemeColor.AMBER.seed!!)
+}
+
+/** The wallpaper's accent at mid tone, close to the seed the phone used. */
+@Composable
+private fun wallpaperSeed(): Color = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    Color(LocalContext.current.getColor(android.R.color.system_accent1_500))
+} else {
+    ThemeColor.AMBER.seed!!
 }

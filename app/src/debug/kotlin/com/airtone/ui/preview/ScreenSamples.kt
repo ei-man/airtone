@@ -26,6 +26,7 @@ import com.airtone.ui.switcher.SwitchPanelContent
 import com.airtone.ui.theme.AirToneTheme
 import com.airtone.ui.theme.ThemeColor
 import com.airtone.ui.theme.ThemeMode
+import com.airtone.ui.theme.ThemeStyle
 
 /**
  * The speaker list on the main screen and the Quick Settings panel, in the
@@ -67,8 +68,9 @@ fun ReceiverListSample(
     case: SpeakerListCase,
     themeColor: ThemeColor = ThemeColor.MATCH_WALLPAPER,
     mode: ThemeMode = ThemeMode.DARK,
+    style: ThemeStyle = ThemeStyle.DEFAULT,
 ) {
-    AirToneTheme(themeColor = themeColor, mode = mode) {
+    AirToneTheme(themeColor = themeColor, mode = mode, style = style) {
         ReceiverListScreen(
             state = DiscoveryUiState.Receivers(receiversFor(case)),
             controls = sampleControls(case),
@@ -90,8 +92,9 @@ fun SwitchPanelSample(
     case: SpeakerListCase,
     themeColor: ThemeColor = ThemeColor.MATCH_WALLPAPER,
     mode: ThemeMode = ThemeMode.DARK,
+    style: ThemeStyle = ThemeStyle.DEFAULT,
 ) {
-    AirToneTheme(themeColor = themeColor, mode = mode) {
+    AirToneTheme(themeColor = themeColor, mode = mode, style = style) {
         Box(
             modifier = Modifier.fillMaxSize().background(Color(0xCC000000)),
             contentAlignment = Alignment.Center,

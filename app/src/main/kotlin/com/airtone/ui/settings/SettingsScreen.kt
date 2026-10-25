@@ -67,6 +67,7 @@ import com.airtone.ui.switcher.SwitchTileService
 import com.airtone.ui.switcher.TileAddedDialog
 import com.airtone.ui.theme.ThemeColor
 import com.airtone.ui.theme.ThemeMode
+import com.airtone.ui.theme.ThemeStyle
 import com.airtone.ui.theme.swatch
 import java.time.Instant
 import java.time.ZoneId
@@ -104,6 +105,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
     val themeWhenDark by settings.themeWhenDark
         .collectAsStateWithLifecycle(initialValue = ThemeMode.WHEN_DARK)
     val themeMode = if (isSystemInDarkTheme()) themeWhenDark else themeWhenLight
+    val themeStyle by settings.themeStyle.collectAsStateWithLifecycle(initialValue = ThemeStyle.DEFAULT)
     var tileAdded by remember { mutableStateOf(false) }
     var explainingVolumeKeys by remember { mutableStateOf(false) }
 
@@ -147,6 +149,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 current = themeColor,
                 customColor = customColor,
                 mode = themeMode,
+                style = themeStyle,
                 onSelect = { colour ->
                     if (colour == ThemeColor.CUSTOM) {
                         pickingColour = true
@@ -159,6 +162,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 CustomColourDialog(
                     initial = customColor,
                     mode = themeMode,
+                    style = themeStyle,
                     onPick = { colour ->
                         pickingColour = false
                         scope.launch { settings.setCustomColor(colour) }
@@ -175,16 +179,28 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
             )
-            ThemeDropdown(
+            ChoiceDropdown(
+                title = "Style",
+                tag = "setting_theme_style",
+                current = themeStyle,
+                options = ThemeStyle.entries,
+                label = { it.label },
+                onSelect = { scope.launch { settings.setThemeStyle(it) } },
+            )
+            ChoiceDropdown(
                 title = "When the phone is light",
                 tag = "setting_theme_when_light",
                 current = themeWhenLight,
+                options = ThemeMode.entries,
+                label = { it.label },
                 onSelect = { scope.launch { settings.setThemeWhenLight(it) } },
             )
-            ThemeDropdown(
+            ChoiceDropdown(
                 title = "When the phone is dark",
                 tag = "setting_theme_when_dark",
                 current = themeWhenDark,
+                options = ThemeMode.entries,
+                label = { it.label },
                 onSelect = { scope.launch { settings.setThemeWhenDark(it) } },
             )
 
@@ -396,6 +412,7 @@ private fun ColourPicker(
     current: ThemeColor,
     customColor: Color,
     mode: ThemeMode,
+    style: ThemeStyle,
     onSelect: (ThemeColor) -> Unit,
 ) {
     Row(
@@ -406,7 +423,7 @@ private fun ColourPicker(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ThemeColor.entries.forEach { colour ->
-            val swatch = colour.swatch(customColor, mode)
+            val swatch = colour.swatch(customColor, mode, style)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.width(64.dp),
@@ -462,12 +479,15 @@ private val RAINBOW = Brush.sweepGradient((0..6).map { Color.hsv(it * 60f % 360f
 private fun contentColorOn(background: Color): Color =
     if (background.luminance() > 0.5f) Color.Black else Color.White
 
+/** [tag] goes on the row; each option gets it with its name appended. */
 @Composable
-private fun ThemeDropdown(
+private fun <T : Enum<T>> ChoiceDropdown(
     title: String,
     tag: String,
-    current: ThemeMode,
-    onSelect: (ThemeMode) -> Unit,
+    current: T,
+    options: List<T>,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -481,7 +501,7 @@ private fun ThemeDropdown(
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Spacer(Modifier.size(2.dp))
             Text(
-                text = current.label,
+                text = label(current),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -491,17 +511,17 @@ private fun ThemeDropdown(
             onDismissRequest = { open = false },
             offset = DpOffset(16.dp, 0.dp),
         ) {
-            ThemeMode.entries.forEach { mode ->
+            options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(mode.label) },
+                    text = { Text(label(option)) },
                     onClick = {
                         open = false
-                        onSelect(mode)
+                        onSelect(option)
                     },
                     leadingIcon = {
-                        if (mode == current) Icon(Icons.Default.Check, contentDescription = null)
+                        if (option == current) Icon(Icons.Default.Check, contentDescription = null)
                     },
-                    modifier = Modifier.testTag("${tag}_${mode.name.lowercase()}"),
+                    modifier = Modifier.testTag("${tag}_${option.name.lowercase()}"),
                 )
             }
         }
