@@ -1,6 +1,8 @@
 package com.airtone.settings
 
 import android.content.Context
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -16,6 +18,7 @@ import com.airtone.model.BufferDepth
 import com.airtone.model.Protocol
 import com.airtone.model.ReconnectWindow
 import com.airtone.ui.theme.ThemeColor
+import com.airtone.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -40,6 +43,32 @@ class AirToneSettings(context: Context) {
 
     suspend fun setThemeColor(color: ThemeColor) {
         store.edit { it[THEME_COLOR] = color.name }
+    }
+
+    /** The theme while the phone is light, which may well be dark. */
+    val themeWhenLight: Flow<ThemeMode> =
+        store.data.map { ThemeMode.fromName(it[THEME_WHEN_LIGHT], ThemeMode.WHEN_LIGHT) }
+
+    suspend fun setThemeWhenLight(mode: ThemeMode) {
+        store.edit { it[THEME_WHEN_LIGHT] = mode.name }
+    }
+
+    val themeWhenDark: Flow<ThemeMode> =
+        store.data.map { ThemeMode.fromName(it[THEME_WHEN_DARK], ThemeMode.WHEN_DARK) }
+
+    suspend fun setThemeWhenDark(mode: ThemeMode) {
+        store.edit { it[THEME_WHEN_DARK] = mode.name }
+    }
+
+    /** The colour behind [ThemeColor.CUSTOM], kept when another is chosen. */
+    val customColor: Flow<Color> =
+        store.data.map { prefs -> prefs[CUSTOM_COLOR]?.let(::Color) ?: ThemeColor.DEFAULT_CUSTOM }
+
+    suspend fun setCustomColor(color: Color) {
+        store.edit {
+            it[CUSTOM_COLOR] = color.toArgb()
+            it[THEME_COLOR] = ThemeColor.CUSTOM.name
+        }
     }
 
     /** The screen-capture explanation is shown once; the system dialog, every session. */
@@ -220,6 +249,9 @@ class AirToneSettings(context: Context) {
         val CAPTURE_EXPLAINED = booleanPreferencesKey("capture_explained")
         val MICROPHONE_ASKED = booleanPreferencesKey("microphone_asked")
         val THEME_COLOR = stringPreferencesKey("theme_color")
+        val CUSTOM_COLOR = intPreferencesKey("custom_color")
+        val THEME_WHEN_LIGHT = stringPreferencesKey("theme_when_light")
+        val THEME_WHEN_DARK = stringPreferencesKey("theme_when_dark")
         val BUFFER_DEPTH = stringPreferencesKey("buffer_depth")
         val RECONNECT_WINDOW = longPreferencesKey("reconnect_window_seconds")
         val SCALE_GROUP_VOLUME = booleanPreferencesKey("scale_group_volume")

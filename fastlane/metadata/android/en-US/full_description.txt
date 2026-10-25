@@ -1,0 +1,17 @@
+<p>AirTone plays whatever your phone is playing on the speakers on your Wi-Fi: AirPlay 2 and AirPlay 1 receivers (AV receivers, Sonos, shairport-sync and the like) and UPnP/DLNA renderers such as smart TVs. Several speakers can play together, in sync.</p>
+
+<ul>
+<li><b>Any app, or just one.</b> Stream everything the phone plays, or pick a single app.</li>
+<li><b>Several speakers at once</b>, kept in step on one shared clock, with a volume slider for each.</li>
+<li><b>Lossless.</b> ALAC over AirPlay, uncompressed WAV over DLNA.</li>
+<li><b>Quick Settings tile</b>, to start streaming in two taps without opening the app.</li>
+<li><b>Volume keys</b> control the speakers, even while the app you're streaming is on screen. Needs an accessibility permission.</li>
+<li><b>No screen-sharing prompt</b> once it's set up through adb or Shizuku.</li>
+<li><b>Private.</b> No accounts, no servers, no tracking.</li>
+</ul>
+
+<p><b>Requirements:</b> Android 14 or newer, and speakers on the same network as the phone.</p>
+
+<p>Android asks for permission to share your screen each time you start: it is the only permission Android offers for recording app audio, and AirTone never looks at the screen. For the same reason it asks for the microphone permission, but never turns the microphone on.</p>
+
+<p><b>Not supported:</b> AirPlay 2 speakers that require HomeKit pairing or a PIN, or that only accept PTP timing (many of these still work over AirPlay 1, which AirTone falls back to); video, screen mirroring and photos; apps that block audio capture, mostly for copy-protected content.</p>

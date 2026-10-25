@@ -48,7 +48,6 @@ import com.airtone.ui.speakers.SpeakerControls
 import com.airtone.ui.speakers.SpeakerList
 import com.airtone.ui.speakers.speakerControls
 import com.airtone.ui.theme.AirToneTheme
-import com.airtone.ui.theme.ThemeColor
 
 /**
  * The speaker picker, opened from the notification's "Switch" and from the
@@ -76,9 +75,7 @@ class SwitchReceiverActivity : ComponentActivity() {
         }
 
         setContent {
-            val themeColor by container.settings.themeColor
-                .collectAsStateWithLifecycle(initialValue = ThemeColor.DEFAULT)
-            AirToneTheme(themeColor = themeColor) {
+            AirToneTheme(container.settings) {
                 val receivers by container.discovery.receivers
                     .collectAsStateWithLifecycle(initialValue = emptyList())
 

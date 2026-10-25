@@ -8,19 +8,17 @@
       light-on-dark, so too pale a green loses the wavefront arcs and the
       tweeter ring at launcher size.
 
-      This is FOREST_PALETTE's light `primary` verbatim, so the icon is the same
-      colour as the Forest swatch in settings rather than an approximation of
-      it. Re-read it from Palettes.kt if the palettes are ever regenerated -
-      nothing enforces the match. At 6.5:1 on white it clears the 3:1 wanted for
-      shapes this thin with room to spare, so if it ever needs adjusting the
-      constraint is hue, not contrast.
+      ThemeColor.FOREST's seed, which is also its light `primary`, so the icon is
+      the colour of the Forest swatch in settings (SchemesTest holds them
+      together). At 6.5:1 on white it clears the 3:1 wanted for shapes this thin
+      with room to spare, so if it ever needs adjusting the constraint is hue,
+      not contrast.
     -->
     <color name="ic_launcher_foreground">#216C2A</color>
 
     <!--
-      AMBER_PALETTE's `background`, verbatim: Amber is ThemeColor.DEFAULT, and
-      the splash cannot do better than the default - it is drawn before the
-      process exists, so the palette in DataStore is unreadable from here.
+      A warm near-white. The splash is drawn before the process exists, so the
+      colour chosen in settings is unreadable from here.
     -->
     <color name="window_background">#FFF8F4</color>
 </resources>

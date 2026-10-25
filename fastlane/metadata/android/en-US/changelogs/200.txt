@@ -1,0 +1,4 @@
+First public release.
+- Stream all phone audio, or a single app, to AirPlay 2, AirPlay 1 and DLNA speakers
+- Several speakers at once, in sync, with a volume slider for each
+- Quick Settings tile to start streaming without opening the app

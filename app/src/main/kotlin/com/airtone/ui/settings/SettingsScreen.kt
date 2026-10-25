@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,7 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
@@ -50,6 +55,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
@@ -60,6 +66,7 @@ import com.airtone.model.ReconnectWindow
 import com.airtone.ui.switcher.SwitchTileService
 import com.airtone.ui.switcher.TileAddedDialog
 import com.airtone.ui.theme.ThemeColor
+import com.airtone.ui.theme.ThemeMode
 import com.airtone.ui.theme.swatch
 import java.time.Instant
 import java.time.ZoneId
@@ -89,7 +96,16 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
         .collectAsStateWithLifecycle(initialValue = false)
     val themeColor by settings.themeColor
         .collectAsStateWithLifecycle(initialValue = ThemeColor.DEFAULT)
+    val customColor by settings.customColor
+        .collectAsStateWithLifecycle(initialValue = ThemeColor.DEFAULT_CUSTOM)
+    var pickingColour by remember { mutableStateOf(false) }
+    val themeWhenLight by settings.themeWhenLight
+        .collectAsStateWithLifecycle(initialValue = ThemeMode.WHEN_LIGHT)
+    val themeWhenDark by settings.themeWhenDark
+        .collectAsStateWithLifecycle(initialValue = ThemeMode.WHEN_DARK)
+    val themeMode = if (isSystemInDarkTheme()) themeWhenDark else themeWhenLight
     var tileAdded by remember { mutableStateOf(false) }
+    var explainingVolumeKeys by remember { mutableStateOf(false) }
 
     // Off the main thread: megabytes of file.
     val exportLauncher = rememberLauncherForActivityResult(
@@ -129,7 +145,47 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
             )
             ColourPicker(
                 current = themeColor,
-                onSelect = { colour -> scope.launch { settings.setThemeColor(colour) } },
+                customColor = customColor,
+                mode = themeMode,
+                onSelect = { colour ->
+                    if (colour == ThemeColor.CUSTOM) {
+                        pickingColour = true
+                    } else {
+                        scope.launch { settings.setThemeColor(colour) }
+                    }
+                },
+            )
+            if (pickingColour) {
+                CustomColourDialog(
+                    initial = customColor,
+                    mode = themeMode,
+                    onPick = { colour ->
+                        pickingColour = false
+                        scope.launch { settings.setCustomColor(colour) }
+                    },
+                    onDismiss = { pickingColour = false },
+                )
+            }
+
+            HorizontalDivider(Modifier.padding(top = 16.dp))
+
+            Text(
+                text = "Theme",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+            )
+            ThemeDropdown(
+                title = "When the phone is light",
+                tag = "setting_theme_when_light",
+                current = themeWhenLight,
+                onSelect = { scope.launch { settings.setThemeWhenLight(it) } },
+            )
+            ThemeDropdown(
+                title = "When the phone is dark",
+                tag = "setting_theme_when_dark",
+                current = themeWhenDark,
+                onSelect = { scope.launch { settings.setThemeWhenDark(it) } },
             )
 
             HorizontalDivider(Modifier.padding(top = 16.dp))
@@ -144,6 +200,18 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                     scope.launch { settings.setSilenceThisPhone(enabled) }
                 },
             )
+
+            HorizontalDivider()
+
+            ActionRow(
+                title = "Volume buttons",
+                description = "Your phone's volume buttons control the speakers while you " +
+                    "stream. Tap here if they don't.",
+                tag = "setting_volume_buttons",
+                onClick = { explainingVolumeKeys = true },
+            )
+
+            if (explainingVolumeKeys) VolumeKeyHelpDialog(onDismiss = { explainingVolumeKeys = false })
 
             HorizontalDivider()
 
@@ -324,7 +392,12 @@ private fun exportFileName(): String {
 
 /** Colour swatches; the tick on the selected one helps anyone colour-blind. */
 @Composable
-private fun ColourPicker(current: ThemeColor, onSelect: (ThemeColor) -> Unit) {
+private fun ColourPicker(
+    current: ThemeColor,
+    customColor: Color,
+    mode: ThemeMode,
+    onSelect: (ThemeColor) -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -333,7 +406,7 @@ private fun ColourPicker(current: ThemeColor, onSelect: (ThemeColor) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ThemeColor.entries.forEach { colour ->
-            val swatch = colour.swatch()
+            val swatch = colour.swatch(customColor, mode)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.width(64.dp),
@@ -342,7 +415,7 @@ private fun ColourPicker(current: ThemeColor, onSelect: (ThemeColor) -> Unit) {
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(swatch)
+                        .background(if (colour == ThemeColor.CUSTOM) RAINBOW else SolidColor(swatch))
                         .border(
                             width = if (colour == current) 3.dp else 1.dp,
                             color = if (colour == current) {
@@ -362,6 +435,12 @@ private fun ColourPicker(current: ThemeColor, onSelect: (ThemeColor) -> Unit) {
                             imageVector = Icons.Default.Check,
                             contentDescription = null,
                             tint = contentColorOn(swatch),
+                            // On the rainbow, inside a dot of the colour picked.
+                            modifier = if (colour == ThemeColor.CUSTOM) {
+                                Modifier.size(28.dp).clip(CircleShape).background(swatch).padding(4.dp)
+                            } else {
+                                Modifier
+                            },
                         )
                     }
                 }
@@ -377,9 +456,57 @@ private fun ColourPicker(current: ThemeColor, onSelect: (ThemeColor) -> Unit) {
     }
 }
 
+private val RAINBOW = Brush.sweepGradient((0..6).map { Color.hsv(it * 60f % 360f, 0.85f, 1f) })
+
 /** Black or white, whichever shows on [background] (sRGB relative luminance). */
 private fun contentColorOn(background: Color): Color =
     if (background.luminance() > 0.5f) Color.Black else Color.White
+
+@Composable
+private fun ThemeDropdown(
+    title: String,
+    tag: String,
+    current: ThemeMode,
+    onSelect: (ThemeMode) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(tag)
+                .clickable { open = true }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.size(2.dp))
+            Text(
+                text = current.label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            offset = DpOffset(16.dp, 0.dp),
+        ) {
+            ThemeMode.entries.forEach { mode ->
+                DropdownMenuItem(
+                    text = { Text(mode.label) },
+                    onClick = {
+                        open = false
+                        onSelect(mode)
+                    },
+                    leadingIcon = {
+                        if (mode == current) Icon(Icons.Default.Check, contentDescription = null)
+                    },
+                    modifier = Modifier.testTag("${tag}_${mode.name.lowercase()}"),
+                )
+            }
+        }
+    }
+}
 
 /** [tag] goes on the radio, as on the switch below. */
 @Composable

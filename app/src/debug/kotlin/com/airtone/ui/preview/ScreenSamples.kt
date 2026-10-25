@@ -25,6 +25,7 @@ import com.airtone.ui.speakers.SpeakerControls
 import com.airtone.ui.switcher.SwitchPanelContent
 import com.airtone.ui.theme.AirToneTheme
 import com.airtone.ui.theme.ThemeColor
+import com.airtone.ui.theme.ThemeMode
 
 /**
  * The speaker list on the main screen and the Quick Settings panel, in the
@@ -60,10 +61,14 @@ enum class SpeakerListCase {
     FAILED,
 }
 
-/** Draws [case], dark and from the wallpaper; change either argument to see others. */
+/** Draws [case], dark and from the wallpaper unless told otherwise. */
 @Composable
-fun ReceiverListSample(case: SpeakerListCase) {
-    AirToneTheme(themeColor = ThemeColor.MATCH_WALLPAPER, darkTheme = true) {
+fun ReceiverListSample(
+    case: SpeakerListCase,
+    themeColor: ThemeColor = ThemeColor.MATCH_WALLPAPER,
+    mode: ThemeMode = ThemeMode.DARK,
+) {
+    AirToneTheme(themeColor = themeColor, mode = mode) {
         ReceiverListScreen(
             state = DiscoveryUiState.Receivers(receiversFor(case)),
             controls = sampleControls(case),
@@ -81,8 +86,12 @@ fun ReceiverListSample(case: SpeakerListCase) {
  * for the shade behind it.
  */
 @Composable
-fun SwitchPanelSample(case: SpeakerListCase) {
-    AirToneTheme(themeColor = ThemeColor.MATCH_WALLPAPER, darkTheme = true) {
+fun SwitchPanelSample(
+    case: SpeakerListCase,
+    themeColor: ThemeColor = ThemeColor.MATCH_WALLPAPER,
+    mode: ThemeMode = ThemeMode.DARK,
+) {
+    AirToneTheme(themeColor = themeColor, mode = mode) {
         Box(
             modifier = Modifier.fillMaxSize().background(Color(0xCC000000)),
             contentAlignment = Alignment.Center,
@@ -127,7 +136,7 @@ private fun sampleCaptureSource(case: SpeakerListCase) = CaptureSourceControls(
     asksConsent = true,
     selected = if (case == SpeakerListCase.EMPTY) null else CaptureSource.App(MUSIC_APP),
     lastAppPackage = if (case == SpeakerListCase.EMPTY) null else MUSIC_APP,
-    lastAppLabel = if (case == SpeakerListCase.EMPTY) null else "Music",
+    lastAppLabel = if (case == SpeakerListCase.EMPTY) null else "Music app",
     locked = sessionFor(case).isActive,
     onSelect = {},
     onChooseApp = {},
