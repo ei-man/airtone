@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
@@ -31,6 +32,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,11 +56,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -254,48 +256,38 @@ private fun PlayingPanel(
                     )
                 },
                 // By the title: on the slider row it would cost a third of the slider.
-                nameBadge = {
-                    Spacer(Modifier.width(8.dp))
-                    IconButton(
-                        onClick = { explainVolumeModes = true },
-                        modifier = Modifier.testTag("explain_volume_modes"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = "What Same and Different mean",
-                            tint = scheme.onSurfaceVariant,
-                        )
-                    }
-                },
                 slider = {
+                    VolumeSlider(
+                        level = groupLevel,
+                        description = "Volume for all speakers",
+                        onChange = { controls.onGroupVolumeChange(it, controls.scaleVolume) },
+                        modifier = Modifier.testTag("group_volume"),
+                    )
+                },
+                trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        VolumeSlider(
-                            level = groupLevel,
-                            description = "Volume for all speakers",
-                            onChange = { controls.onGroupVolumeChange(it, controls.scaleVolume) },
-                            modifier = Modifier.weight(1f).testTag("group_volume"),
-                        )
-                        Spacer(Modifier.width(8.dp))
                         // The label shows the mode, so the colour stays fixed.
                         FilterChip(
                             selected = true,
                             onClick = { controls.onScaleVolumeChange(!controls.scaleVolume) },
                             label = {
-                                // One width for both labels, so the slider doesn't resize.
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = "Different",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        color = Color.Transparent,
-                                        modifier = Modifier.clearAndSetSemantics {},
-                                    )
-                                    Text(
-                                        text = if (controls.scaleVolume) "Different" else "Same",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                    )
-                                }
+                                Text(
+                                    text = if (controls.scaleVolume) "Scale" else "Same",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                )
+                            },
+                            // In the chip, so the title keeps its room on a 411 dp screen.
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = "What Same and Scale mean",
+                                    modifier = Modifier
+                                        .size(FilterChipDefaults.IconSize)
+                                        .clip(CircleShape)
+                                        .clickable { explainVolumeModes = true }
+                                        .testTag("explain_volume_modes"),
+                                )
                             },
                             modifier = Modifier
                                 .testTag("scale_volume")
@@ -307,19 +299,18 @@ private fun PlayingPanel(
                                     }
                                 },
                         )
+                        Spacer(Modifier.width(8.dp))
+                        // Always on: the panel exists only while playing. Stops all.
+                        Switch(
+                            checked = true,
+                            onCheckedChange = { controls.onStop() },
+                            modifier = Modifier
+                                .testTag("stop_all")
+                                .semantics {
+                                    contentDescription = "Stop playing to all speakers"
+                                },
+                        )
                     }
-                },
-                trailing = {
-                    // Always on: the panel exists only while playing. Stops all.
-                    Switch(
-                        checked = true,
-                        onCheckedChange = { controls.onStop() },
-                        modifier = Modifier
-                            .testTag("stop_all")
-                            .semantics {
-                                contentDescription = "Stop playing to all speakers"
-                            },
-                    )
                 },
             )
             Separator()
@@ -346,7 +337,7 @@ private fun VolumeModeDialog(onDismiss: () -> Unit) {
                         "active speakers.",
                 )
                 Text(
-                    "Different — speakers keep the gaps between them, so a " +
+                    "Scale — speakers keep the gaps between them, so a " +
                         "kitchen set quieter than the living room stays " +
                         "quieter. Moving the “Active speakers” slider shifts " +
                         "all active speaker volumes by the same amount.",

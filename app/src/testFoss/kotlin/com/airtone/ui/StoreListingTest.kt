@@ -38,6 +38,7 @@ import com.airtone.ui.preview.SpeakerListCase
 import com.airtone.ui.preview.SwitchPanelSample
 import com.airtone.ui.theme.ThemeColor
 import com.airtone.ui.theme.ThemeMode
+import com.airtone.ui.theme.ThemeStyle
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.awt.image.BufferedImage
 import java.io.File
@@ -83,7 +84,7 @@ class StoreListingTest {
 
     @Test
     fun panel() {
-        compose.setContent { SwitchPanelSample(SpeakerListCase.GROUP, COLOUR, MODE) }
+        compose.setContent { SwitchPanelSample(SpeakerListCase.GROUP, COLOUR, MODE, STYLE) }
         save(compose.onRoot(), "phoneScreenshots/4")
     }
 
@@ -99,7 +100,7 @@ class StoreListingTest {
     }
 
     private fun screenshot(name: String, case: SpeakerListCase) {
-        compose.setContent { ReceiverListSample(case, COLOUR, MODE) }
+        compose.setContent { ReceiverListSample(case, COLOUR, MODE, STYLE) }
         save(compose.onRoot(), "phoneScreenshots/$name")
     }
 
@@ -116,7 +117,8 @@ class StoreListingTest {
     private companion object {
         val IMAGES = File("../fastlane/metadata/android/en-US/images")
         val COLOUR = ThemeColor.FOREST
-        val MODE = ThemeMode.DARK
+        val MODE = ThemeMode.BLACK
+        val STYLE = ThemeStyle.AIRTONE_BOLD
     }
 }
 
