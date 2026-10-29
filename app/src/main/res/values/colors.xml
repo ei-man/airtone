@@ -8,9 +8,7 @@
       light-on-dark, so too pale a green loses the wavefront arcs and the
       tweeter ring at launcher size.
 
-      ThemeColor.FOREST's seed, which is also its light `primary`, so the icon is
-      the colour of the Forest swatch in settings (SchemesTest holds them
-      together). At 6.5:1 on white it clears the 3:1 wanted for shapes this thin
+      At 6.5:1 on white it clears the 3:1 wanted for shapes this thin
       with room to spare, so if it ever needs adjusting the constraint is hue,
       not contrast.
     -->

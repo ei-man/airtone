@@ -48,16 +48,10 @@ class SchemesTest {
 
     @Test
     fun `a seed readable as it is stays exactly itself`() {
-        val forest = ThemeColor.FOREST.seed!!
-        assertEquals(forest.toArgb(), Schemes.light(forest).primary.toArgb())
+        val indigo = ThemeColor.INDIGO.seed!!
+        assertEquals(indigo.toArgb(), Schemes.light(indigo).primary.toArgb())
         val amber = ThemeColor.AMBER.seed!!
         assertEquals(amber.toArgb(), Schemes.dark(amber).primary.toArgb())
-    }
-
-    /** The launcher icon's green (`ic_launcher_foreground` in colors.xml) is Forest's. */
-    @Test
-    fun `forest is the icon's colour`() {
-        assertEquals(0xFF216C2A.toInt(), ThemeColor.FOREST.seed!!.toArgb())
     }
 
     private fun ColorScheme.check(seed: String, pair: String, a: Color, b: Color, min: Double) {

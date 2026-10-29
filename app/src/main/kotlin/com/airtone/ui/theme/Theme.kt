@@ -35,8 +35,7 @@ enum class ThemeColor(val label: String, internal val seed: Color?) {
     INDIGO("Indigo", Color(0xFF4F46E5)),
     BLUE("Blue", Color(0xFF0284C7)),
     TEAL("Teal", Color(0xFF0D9488)),
-    // The icon's.
-    FOREST("Forest", Color(0xFF216C2A)),
+    FOREST("Forest", Color(0xFF22D464)),
     CUSTOM("Custom", null),
     ;
 
