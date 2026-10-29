@@ -42,7 +42,7 @@ android {
         }
     }
 
-    // From the environment (CI secrets, or ~/.config/airtone locally); release builds are unsigned without it.
+    // From the environment (CI secrets, or ~/.secrets/airtone locally); release builds are unsigned without it.
     val keystore = providers.environmentVariable("AIRTONE_KEYSTORE").orNull
     if (keystore != null) {
         signingConfigs.create("release") {

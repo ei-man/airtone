@@ -21,3 +21,8 @@ local.properties
 .idea/
 .vscode/
 .DS_Store
+
+# Signing keys live in ~/.secrets/airtone, never in the repo
+*.jks
+*.keystore
+signing.env
