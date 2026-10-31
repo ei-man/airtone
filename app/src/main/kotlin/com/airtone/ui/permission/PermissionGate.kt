@@ -9,20 +9,26 @@ import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -36,14 +42,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
+import com.airtone.R
 import com.airtone.ui.RefreshOnResume
 import com.airtone.ui.theme.LocalLook
 import kotlinx.coroutines.launch
@@ -134,25 +143,23 @@ internal fun PermissionScreen(
                 .fillMaxSize()
                 .padding(insets)
                 .verticalScroll(rememberScrollState())
-                .padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+                .padding(start = 20.dp, end = 20.dp, top = 48.dp, bottom = 24.dp),
         ) {
             Text(
                 text = "Before you start",
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
             )
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.size(6.dp))
             Text(
                 text = "AirTone needs three permissions.",
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.size(24.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                PermissionRow(
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PermissionCard(
+                    icon = R.drawable.ic_line_net,
                     title = "Local network",
                     need = "Needed",
                     text = "To find speakers on your Wi-Fi and stream to them directly.",
@@ -162,7 +169,8 @@ internal fun PermissionScreen(
                     refused = refused,
                     onAllow = onAllow,
                 )
-                PermissionRow(
+                PermissionCard(
+                    icon = R.drawable.ic_line_mic,
                     title = "Microphone",
                     need = "Needed to stream",
                     text = "Android considers recording other apps' sound under the microphone " +
@@ -174,9 +182,11 @@ internal fun PermissionScreen(
                     refused = refused,
                     onAllow = onAllow,
                 )
-                PermissionRow(
+                PermissionCard(
+                    icon = R.drawable.ic_line_bell,
                     title = "Notifications",
                     need = "Optional",
+                    optional = true,
                     text = "To show what's streaming, with Switch and Stop buttons.",
                     permission = Manifest.permission.POST_NOTIFICATIONS,
                     tag = "allow_notifications",
@@ -185,20 +195,21 @@ internal fun PermissionScreen(
                     onAllow = onAllow,
                 )
             }
-            Spacer(Modifier.size(32.dp))
+            Spacer(Modifier.size(24.dp))
             Button(
                 onClick = onContinue,
                 enabled = grants.localNetwork,
-                modifier = Modifier.testTag("continue_permissions"),
+                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("continue_permissions"),
             ) {
-                Text("Continue")
+                Text("Continue", style = MaterialTheme.typography.titleMedium)
             }
         }
     }
 }
 
 @Composable
-private fun PermissionRow(
+private fun PermissionCard(
+    @DrawableRes icon: Int,
     title: String,
     need: String,
     text: String,
@@ -207,38 +218,57 @@ private fun PermissionRow(
     granted: Boolean,
     refused: Set<String>,
     onAllow: (String) -> Unit,
+    optional: Boolean = false,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val look = LocalLook.current
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(look.cardShape)
+            .background(look.card)
+            .then(look.cardEdge?.let { Modifier.border(1.dp, it, look.cardShape) } ?: Modifier)
+            .padding(16.dp),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = need,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.size(4.dp))
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (granted) {
-            val green = grantedGreen()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = green)
-                Spacer(Modifier.size(4.dp))
-                Text("Granted", style = MaterialTheme.typography.labelLarge, color = green)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                Modifier.size(40.dp).background(scheme.primary.copy(alpha = 0.12f), RoundedCornerShape(13.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(icon), contentDescription = null, tint = scheme.primary, modifier = Modifier.size(22.dp))
             }
-        } else {
-            FilledTonalButton(onClick = { onAllow(permission) }, modifier = Modifier.testTag(tag)) {
-                Text(if (permission in refused) "Settings" else "Allow")
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(need, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            }
+            if (granted) {
+                val green = grantedGreen()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = green, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text("Granted", style = MaterialTheme.typography.labelLarge, color = green)
+                }
+            } else {
+                Button(
+                    onClick = { onAllow(permission) },
+                    colors = if (optional) {
+                        ButtonDefaults.buttonColors(containerColor = scheme.surfaceVariant, contentColor = scheme.onSurface)
+                    } else {
+                        ButtonDefaults.buttonColors()
+                    },
+                    modifier = Modifier.testTag(tag),
+                ) {
+                    Text(if (permission in refused) "Settings" else "Allow")
+                }
             }
         }
+        Spacer(Modifier.size(10.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 52.dp),
+        )
     }
 }
 
