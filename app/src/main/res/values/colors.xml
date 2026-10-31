@@ -5,8 +5,8 @@
     <color name="ic_launcher_foreground">#22D464</color>
 
     <!--
-      A warm near-white. The splash is drawn before the process exists, so the
+      The default theme's background. The splash is drawn before the process exists, so the
       colour chosen in settings is unreadable from here.
     -->
-    <color name="window_background">#FFF8F4</color>
+    <color name="window_background">#F2F6F3</color>
 </resources>

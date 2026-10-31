@@ -25,17 +25,17 @@ import com.airtone.settings.AirToneSettings
 
 /** The themes offered in settings, each in a light and a dark version ([Looks]). */
 enum class AppTheme(val label: String) {
-    PHONE("Phone's colours"),
     FOREST_GLOW("Forest glow"),
     EMBER("Ember"),
     PAPER_HIFI("Paper hi-fi"),
     AURORA_GLASS("Aurora glass"),
     SWISS_BLUE("Swiss blue"),
     NEON("Neon"),
+    PHONE("Phone's colours"),
     ;
 
     companion object {
-        val DEFAULT = PHONE
+        val DEFAULT = FOREST_GLOW
 
         fun fromName(name: String?): AppTheme = entries.firstOrNull { it.name == name } ?: DEFAULT
     }
