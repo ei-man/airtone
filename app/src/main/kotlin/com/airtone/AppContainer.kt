@@ -74,6 +74,10 @@ class AppContainer(context: Context) {
 
     val settings: AirToneSettings by lazy { AirToneSettings(appContext) }
 
+    fun reportTile(added: Boolean) {
+        scope.launch { settings.setTileAdded(added) }
+    }
+
     val passwords: PasswordVault by lazy { PasswordVault(appContext) }
 
     val silencer: LocalPlaybackSilencer by lazy { LocalPlaybackSilencer(appContext) }

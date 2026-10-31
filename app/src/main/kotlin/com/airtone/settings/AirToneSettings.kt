@@ -107,6 +107,13 @@ class AirToneSettings(context: Context) {
         store.edit { it[TECHNICAL] = enabled }
     }
 
+    /** Whether the Quick Settings tile is in the shade, as the tile last reported. */
+    val tileAdded: Flow<Boolean> = store.data.map { it[TILE_ADDED] ?: false }
+
+    suspend fun setTileAdded(added: Boolean) {
+        store.edit { it[TILE_ADDED] = added }
+    }
+
     /** The group slider keeps the balance between speakers, or sets one level. */
     val scaleGroupVolume: Flow<Boolean> = store.data.map { it[SCALE_GROUP_VOLUME] ?: true }
 
@@ -227,6 +234,7 @@ class AirToneSettings(context: Context) {
     private companion object {
         val SILENCE = booleanPreferencesKey("silence_this_phone")
         val TECHNICAL = booleanPreferencesKey("show_technical_details")
+        val TILE_ADDED = booleanPreferencesKey("tile_added")
         val CAPTURE_EXPLAINED = booleanPreferencesKey("capture_explained")
         val PERMISSIONS_ASKED = booleanPreferencesKey("permissions_asked")
         val THEME = stringPreferencesKey("theme")

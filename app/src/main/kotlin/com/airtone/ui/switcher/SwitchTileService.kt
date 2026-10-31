@@ -38,11 +38,17 @@ class SwitchTileService : TileService() {
     private var session: SessionState = SessionState.Idle
     private var receivers: List<Receiver> = emptyList()
 
+    // Listening counts too: a tile added before this was tracked never reports adding.
+    override fun onTileAdded() = (application as AirToneApplication).container.reportTile(true)
+
+    override fun onTileRemoved() = (application as AirToneApplication).container.reportTile(false)
+
     override fun onStartListening() {
         super.onStartListening()
         val listening = CoroutineScope(Dispatchers.Main.immediate)
         scope = listening
         val container = (application as AirToneApplication).container
+        container.reportTile(true)
         listening.launch {
             container.streaming.state.collectLatest {
                 session = it
@@ -125,9 +131,11 @@ class SwitchTileService : TileService() {
             ) { result ->
                 when (result) {
                     StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> onAdded()
-                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                    StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> {
+                        (context.applicationContext as AirToneApplication).container.reportTile(true)
                         Toast.makeText(context, "Already in Quick Settings.", Toast.LENGTH_SHORT)
                             .show()
+                    }
                     // Declined, or refused for a reason the user cannot act on.
                     else -> Unit
                 }

@@ -101,6 +101,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
         .collectAsStateWithLifecycle(initialValue = false)
     val theme by settings.theme.collectAsStateWithLifecycle(initialValue = AppTheme.DEFAULT)
     val appearance by settings.appearance.collectAsStateWithLifecycle(initialValue = Appearance.DEFAULT)
+    val tileInShade by settings.tileAdded.collectAsStateWithLifecycle(initialValue = true)
     var tileAdded by remember { mutableStateOf(false) }
     var explainingVolumeKeys by remember { mutableStateOf(false) }
 
@@ -173,14 +174,16 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                     tag = "setting_volume_buttons",
                     onClick = { explainingVolumeKeys = true },
                 )
-                Divider()
-                ActionRow(
-                    icon = R.drawable.ic_line_tile,
-                    title = "Add the speaker tile to Quick Settings",
-                    description = "Start streaming in two taps, without opening the app.",
-                    tag = "setting_add_tile",
-                    onClick = { SwitchTileService.requestAdd(context) { tileAdded = true } },
-                )
+                if (!tileInShade) {
+                    Divider()
+                    ActionRow(
+                        icon = R.drawable.ic_line_tile,
+                        title = "Add the speaker tile to Quick Settings",
+                        description = "Start streaming in two taps, without opening the app.",
+                        tag = "setting_add_tile",
+                        onClick = { SwitchTileService.requestAdd(context) { tileAdded = true } },
+                    )
+                }
                 Divider()
                 val custom = reconnectWindow !in ReconnectWindow.PRESETS
                 SettingRow(
