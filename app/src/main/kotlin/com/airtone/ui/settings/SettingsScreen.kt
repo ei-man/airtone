@@ -282,7 +282,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                             "fell back is remembered until this is changed.",
                     ) {
                         Segments(
-                            options = AirPlayVersion.entries,
+                            options = listOf(AirPlayVersion.AUTOMATIC, AirPlayVersion.AIRPLAY_1),
                             selected = airPlayVersion,
                             label = { if (it == AirPlayVersion.AUTOMATIC) "Automatic" else "Always AirPlay 1" },
                             tag = { if (it == AirPlayVersion.AUTOMATIC) "airplay_automatic" else "airplay_1" },
