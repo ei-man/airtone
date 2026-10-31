@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
@@ -42,7 +41,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -200,6 +198,14 @@ private fun DrawScope.glow(color: Color, shape: Shape, area: Size = size, spread
         translate(-grow, -grow) {
             drawOutline(outline, color.copy(alpha = color.alpha * fade * 0.35f))
         }
+    }
+}
+
+/** One speaker's card on its own, as the list draws it. */
+@Composable
+internal fun SpeakerPreview(receiver: Receiver, controls: SpeakerControls) {
+    SpeakerCard(playing = controls.session.statusFor(receiver.id)?.isLive == true) {
+        SpeakerRow(receiver, controls)
     }
 }
 
@@ -399,11 +405,7 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
     val inspect = controls.onInspect?.takeIf { controls.showTechnicalDetails }
     var renaming by remember { mutableStateOf(false) }
     if (renaming) {
-        NicknameDialog(
-            receiver = receiver,
-            onSave = { controls.onNicknameChange(receiver.id, it) },
-            onDismiss = { renaming = false },
-        )
+        RenameSheet(receiver = receiver, controls = controls, onDismiss = { renaming = false })
     }
 
     val subtitle = subtitleFor(
@@ -634,45 +636,6 @@ private fun ProtocolMenu(receiver: Receiver, switchable: Boolean, controls: Spea
             onDismiss = { trimming = false },
         )
     }
-}
-
-@Composable
-private fun NicknameDialog(receiver: Receiver, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    var value by remember { mutableStateOf(receiver.displayName) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    // The original name kept as it is sets no nickname.
-                    onSave(if (value.trim() == receiver.name) "" else value)
-                    onDismiss()
-                },
-            ) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        title = { Text("Rename speaker") },
-        text = {
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it },
-                label = { Text("Nickname") },
-                placeholder = { Text("(no nickname)") },
-                supportingText = { Text("Original name: ${receiver.name}") },
-                trailingIcon = if (value.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { value = "" }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Clear")
-                        }
-                    }
-                } else {
-                    null
-                },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        },
-    )
 }
 
 @Composable

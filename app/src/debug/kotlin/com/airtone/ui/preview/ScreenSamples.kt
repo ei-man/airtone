@@ -3,12 +3,18 @@ package com.airtone.ui.preview
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.airtone.capture.CaptureSource
 import com.airtone.model.AudioCodec
 import com.airtone.model.Capabilities
@@ -21,6 +27,7 @@ import com.airtone.model.SessionState
 import com.airtone.ui.capture.CaptureSourceControls
 import com.airtone.ui.discovery.DiscoveryUiState
 import com.airtone.ui.discovery.ReceiverListScreen
+import com.airtone.ui.speakers.RenameSheetContent
 import com.airtone.ui.speakers.SpeakerControls
 import com.airtone.ui.switcher.SwitchPanelContent
 import com.airtone.ui.theme.AirToneTheme
@@ -109,6 +116,30 @@ fun SwitchPanelSample(
 }
 
 /** Nothing here does anything. These samples are for looking at. */
+/** Renaming the LG television, as the sheet opens over the list. */
+@Composable
+fun RenameSample(theme: AppTheme = AppTheme.DEFAULT, dark: Boolean = true) {
+    ReceiverListSample(SpeakerListCase.IDLE, theme, dark)
+    AirToneTheme(theme, dark) {
+        Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.BottomCenter) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Column(Modifier.padding(top = 24.dp)) {
+                    RenameSheetContent(
+                        receiver = HALLWAY,
+                        controls = sampleControls(SpeakerListCase.IDLE),
+                        onSaved = {},
+                        onCancel = {},
+                        focus = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
 private fun sampleControls(case: SpeakerListCase) = SpeakerControls(
     session = sessionFor(case),
     // Living Room is deliberately absent: a speaker nobody has ever connected
@@ -258,6 +289,10 @@ private const val PHONE = "spec:width=411dp,height=914dp,dpi=420"
 @Preview(name = "Idle", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun IdlePreview() = ReceiverListSample(SpeakerListCase.IDLE)
+
+@Preview(name = "Rename", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun RenamePreview() = RenameSample()
 
 @Preview(name = "Playing", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
