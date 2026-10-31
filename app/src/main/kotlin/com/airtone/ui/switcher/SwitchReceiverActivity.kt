@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,6 +32,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -37,6 +43,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
 import com.airtone.MainActivity
+import com.airtone.R
 import com.airtone.model.Receiver
 import com.airtone.ui.capture.CaptureSourceControls
 import com.airtone.ui.capture.CaptureSourceRow
@@ -153,13 +160,19 @@ internal fun SwitchPanelContent(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(Modifier.padding(vertical = 24.dp)) {
-            Text(
-                text = "AirTone",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
+            Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-            )
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlowingMark()
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "AirTone",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
             Spacer(Modifier.height(16.dp))
             if (!capture.locked) {
                 CaptureSourceRow(capture, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp))
@@ -201,6 +214,24 @@ internal fun SwitchPanelContent(
             }
         }
     }
+}
+
+@Composable
+private fun GlowingMark() {
+    val accent = MaterialTheme.colorScheme.primary
+    Icon(
+        painter = painterResource(R.drawable.ic_mark),
+        contentDescription = null,
+        tint = accent,
+        modifier = Modifier
+            .size(28.dp)
+            .drawBehind {
+                drawCircle(
+                    Brush.radialGradient(listOf(accent.copy(alpha = 0.35f), Color.Transparent), radius = size.minDimension),
+                    radius = size.minDimension,
+                )
+            },
+    )
 }
 
 /**
