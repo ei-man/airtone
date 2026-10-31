@@ -164,7 +164,7 @@ dropped.
   sliders, switches and chips draw. `LooksTest` checks their contrast. The
   speaker list is one composable (`ui/speakers/SpeakerList`) shared by the
   main screen and the Quick Settings panel.
-- **Diagnostics sit behind Advanced mode** (`showTechnicalDetails`). The app is
+- **Diagnostics sit behind Detailed mode** (`showTechnicalDetails`). The app is
   for people who just want their audio on a speaker.
 - **Battery is a requirement.**
 - **Comments say why, briefly, and only when the code can't.** Typically a

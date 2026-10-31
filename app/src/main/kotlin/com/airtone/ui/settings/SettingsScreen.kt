@@ -259,47 +259,45 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
             Group("Advanced") {
                 SwitchRow(
                     icon = R.drawable.ic_line_flask,
-                    title = "Advanced mode",
-                    description = "Shows technical details and more settings. You don't " +
-                        "need any of it to stream.",
+                    title = "Detailed mode",
+                    description = "Shows audio formats, speaker details, stream stats and " +
+                        "error causes. You don't need any of it to stream.",
                     tag = "setting_technical_details",
                     checked = showTechnicalDetails,
                     onCheckedChange = { enabled ->
                         scope.launch { settings.setShowTechnicalDetails(enabled) }
                     },
                 )
-                if (showTechnicalDetails) {
-                    if (ConsentShortcut.isSupported) {
-                        Divider()
-                        ConsentShortcutRow()
-                    }
+                if (ConsentShortcut.isSupported) {
                     Divider()
-                    SettingRow(
-                        icon = R.drawable.ic_line_airplay,
-                        title = "AirPlay version",
-                        description = "Automatic uses AirPlay 2 when a speaker offers it, and falls " +
-                            "back to AirPlay 1 for a speaker that will not take it. A speaker that " +
-                            "fell back is remembered until this is changed.",
-                    ) {
-                        Segments(
-                            options = listOf(AirPlayVersion.AUTOMATIC, AirPlayVersion.AIRPLAY_1),
-                            selected = airPlayVersion,
-                            label = { if (it == AirPlayVersion.AUTOMATIC) "Automatic" else "Always AirPlay 1" },
-                            tag = { if (it == AirPlayVersion.AUTOMATIC) "airplay_automatic" else "airplay_1" },
-                            onSelect = { scope.launch { settings.setAirPlayVersion(it) } },
-                        )
-                    }
-                    Divider()
-                    ActionRow(
-                        icon = R.drawable.ic_line_export,
-                        title = "Export protocol log",
-                        description = "${protocolLog.sizeBytes / 1024} KB recorded. Handshake, " +
-                            "timing and audio events with millisecond timing, enough to " +
-                            "reconstruct a dropout. Speaker passwords are never recorded.",
-                        tag = "setting_export_log",
-                        onClick = { exportLauncher.launch(exportFileName()) },
+                    ConsentShortcutRow()
+                }
+                Divider()
+                SettingRow(
+                    icon = R.drawable.ic_line_airplay,
+                    title = "AirPlay version",
+                    description = "Automatic uses AirPlay 2 when a speaker offers it, and falls " +
+                        "back to AirPlay 1 for a speaker that will not take it. A speaker that " +
+                        "fell back is remembered until this is changed.",
+                ) {
+                    Segments(
+                        options = listOf(AirPlayVersion.AUTOMATIC, AirPlayVersion.AIRPLAY_1),
+                        selected = airPlayVersion,
+                        label = { if (it == AirPlayVersion.AUTOMATIC) "Automatic" else "Always AirPlay 1" },
+                        tag = { if (it == AirPlayVersion.AUTOMATIC) "airplay_automatic" else "airplay_1" },
+                        onSelect = { scope.launch { settings.setAirPlayVersion(it) } },
                     )
                 }
+                Divider()
+                ActionRow(
+                    icon = R.drawable.ic_line_export,
+                    title = "Export protocol log",
+                    description = "${protocolLog.sizeBytes / 1024} KB recorded. Handshake, " +
+                        "timing and audio events with millisecond timing, enough to " +
+                        "reconstruct a dropout. Speaker passwords are never recorded.",
+                    tag = "setting_export_log",
+                    onClick = { exportLauncher.launch(exportFileName()) },
+                )
             }
 
             if (explainingVolumeKeys) VolumeKeyHelpSheet(onDismiss = { explainingVolumeKeys = false })

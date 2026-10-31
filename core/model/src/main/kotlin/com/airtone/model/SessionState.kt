@@ -22,7 +22,7 @@ data class ReceiverStatus(
 
         /**
          * [isBusy]: another device is streaming to it, which the user can act on.
-         * [technicalDetail] is the exception text, shown only in Advanced mode.
+         * [technicalDetail] is the exception text, shown only in Detailed mode.
          */
         data class Failed(
             val message: String,
