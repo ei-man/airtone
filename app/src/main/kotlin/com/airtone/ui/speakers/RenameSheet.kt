@@ -6,11 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -18,25 +16,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -53,32 +45,25 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.airtone.model.Receiver
-import kotlinx.coroutines.launch
+import com.airtone.ui.AirToneSheet
+import com.airtone.ui.SheetButtons
 
 /**
  * Renaming in a sheet above the keyboard, with the speaker's card as the list
  * will show it under the name being typed.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RenameSheet(
     receiver: Receiver,
     controls: SpeakerControls,
     onDismiss: () -> Unit,
 ) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    val close = { scope.launch { state.hide() }.invokeOnCompletion { onDismiss() } }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = state,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
+    AirToneSheet(onDismiss = onDismiss) { close ->
         RenameSheetContent(
             receiver = receiver,
             controls = controls,
-            onSaved = { close() },
-            onCancel = { close() },
+            onSaved = { close(onDismiss) },
+            onCancel = { close(onDismiss) },
         )
     }
 }
@@ -108,7 +93,7 @@ internal fun RenameSheetContent(
     val focusRequester = remember { FocusRequester() }
     if (focus) LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         Text(
             text = "RENAME SPEAKER",
             style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
@@ -188,20 +173,7 @@ internal fun RenameSheetContent(
             }
         }
         Spacer(Modifier.height(20.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(
-                onClick = onCancel,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = scheme.surfaceVariant,
-                    contentColor = scheme.onSurface,
-                ),
-                modifier = Modifier.weight(1f).height(48.dp),
-            ) { Text("Cancel") }
-            Button(
-                onClick = save,
-                modifier = Modifier.weight(1f).height(48.dp),
-            ) { Text("Save") }
-        }
+        SheetButtons(confirm = "Save", onConfirm = save, dismiss = "Cancel", onDismiss = onCancel)
     }
 }
 

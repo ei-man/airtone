@@ -173,7 +173,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 onClick = { explainingVolumeKeys = true },
             )
 
-            if (explainingVolumeKeys) VolumeKeyHelpDialog(onDismiss = { explainingVolumeKeys = false })
+            if (explainingVolumeKeys) VolumeKeyHelpSheet(onDismiss = { explainingVolumeKeys = false })
 
             HorizontalDivider()
 
@@ -248,7 +248,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 editingReconnectWindow = true
             }
             if (editingReconnectWindow) {
-                ReconnectWindowDialog(
+                ReconnectWindowSheet(
                     current = reconnectWindow,
                     onConfirm = { window ->
                         editingReconnectWindow = false

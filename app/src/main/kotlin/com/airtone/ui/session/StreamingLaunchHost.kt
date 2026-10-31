@@ -24,8 +24,8 @@ import com.airtone.AirToneApplication
 import com.airtone.capture.CaptureSource
 import com.airtone.model.Receiver
 import com.airtone.ui.capture.AppPickerDialog
-import com.airtone.ui.permission.CaptureExplanationDialog
-import com.airtone.ui.permission.PasswordPromptDialog
+import com.airtone.ui.permission.CaptureExplanationSheet
+import com.airtone.ui.permission.PasswordPromptSheet
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -200,7 +200,7 @@ fun StreamingLaunchHost(
     }
 
     passwordFor?.let { request ->
-        PasswordPromptDialog(
+        PasswordPromptSheet(
             receiverName = request.receiver.displayName,
             wasRejected = request.wasRejected,
             onSubmit = { password -> submitPassword(request, password) },
@@ -212,7 +212,7 @@ fun StreamingLaunchHost(
     }
 
     explainCaptureFor?.let { receiver ->
-        CaptureExplanationDialog(
+        CaptureExplanationSheet(
             receiverName = receiver.displayName,
             onContinue = {
                 explainCaptureFor = null
@@ -243,7 +243,7 @@ fun StreamingLaunchHost(
 
 /**
  * `setAudioRequested` only offers audio alongside the screen; nothing makes the
- * request audio-only, hence `CaptureExplanationDialog`.
+ * request audio-only, hence `CaptureExplanationSheet`.
  *
  * The dialog's single-app choice doesn't scope the audio, but is offered and
  * opened on: a display-wide projection makes the system treat the shade as

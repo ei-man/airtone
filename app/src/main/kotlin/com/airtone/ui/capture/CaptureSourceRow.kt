@@ -32,6 +32,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.airtone.R
+import com.airtone.ui.AirToneSheet
+import com.airtone.ui.SheetButtons
+import com.airtone.ui.SheetHeading
+import com.airtone.ui.SheetLine
+import com.airtone.ui.SheetNote
 import com.airtone.AirToneApplication
 import com.airtone.capture.CaptureSource
 import com.airtone.capture.ConsentShortcutState
@@ -184,44 +190,32 @@ fun CaptureSourceRow(controls: CaptureSourceControls, modifier: Modifier = Modif
         }
     }
 
-    if (explain) CaptureSourceDialog(asksConsent = controls.asksConsent, onDismiss = { explain = false })
+    if (explain) CaptureSourceSheet(asksConsent = controls.asksConsent, onDismiss = { explain = false })
 }
 
-/** Matched by its button label: a `testTag` does not reach into a Dialog's own window. */
 @Composable
-private fun CaptureSourceDialog(asksConsent: Boolean, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
-        title = { Text("What gets streamed") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "Choose what plays on your speakers: everything your phone " +
-                        "plays (All audio), or the sound of one app.",
-                )
-                if (asksConsent) {
-                    Text(
-                        "Android has no permission for recording sound alone, so " +
-                            "AirTone has to use the screen-sharing one. That's why, " +
-                            "when you start, Android asks whether to share one app " +
-                            "or your entire screen. The question is only about the " +
-                            "picture on your screen, which AirTone never looks at.",
-                    )
-                    Text(
-                        "So pick any app there — it changes nothing. The sound " +
-                            "always comes from what you chose here.",
-                    )
-                }
-                Text(
-                    "A few apps don't allow their sound to be recorded. Those stay " +
-                        "silent on the speaker whichever option you pick.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-    )
+private fun CaptureSourceSheet(asksConsent: Boolean, onDismiss: () -> Unit) {
+    AirToneSheet(onDismiss = onDismiss) { close ->
+        SheetHeading(R.drawable.ic_line_apps, "What gets streamed")
+        SheetLine(
+            R.drawable.ic_line_wave,
+            "Choose what plays on your speakers: **everything** your phone plays, or the sound of **one app**.",
+        )
+        if (asksConsent) {
+            SheetLine(
+                R.drawable.ic_line_screen,
+                "Android has no permission for sound alone, so AirTone uses the **screen-sharing** " +
+                    "one. That's why Android asks whether to share one app or your entire screen.",
+            )
+            SheetLine(
+                R.drawable.ic_line_shield,
+                "That question is only about the picture, which AirTone never looks at. **Pick any " +
+                    "app there**: the sound always comes from what you chose here.",
+            )
+        }
+        SheetNote("A few apps don't allow their sound to be recorded. Those stay silent whichever option you pick.")
+        SheetButtons(confirm = "Got it", onConfirm = { close(onDismiss) })
+    }
 }
 
 @Composable

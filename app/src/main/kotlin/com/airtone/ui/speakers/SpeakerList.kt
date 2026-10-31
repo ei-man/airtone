@@ -28,7 +28,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,7 +46,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +73,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -89,6 +88,11 @@ import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
+import com.airtone.ui.AirToneSheet
+import com.airtone.ui.SheetButtons
+import com.airtone.ui.SheetHeading
+import com.airtone.ui.SheetLine
+import com.airtone.ui.SheetNote
 import com.airtone.ui.iconRes
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -246,7 +250,7 @@ private fun PlayingPanel(
 ) {
     var explainVolumeModes by remember { mutableStateOf(false) }
     if (explainVolumeModes) {
-        VolumeModeDialog(onDismiss = { explainVolumeModes = false })
+        VolumeModeSheet(onDismiss = { explainVolumeModes = false })
     }
 
     SpeakerCard(
@@ -333,29 +337,21 @@ private fun PlayingPanel(
     }
 }
 
-/** Matched by its button label: a `testTag` does not reach into a Dialog's own window. */
 @Composable
-private fun VolumeModeDialog(onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
-        title = { Text("Volume for several speakers") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "Same — every speaker plays at one level. Moving the " +
-                        "“Active speakers” slider writes that level to all " +
-                        "active speakers.",
-                )
-                Text(
-                    "Scale — speakers keep the gaps between them, so a " +
-                        "kitchen set quieter than the living room stays " +
-                        "quieter. Moving the “Active speakers” slider shifts " +
-                        "all active speaker volumes by the same amount.",
-                )
-            }
-        },
-    )
+private fun VolumeModeSheet(onDismiss: () -> Unit) {
+    AirToneSheet(onDismiss = onDismiss) { close ->
+        SheetHeading(R.drawable.ic_receiver_group, "Volume for several speakers")
+        SheetLine(
+            R.drawable.ic_line_same,
+            "**Same**: every speaker plays at one level. The “Active speakers” slider sets it on all of them.",
+        )
+        SheetLine(
+            R.drawable.ic_line_scale,
+            "**Scale**: speakers keep the gaps between them, so a kitchen set quieter than the " +
+                "living room stays quieter. The slider moves them all by the same amount.",
+        )
+        SheetButtons(confirm = "Got it", onConfirm = { close(onDismiss) })
+    }
 }
 
 @Composable
@@ -627,7 +623,7 @@ private fun ProtocolMenu(receiver: Receiver, switchable: Boolean, controls: Spea
     }
 
     if (trimming) {
-        SyncOffsetDialog(
+        SyncOffsetSheet(
             receiver = receiver,
             millis = controls.dlnaOffsets[receiver.id] ?: 0,
             playing = !switchable,
@@ -639,7 +635,7 @@ private fun ProtocolMenu(receiver: Receiver, switchable: Boolean, controls: Spea
 }
 
 @Composable
-private fun SyncOffsetDialog(
+private fun SyncOffsetSheet(
     receiver: Receiver,
     millis: Int,
     playing: Boolean,
@@ -652,49 +648,39 @@ private fun SyncOffsetDialog(
         if (playing) onPreview(millis)
         onDismiss()
     }
-    AlertDialog(
-        onDismissRequest = cancel,
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onChange(value.roundToInt())
-                    onDismiss()
-                },
-            ) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
-        title = { Text("Sync offset for ${receiver.displayName}") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "If this speaker sounds behind the others, move the offset " +
-                        "left; if it is ahead, move it right.",
-                )
-                Text(
-                    text = "${value.roundToInt()} ms",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Slider(
-                    value = value,
-                    onValueChange = {
-                        if (playing && it.roundToInt() != value.roundToInt()) onPreview(it.roundToInt())
-                        value = it
-                    },
-                    valueRange = -OFFSET_RANGE_MILLIS..OFFSET_RANGE_MILLIS,
-                    steps = (2 * OFFSET_RANGE_MILLIS / OFFSET_STEP_MILLIS).toInt() - 1,
-                    modifier = Modifier.semantics { contentDescription = "Sync offset in milliseconds" },
-                )
-                if (playing) {
-                    Text(
-                        text = "Heard as you move it.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        },
-    )
+    AirToneSheet(onDismiss = cancel) { close ->
+        SheetHeading(R.drawable.ic_line_sync, "Sync offset for ${receiver.displayName}")
+        Text(
+            "If this speaker sounds behind the others, move the offset left; if it is ahead, move it right.",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = "${value.roundToInt()} ms",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Slider(
+            value = value,
+            onValueChange = {
+                if (playing && it.roundToInt() != value.roundToInt()) onPreview(it.roundToInt())
+                value = it
+            },
+            valueRange = -OFFSET_RANGE_MILLIS..OFFSET_RANGE_MILLIS,
+            steps = (2 * OFFSET_RANGE_MILLIS / OFFSET_STEP_MILLIS).toInt() - 1,
+            modifier = Modifier.semantics { contentDescription = "Sync offset in milliseconds" },
+        )
+        if (playing) SheetNote("Heard as you move it.")
+        SheetButtons(
+            confirm = "Save",
+            onConfirm = {
+                onChange(value.roundToInt())
+                close(onDismiss)
+            },
+            dismiss = "Cancel",
+            onDismiss = { close(cancel) },
+        )
+    }
 }
 
 @Composable

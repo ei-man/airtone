@@ -126,7 +126,7 @@ fun RenameSample(theme: AppTheme = AppTheme.DEFAULT, dark: Boolean = true) {
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                Column(Modifier.padding(top = 24.dp)) {
+                Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 16.dp)) {
                     RenameSheetContent(
                         receiver = HALLWAY,
                         controls = sampleControls(SpeakerListCase.IDLE),

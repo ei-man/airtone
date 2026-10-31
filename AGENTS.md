@@ -95,7 +95,7 @@ releases.
   detects it; the fix is excluding AirTone from the VPN.
 - **Drive the UI with `tools/ui.py`**, which works through the accessibility
   tree. Prefer `testTag`s (they surface as `resource-id`). Tags don't reach
-  inside a `Dialog`; match its buttons by label there.
+  inside a `Dialog` or sheet; match its buttons by label there.
 - **`cmd statusbar set-tiles` replaces the whole Quick Settings shade** and
   can't be undone. On a phone someone uses, use `add-tile`/`remove-tile`.
 - **Look at the UI without deploying:** `ScreenSamples.kt` (debug source set)
