@@ -1,34 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The same glyph as the Quick Settings tile, so the launcher, the switcher and
-  the shade all show one mark. Every path below is copied verbatim from
-  ic_tile_speaker.xml in its own 24-unit space and placed here by the group
-  transform alone - the geometry rationale is the comment on that file, and this
-  file must not diverge from it. Changing the tile means recopying, not
-  redrawing.
-
-  The group is what adapts a 24dp icon to the 108dp adaptive-icon canvas. Scale
-  and translate are derived, not chosen:
-
-  - The glyph's smallest enclosing circle is centred on (11.52, 11.49) with
-    radius 13.09, which is set by the dot at bottom left and the cabinet's
-    top-right corner - the two features furthest apart. It is not the centre of
-    the 24-unit box, because the glyph does not fill that box evenly.
-  - 2.5 is the largest scale that keeps that circle inside the 66dp safe zone
-    (13.09 x 2.5 x 2 = 65.4dp), the region every launcher mask is guaranteed to
-    show. It also happens to land the 1.6 stroke on exactly 4.
-  - The translation then puts that circle's centre on the canvas centre:
-    54 - 2.5 x 11.52 and 54 - 2.5 x 11.49.
-
-  Group transforms scale stroke widths too, so the 1.6/1.2 weights below stay in
-  proportion and must not be pre-multiplied.
-
-  The colour is a tint on the vector rather than the paths' own, so the paths
-  stay byte-identical to the tile's and the copy above stays checkable by eye.
-  It also keeps this usable as the monochrome layer: those paths are white, so
-  whether a launcher recolours the mono layer by setTint (which replaces this
-  tint outright) or by a SRC_IN filter (which lands on white), the themed icon
-  comes out in the theme's colour and not in orange.
+  ic_mark's paths, scaled so the glyph's farthest corner (11.9 from its
+  centre) reaches 28dp: inside the 66dp safe circle, with air like its neighbours. The back speaker is dimmed for
+  depth; also the monochrome layer, where the tint replaces the colour.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -37,41 +11,28 @@
     android:viewportHeight="108"
     android:tint="@color/ic_launcher_foreground">
     <group
-        android:scaleX="2.5"
-        android:scaleY="2.5"
-        android:translateX="25.2"
-        android:translateY="25.28">
-        <!-- Cabinet, as two open subpaths: the gap between them is the break. -->
+        android:scaleX="2.35"
+        android:scaleY="2.35"
+        android:translateX="25.8"
+        android:translateY="25.8">
         <path
             android:strokeColor="#FFFFFF"
-            android:strokeWidth="1.6"
+            android:strokeAlpha="0.5"
+            android:strokeWidth="1.8"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
-            android:pathData="M11.25,1.7 H18.25 A2,2 0 0 1 20.25,3.7 V17.3 A2,2 0 0 1 18.25,19.3 H15.6 M9.25,11 V3.7 A2,2 0 0 1 11.25,1.7" />
-        <!-- Wavefronts, centred on the source dot; only the outer one crosses. -->
+            android:pathData="M9.948,3.63 A2.52,2.52 0 0 1 12.18,2.28 H16.5 A2.52,2.52 0 0 1 19.02,4.8 V14.88 A2.52,2.52 0 0 1 17.31,17.266" />
         <path
             android:strokeColor="#FFFFFF"
-            android:strokeWidth="1.6"
-            android:strokeLineCap="round"
-            android:pathData="M3.65,16.65 A3.95,3.95 0 0 1 7.6,20.6" />
+            android:strokeWidth="1.8"
+            android:strokeLineJoin="round"
+            android:pathData="M7.5,5.88 H12.54 A2.52,2.52 0 0 1 15.06,8.4 V19.2 A2.52,2.52 0 0 1 12.54,21.72 H7.5 A2.52,2.52 0 0 1 4.98,19.2 V8.4 A2.52,2.52 0 0 1 7.5,5.88 Z" />
         <path
             android:strokeColor="#FFFFFF"
-            android:strokeWidth="1.6"
-            android:strokeLineCap="round"
-            android:pathData="M3.65,13.05 A7.55,7.55 0 0 1 11.2,20.6" />
-        <!-- Source. -->
+            android:strokeWidth="1.8"
+            android:pathData="M10.020,16.32 m-2.7,0 a2.7,2.7 0 1 1 5.4,0 a2.7,2.7 0 1 1 -5.4,0" />
         <path
             android:fillColor="#FFFFFF"
-            android:pathData="M3.65,20.6 m-1.05,0 a1.05,1.05 0 1 1,2.1 0 a1.05,1.05 0 1 1,-2.1 0" />
-        <!-- Tweeter: ring, outer extent 1.75. -->
-        <path
-            android:strokeColor="#FFFFFF"
-            android:strokeWidth="1.2"
-            android:pathData="M14.75,6.3 m-1.15,0 a1.15,1.15 0 1 1,2.3 0 a1.15,1.15 0 1 1,-2.3 0" />
-        <!-- Woofer: ring, outer extent 3.3. -->
-        <path
-            android:strokeColor="#FFFFFF"
-            android:strokeWidth="1.2"
-            android:pathData="M14.75,13.25 m-2.7,0 a2.7,2.7 0 1 1,5.4 0 a2.7,2.7 0 1 1,-5.4 0" />
+            android:pathData="M10.020,10.02 m-1.08,0 a1.08,1.08 0 1 1 2.16,0 a1.08,1.08 0 1 1 -2.16,0" />
     </group>
 </vector>

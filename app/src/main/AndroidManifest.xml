@@ -94,7 +94,7 @@
         <service
             android:name=".ui.switcher.SwitchTileService"
             android:exported="true"
-            android:icon="@drawable/ic_tile_speaker"
+            android:icon="@drawable/ic_mark"
             android:label="@string/tile_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

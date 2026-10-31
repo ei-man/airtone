@@ -126,7 +126,7 @@ class SwitchTileService : TileService() {
             context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
                 ComponentName(context, SwitchTileService::class.java),
                 context.getString(R.string.tile_label),
-                Icon.createWithResource(context, R.drawable.ic_tile_speaker),
+                Icon.createWithResource(context, R.drawable.ic_mark),
                 context.mainExecutor,
             ) { result ->
                 when (result) {

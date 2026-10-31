@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#000000</color>
-    <!-- Forest glow's green. -->
-    <color name="ic_launcher_foreground">#22D464</color>
+    <color name="ic_launcher_foreground">#FFFFFF</color>
+    <!-- Forest glow's green: older Androids put the notification's mark on it. -->
+    <color name="notification_accent">#22D464</color>
 
     <!--
       The default theme's background. The splash is drawn before the process exists, so the

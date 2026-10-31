@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The splash's speaker: the launcher glyph (paths verbatim from ic_tile_speaker)
-  in a soft halo, inside the 192dp circle a splash icon is cut to. The wide,
+  The splash's mark: ic_mark in a soft halo, inside the 192dp circle a splash
+  icon is cut to. The wide,
   faint strokes underneath are the glow; transparent in light mode.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -24,162 +24,97 @@
         </aapt:attr>
     </path>
     <group
-        android:scaleX="4.8"
-        android:scaleY="4.8"
-        android:translateX="88.7"
-        android:translateY="88.85">
+        android:scaleX="4.75"
+        android:scaleY="4.75"
+        android:translateX="87.0"
+        android:translateY="87.0">
         <path
             android:strokeColor="@color/splash_glow"
             android:strokeAlpha="0.06"
-            android:strokeWidth="4.8"
+            android:strokeWidth="5.0"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
-            android:pathData="M11.25,1.7 H18.25 A2,2 0 0 1 20.25,3.7 V17.3 A2,2 0 0 1 18.25,19.3 H15.6 M9.25,11 V3.7 A2,2 0 0 1 11.25,1.7" />
+            android:pathData="M9.948,3.63 A2.52,2.52 0 0 1 12.18,2.28 H16.5 A2.52,2.52 0 0 1 19.02,4.8 V14.88 A2.52,2.52 0 0 1 17.31,17.266" />
         <path
             android:strokeColor="@color/splash_glow"
             android:strokeAlpha="0.06"
-            android:strokeWidth="4.8"
-            android:strokeLineCap="round"
+            android:strokeWidth="5.0"
             android:strokeLineJoin="round"
-            android:pathData="M3.65,16.65 A3.95,3.95 0 0 1 7.6,20.6" />
+            android:pathData="M7.5,5.88 H12.54 A2.52,2.52 0 0 1 15.06,8.4 V19.2 A2.52,2.52 0 0 1 12.54,21.72 H7.5 A2.52,2.52 0 0 1 4.98,19.2 V8.4 A2.52,2.52 0 0 1 7.5,5.88 Z" />
         <path
             android:strokeColor="@color/splash_glow"
             android:strokeAlpha="0.06"
-            android:strokeWidth="4.8"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M3.65,13.05 A7.55,7.55 0 0 1 11.2,20.6" />
+            android:strokeWidth="5.0"
+            android:pathData="M10.020,16.32 m-2.7,0 a2.7,2.7 0 1 1 5.4,0 a2.7,2.7 0 1 1 -5.4,0" />
         <path
             android:strokeColor="@color/splash_glow"
             android:strokeAlpha="0.06"
-            android:strokeWidth="5.3"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M3.65,20.6 h0" />
-        <path
-            android:strokeColor="@color/splash_glow"
-            android:strokeAlpha="0.06"
-            android:strokeWidth="4.4"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M14.75,6.3 m-1.15,0 a1.15,1.15 0 1 1,2.3 0 a1.15,1.15 0 1 1,-2.3 0" />
-        <path
-            android:strokeColor="@color/splash_glow"
-            android:strokeAlpha="0.06"
-            android:strokeWidth="4.4"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M14.75,13.25 m-2.7,0 a2.7,2.7 0 1 1,5.4 0 a2.7,2.7 0 1 1,-5.4 0" />
-        <path
-            android:strokeColor="@color/splash_glow"
-            android:strokeAlpha="0.12"
-            android:strokeWidth="3.6"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M11.25,1.7 H18.25 A2,2 0 0 1 20.25,3.7 V17.3 A2,2 0 0 1 18.25,19.3 H15.6 M9.25,11 V3.7 A2,2 0 0 1 11.25,1.7" />
-        <path
-            android:strokeColor="@color/splash_glow"
-            android:strokeAlpha="0.12"
-            android:strokeWidth="3.6"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M3.65,16.65 A3.95,3.95 0 0 1 7.6,20.6" />
-        <path
-            android:strokeColor="@color/splash_glow"
-            android:strokeAlpha="0.12"
-            android:strokeWidth="3.6"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M3.65,13.05 A7.55,7.55 0 0 1 11.2,20.6" />
-        <path
-            android:strokeColor="@color/splash_glow"
-            android:strokeAlpha="0.12"
-            android:strokeWidth="4.1"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M3.65,20.6 h0" />
-        <path
-            android:strokeColor="@color/splash_glow"
-            android:strokeAlpha="0.12"
             android:strokeWidth="3.2"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M14.75,6.3 m-1.15,0 a1.15,1.15 0 1 1,2.3 0 a1.15,1.15 0 1 1,-2.3 0" />
+            android:pathData="M10.020,10.02 m-1.08,0 a1.08,1.08 0 1 1 2.16,0 a1.08,1.08 0 1 1 -2.16,0" />
         <path
             android:strokeColor="@color/splash_glow"
             android:strokeAlpha="0.12"
-            android:strokeWidth="3.2"
+            android:strokeWidth="3.8"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
-            android:pathData="M14.75,13.25 m-2.7,0 a2.7,2.7 0 1 1,5.4 0 a2.7,2.7 0 1 1,-5.4 0" />
+            android:pathData="M9.948,3.63 A2.52,2.52 0 0 1 12.18,2.28 H16.5 A2.52,2.52 0 0 1 19.02,4.8 V14.88 A2.52,2.52 0 0 1 17.31,17.266" />
+        <path
+            android:strokeColor="@color/splash_glow"
+            android:strokeAlpha="0.12"
+            android:strokeWidth="3.8"
+            android:strokeLineJoin="round"
+            android:pathData="M7.5,5.88 H12.54 A2.52,2.52 0 0 1 15.06,8.4 V19.2 A2.52,2.52 0 0 1 12.54,21.72 H7.5 A2.52,2.52 0 0 1 4.98,19.2 V8.4 A2.52,2.52 0 0 1 7.5,5.88 Z" />
+        <path
+            android:strokeColor="@color/splash_glow"
+            android:strokeAlpha="0.12"
+            android:strokeWidth="3.8"
+            android:pathData="M10.020,16.32 m-2.7,0 a2.7,2.7 0 1 1 5.4,0 a2.7,2.7 0 1 1 -5.4,0" />
+        <path
+            android:strokeColor="@color/splash_glow"
+            android:strokeAlpha="0.12"
+            android:strokeWidth="2.0"
+            android:pathData="M10.020,10.02 m-1.08,0 a1.08,1.08 0 1 1 2.16,0 a1.08,1.08 0 1 1 -2.16,0" />
         <path
             android:strokeColor="@color/splash_glow"
             android:strokeAlpha="0.22"
-            android:strokeWidth="2.5"
+            android:strokeWidth="2.7"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
-            android:pathData="M11.25,1.7 H18.25 A2,2 0 0 1 20.25,3.7 V17.3 A2,2 0 0 1 18.25,19.3 H15.6 M9.25,11 V3.7 A2,2 0 0 1 11.25,1.7" />
+            android:pathData="M9.948,3.63 A2.52,2.52 0 0 1 12.18,2.28 H16.5 A2.52,2.52 0 0 1 19.02,4.8 V14.88 A2.52,2.52 0 0 1 17.31,17.266" />
         <path
             android:strokeColor="@color/splash_glow"
             android:strokeAlpha="0.22"
-            android:strokeWidth="2.5"
-            android:strokeLineCap="round"
+            android:strokeWidth="2.7"
             android:strokeLineJoin="round"
-            android:pathData="M3.65,16.65 A3.95,3.95 0 0 1 7.6,20.6" />
+            android:pathData="M7.5,5.88 H12.54 A2.52,2.52 0 0 1 15.06,8.4 V19.2 A2.52,2.52 0 0 1 12.54,21.72 H7.5 A2.52,2.52 0 0 1 4.98,19.2 V8.4 A2.52,2.52 0 0 1 7.5,5.88 Z" />
         <path
             android:strokeColor="@color/splash_glow"
             android:strokeAlpha="0.22"
-            android:strokeWidth="2.5"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M3.65,13.05 A7.55,7.55 0 0 1 11.2,20.6" />
+            android:strokeWidth="2.7"
+            android:pathData="M10.020,16.32 m-2.7,0 a2.7,2.7 0 1 1 5.4,0 a2.7,2.7 0 1 1 -5.4,0" />
         <path
             android:strokeColor="@color/splash_glow"
             android:strokeAlpha="0.22"
-            android:strokeWidth="3.0"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M3.65,20.6 h0" />
-        <path
-            android:strokeColor="@color/splash_glow"
-            android:strokeAlpha="0.22"
-            android:strokeWidth="2.1"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M14.75,6.3 m-1.15,0 a1.15,1.15 0 1 1,2.3 0 a1.15,1.15 0 1 1,-2.3 0" />
-        <path
-            android:strokeColor="@color/splash_glow"
-            android:strokeAlpha="0.22"
-            android:strokeWidth="2.1"
-            android:strokeLineCap="round"
-            android:strokeLineJoin="round"
-            android:pathData="M14.75,13.25 m-2.7,0 a2.7,2.7 0 1 1,5.4 0 a2.7,2.7 0 1 1,-5.4 0" />
+            android:strokeWidth="0.9"
+            android:pathData="M10.020,10.02 m-1.08,0 a1.08,1.08 0 1 1 2.16,0 a1.08,1.08 0 1 1 -2.16,0" />
         <path
             android:strokeColor="@color/splash_mark"
-            android:strokeWidth="1.6"
+            android:strokeAlpha="0.45"
+            android:strokeWidth="1.8"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
-            android:pathData="M11.25,1.7 H18.25 A2,2 0 0 1 20.25,3.7 V17.3 A2,2 0 0 1 18.25,19.3 H15.6 M9.25,11 V3.7 A2,2 0 0 1 11.25,1.7" />
+            android:pathData="M9.948,3.63 A2.52,2.52 0 0 1 12.18,2.28 H16.5 A2.52,2.52 0 0 1 19.02,4.8 V14.88 A2.52,2.52 0 0 1 17.31,17.266" />
         <path
             android:strokeColor="@color/splash_mark"
-            android:strokeWidth="1.6"
-            android:strokeLineCap="round"
-            android:pathData="M3.65,16.65 A3.95,3.95 0 0 1 7.6,20.6" />
+            android:strokeWidth="1.8"
+            android:strokeLineJoin="round"
+            android:pathData="M7.5,5.88 H12.54 A2.52,2.52 0 0 1 15.06,8.4 V19.2 A2.52,2.52 0 0 1 12.54,21.72 H7.5 A2.52,2.52 0 0 1 4.98,19.2 V8.4 A2.52,2.52 0 0 1 7.5,5.88 Z" />
         <path
             android:strokeColor="@color/splash_mark"
-            android:strokeWidth="1.6"
-            android:strokeLineCap="round"
-            android:pathData="M3.65,13.05 A7.55,7.55 0 0 1 11.2,20.6" />
+            android:strokeWidth="1.8"
+            android:pathData="M10.020,16.32 m-2.7,0 a2.7,2.7 0 1 1 5.4,0 a2.7,2.7 0 1 1 -5.4,0" />
         <path
             android:fillColor="@color/splash_mark"
-            android:pathData="M3.65,20.6 m-1.05,0 a1.05,1.05 0 1 1,2.1 0 a1.05,1.05 0 1 1,-2.1 0" />
-        <path
-            android:strokeColor="@color/splash_mark"
-            android:strokeWidth="1.2"
-            android:pathData="M14.75,6.3 m-1.15,0 a1.15,1.15 0 1 1,2.3 0 a1.15,1.15 0 1 1,-2.3 0" />
-        <path
-            android:strokeColor="@color/splash_mark"
-            android:strokeWidth="1.2"
-            android:pathData="M14.75,13.25 m-2.7,0 a2.7,2.7 0 1 1,5.4 0 a2.7,2.7 0 1 1,-5.4 0" />
+            android:pathData="M10.020,10.02 m-1.08,0 a1.08,1.08 0 1 1 2.16,0 a1.08,1.08 0 1 1 -2.16,0" />
     </group>
 </vector>

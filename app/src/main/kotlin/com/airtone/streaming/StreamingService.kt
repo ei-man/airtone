@@ -1503,7 +1503,8 @@ class StreamingService : Service() {
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle(notificationTitle())
             .setContentText(notificationStatus())
-            .setSmallIcon(R.drawable.ic_stat_stream)
+            .setSmallIcon(R.drawable.ic_mark)
+            .setColor(getColor(R.color.notification_accent))
             .setContentIntent(open)
             .addAction(
                 Notification.Action.Builder(null, "Switch", switch).build(),
