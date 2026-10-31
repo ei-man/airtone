@@ -12,6 +12,7 @@ data class InstalledApp(
     val packageName: String,
     val label: String,
     val icon: ImageBitmap,
+    val music: Boolean = false,
 )
 
 /**
@@ -22,10 +23,13 @@ data class InstalledApp(
 object InstalledApps {
 
     private const val ICON_PIXELS = 128
+    private const val MUSIC_PLAYER = "android.intent.action.MUSIC_PLAYER"
+    private const val MEDIA_BROWSER = "android.media.browse.MediaBrowserService"
 
     fun load(context: Context): List<InstalledApp> {
         val packageManager = context.packageManager
         val launchable = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val music = musicPlayers(packageManager)
 
         return packageManager.queryIntentActivities(launchable, PackageManager.MATCH_ALL)
             .asSequence()
@@ -41,10 +45,26 @@ object InstalledApps {
                     icon = packageManager.getApplicationIcon(info)
                         .toBitmap(ICON_PIXELS, ICON_PIXELS)
                         .asImageBitmap(),
+                    music = info.packageName in music,
                 )
             }
             .sortedBy { it.label.lowercase() }
             .toList()
+    }
+
+    /**
+     * Apps that call themselves music players and also serve their playback to
+     * cars and watches, which leaves out tools that merely claim the category.
+     */
+    private fun musicPlayers(packageManager: PackageManager): Set<String> {
+        val claims = listOf(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC),
+            Intent(MUSIC_PLAYER),
+        ).flatMap { packageManager.queryIntentActivities(it, PackageManager.MATCH_ALL) }
+            .map { it.activityInfo.packageName }
+        val plays = packageManager.queryIntentServices(Intent(MEDIA_BROWSER), PackageManager.MATCH_ALL)
+            .map { it.serviceInfo.packageName }
+        return claims.toSet() intersect plays.toSet()
     }
 
     /** The label for a remembered package, or null once it is gone. */

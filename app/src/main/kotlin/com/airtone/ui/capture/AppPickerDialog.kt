@@ -29,8 +29,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.airtone.capture.InstalledApp
@@ -38,9 +40,12 @@ import com.airtone.capture.InstalledApps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Matched by its button labels: a `testTag` does not reach into a Dialog's own window. */
+/**
+ * Suggests [recent] and the music players above the full list. Matched by its
+ * button labels: a `testTag` does not reach into a Dialog's own window.
+ */
 @Composable
-fun AppPickerDialog(onPick: (InstalledApp) -> Unit, onDismiss: () -> Unit) {
+fun AppPickerDialog(recent: String?, onPick: (InstalledApp) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<InstalledApp>?>(null) }
     var query by remember { mutableStateOf("") }
@@ -97,7 +102,17 @@ fun AppPickerDialog(onPick: (InstalledApp) -> Unit, onDismiss: () -> Unit) {
                             loaded.filter { it.label.contains(query.trim(), ignoreCase = true) }
                         }
                     }
+                    val suggested = remember(loaded, recent) {
+                        (loaded.filter { it.packageName == recent } + loaded.filter { it.music }).distinct().take(3)
+                    }
                     LazyColumn(Modifier.weight(1f)) {
+                        if (query.isBlank() && suggested.isNotEmpty()) {
+                            item { Heading("Suggested") }
+                            items(suggested, key = { "suggested/${it.packageName}" }) { app ->
+                                AppRow(app = app, onClick = { onPick(app) })
+                            }
+                            item { Heading("All apps") }
+                        }
                         items(matches, key = { it.packageName }) { app ->
                             AppRow(app = app, onClick = { onPick(app) })
                         }
@@ -113,6 +128,17 @@ fun AppPickerDialog(onPick: (InstalledApp) -> Unit, onDismiss: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun Heading(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp),
+    )
 }
 
 @Composable

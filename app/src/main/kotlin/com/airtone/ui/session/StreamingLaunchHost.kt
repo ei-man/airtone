@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.airtone.AirToneApplication
 import com.airtone.capture.CaptureSource
@@ -183,8 +184,10 @@ fun StreamingLaunchHost(
         }
     }
 
+    val captureChoice by settings.captureChoice.collectAsStateWithLifecycle(initialValue = null)
     appPickFor?.let { request ->
         AppPickerDialog(
+            recent = captureChoice?.lastApp,
             onPick = { app ->
                 appPickFor = null
                 scope.launch {
