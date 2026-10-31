@@ -346,6 +346,8 @@ private fun scheme(
         surfaceContainerLow = panel, surfaceContainer = panel,
         surfaceContainerHigh = lerp(panel, text, 0.05f),
         surfaceContainerHighest = lerp(panel, text, 0.09f),
+        // Clearer than Material's pastel, for a warning on a near-black card.
+        error = if (dark) Color(0xFFFF6B5E) else Color(0xFFC4271B),
     )
 }
 
