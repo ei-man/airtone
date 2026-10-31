@@ -128,7 +128,7 @@ fun RenameSample(theme: AppTheme = AppTheme.DEFAULT, dark: Boolean = true) {
             ) {
                 Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 16.dp)) {
                     RenameSheetContent(
-                        receiver = HALLWAY,
+                        receiver = TV,
                         controls = sampleControls(SpeakerListCase.IDLE),
                         onSaved = {},
                         onCancel = {},
@@ -144,7 +144,7 @@ private fun sampleControls(case: SpeakerListCase) = SpeakerControls(
     session = sessionFor(case),
     // Living Room is deliberately absent: a speaker nobody has ever connected
     // to has no level to show, and that is a state the row has to draw.
-    volumeLevels = mapOf(KITCHEN.id to 34, GYM.id to 21, STUDY_MAC.id to 72),
+    volumeLevels = mapOf(KITCHEN.id to 34, GYM.id to 21),
     scaleVolume = true,
     showTechnicalDetails = case == SpeakerListCase.TECHNICAL,
     onVolumeChange = { _, _ -> },
@@ -156,7 +156,7 @@ private fun sampleControls(case: SpeakerListCase) = SpeakerControls(
     onStop = {},
     onEnterPassword = {},
     onProtocolChange = { _, _ -> },
-    dlnaOffsets = mapOf(HALLWAY.id to -60),
+    dlnaOffsets = mapOf(TV.id to -60),
     onOffsetChange = { _, _ -> },
     onOffsetPreview = { _, _ -> },
     onNicknameChange = { _, _ -> },
@@ -268,13 +268,12 @@ private fun active(vararg statuses: ReceiverStatus) = SessionState.Active(
 private const val MUSIC_APP = "com.example.music"
 
 private val GYM = receiver("Gym", model = "One", dlna = true)
-private val HALLWAY = dlnaReceiver("[LG] webOS TV OLED65A16LA", model = "OLED65A16LA")
+private val TV = dlnaReceiver("TV")
 private val KITCHEN = receiver("Kitchen", model = "One")
 private val LIVING_ROOM = receiver("Living Room", model = "AVR-X3800H", dlna = true, preferredProtocol = Protocol.DLNA)
-private val STUDY_MAC = receiver("Study Mac", model = "MacBookPro18,3")
 
 /** What a working network shows, in the order discovery sorts them. */
-private val EVERYTHING = listOf(HALLWAY, GYM, KITCHEN, LIVING_ROOM, STUDY_MAC)
+private val EVERYTHING = listOf(GYM, KITCHEN, LIVING_ROOM, TV)
 
 private val TROUBLE = listOf(
     // A television at 48 kHz: perfectly playable alone, and unable to join a
