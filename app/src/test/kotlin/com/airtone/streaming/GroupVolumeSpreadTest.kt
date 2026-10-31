@@ -14,7 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * The arithmetic behind the Same/Scale toggle: a spread one step out is
+ * The arithmetic behind the Equal/Relative toggle: a spread one step out is
  * inaudible but obvious here. Robolectric only for the Context.
  */
 @RunWith(RobolectricTestRunner::class)

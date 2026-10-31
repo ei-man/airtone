@@ -287,7 +287,7 @@ private fun PlayingPanel(
                             onClick = { controls.onScaleVolumeChange(!controls.scaleVolume) },
                             label = {
                                 Text(
-                                    text = if (controls.scaleVolume) "Scale" else "Same",
+                                    text = if (controls.scaleVolume) "Relative" else "Equal",
                                     style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1,
                                 )
@@ -296,7 +296,7 @@ private fun PlayingPanel(
                             trailingIcon = {
                                 Icon(
                                     imageVector = Icons.Outlined.Info,
-                                    contentDescription = "What Same and Scale mean",
+                                    contentDescription = "What Equal and Relative mean",
                                     modifier = Modifier
                                         .size(FilterChipDefaults.IconSize)
                                         .clip(CircleShape)
@@ -343,11 +343,11 @@ private fun VolumeModeSheet(onDismiss: () -> Unit) {
         SheetHeading(R.drawable.ic_receiver_group, "Volume for several speakers")
         SheetLine(
             R.drawable.ic_line_same,
-            "**Same**: every speaker plays at one level. The “Active speakers” slider sets it on all of them.",
+            "**Equal**: every speaker plays at one level. The “Active speakers” slider sets it on all of them.",
         )
         SheetLine(
             R.drawable.ic_line_scale,
-            "**Scale**: speakers keep the gaps between them, so a kitchen set quieter than the " +
+            "**Relative**: speakers keep the gaps between them, so a kitchen set quieter than the " +
                 "living room stays quieter. The slider moves them all by the same amount.",
         )
         SheetButtons(confirm = "Got it", onConfirm = { close(onDismiss) })
@@ -491,8 +491,8 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                     Icon(
                         imageVector = Icons.Outlined.Edit,
                         contentDescription = "Rename ${receiver.displayName}",
-                        tint = if (LocalLook.current.material) scheme.outline else scheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.size(18.dp),
+                        tint = scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }

@@ -142,8 +142,7 @@ fun ReceiverListScreen(
 @Composable
 private fun Hint() {
     Text(
-        text = "Turn on a speaker to start streaming to it. You can set the " +
-            "volume before starting the stream to the speaker.",
+        text = "Turn on a speaker to stream to it.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
@@ -220,10 +219,10 @@ private fun Radar(searching: Boolean) {
             )
         }
         Icon(
-            painterResource(R.drawable.ic_receiver_speaker),
+            painterResource(R.drawable.ic_mark),
             contentDescription = null,
             tint = accent,
-            modifier = Modifier.size(32.dp),
+            modifier = Modifier.size(42.dp),
         )
     }
 }
