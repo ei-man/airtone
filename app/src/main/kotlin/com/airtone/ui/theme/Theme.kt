@@ -4,6 +4,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -14,6 +16,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -98,6 +101,21 @@ fun Backdrop(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().drawBehind { backdrop.forEach { drawRect(it) } }) {
         content()
     }
+}
+
+/** Switches in the look's colours: stock for Material You, borderless otherwise. */
+@Composable
+fun lookSwitchColors(): SwitchColors {
+    if (LocalLook.current.material) return SwitchDefaults.colors()
+    val scheme = MaterialTheme.colorScheme
+    return SwitchDefaults.colors(
+        checkedTrackColor = scheme.primary,
+        checkedThumbColor = scheme.onPrimary,
+        checkedBorderColor = Color.Transparent,
+        uncheckedTrackColor = scheme.surfaceVariant,
+        uncheckedThumbColor = scheme.onSurfaceVariant,
+        uncheckedBorderColor = Color.Transparent,
+    )
 }
 
 @Composable

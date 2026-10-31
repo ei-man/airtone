@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.airtone.R
 import com.airtone.capture.ConsentShortcut
 import com.airtone.capture.ConsentShortcutState
 import com.airtone.shizuku.ShizukuGrant
@@ -46,6 +47,7 @@ fun ConsentShortcutRow() {
     }
 
     ActionRow(
+        icon = R.drawable.ic_line_shortcut,
         title = "Skip Android's permission prompt",
         description = if (active) {
             "Set up. Android no longer asks each time you start streaming."

@@ -44,7 +44,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -83,6 +82,7 @@ import com.airtone.ui.theme.ChipStyle
 import com.airtone.ui.theme.LocalLook
 import com.airtone.ui.theme.Look
 import com.airtone.ui.theme.SliderStyle
+import com.airtone.ui.theme.lookSwitchColors
 import com.airtone.model.AirPlayVolume
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
@@ -797,25 +797,12 @@ private fun PlaySwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val look = LocalLook.current
-    val scheme = MaterialTheme.colorScheme
-    val glow = look.glow?.takeIf { checked }
+    val glow = LocalLook.current.glow?.takeIf { checked }
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
-        colors = if (look.material) {
-            SwitchDefaults.colors()
-        } else {
-            SwitchDefaults.colors(
-                checkedTrackColor = scheme.primary,
-                checkedThumbColor = scheme.onPrimary,
-                checkedBorderColor = Color.Transparent,
-                uncheckedTrackColor = scheme.surfaceVariant,
-                uncheckedThumbColor = scheme.onSurfaceVariant,
-                uncheckedBorderColor = Color.Transparent,
-            )
-        },
+        colors = lookSwitchColors(),
         modifier = modifier.then(
             if (glow == null) {
                 Modifier
