@@ -24,18 +24,25 @@ import com.airtone.settings.AirToneSettings
 /**
  * The colours offered in settings. [MATCH_WALLPAPER] is the default; [CUSTOM]
  * is a colour of the user's own, kept in settings. The rest are seeds for
- * [Schemes], picked saturated enough to stay vivid in both modes.
+ * [Schemes]; all but [SLATE] saturated enough to stay vivid in both modes.
  */
 enum class ThemeColor(val label: String, internal val seed: Color?) {
     MATCH_WALLPAPER("Match phone's theme", null),
-    AMBER("Amber", Color(0xFFF59E0B)),
+    // Round the colour wheel from red.
+    RED("Red", Color(0xFFDC2626)),
     ORANGE("Orange", Color(0xFFEA580C)),
-    ROSE("Rose", Color(0xFFE11D48)),
-    PLUM("Plum", Color(0xFF9333EA)),
-    INDIGO("Indigo", Color(0xFF4F46E5)),
-    BLUE("Blue", Color(0xFF0284C7)),
-    TEAL("Teal", Color(0xFF0D9488)),
+    AMBER("Amber", Color(0xFFF59E0B)),
+    YELLOW("Yellow", Color(0xFFFACC15)),
+    LIME("Lime", Color(0xFF84CC16)),
     FOREST("Forest", Color(0xFF22D464)),
+    TEAL("Teal", Color(0xFF0D9488)),
+    CYAN("Cyan", Color(0xFF06B6D4)),
+    BLUE("Blue", Color(0xFF0284C7)),
+    INDIGO("Indigo", Color(0xFF4F46E5)),
+    PLUM("Plum", Color(0xFF9333EA)),
+    PINK("Pink", Color(0xFFEC4899)),
+    ROSE("Rose", Color(0xFFE11D48)),
+    SLATE("Slate", Color(0xFF475569)),
     CUSTOM("Custom", null),
     ;
 
