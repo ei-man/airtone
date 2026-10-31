@@ -7,7 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -15,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -33,6 +31,8 @@ import com.airtone.ui.settings.SettingsScreen
 import com.airtone.ui.speakers.speakerControls
 import com.airtone.ui.stats.StatsScreen
 import com.airtone.ui.theme.AirToneTheme
+import com.airtone.ui.theme.Backdrop
+import com.airtone.ui.theme.LocalLook
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,8 +41,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             AirToneTheme((application as AirToneApplication).container.settings) {
                 SystemBarIcons()
-                PermissionGate {
-                    AirToneApp()
+                Backdrop {
+                    PermissionGate {
+                        AirToneApp()
+                    }
                 }
             }
         }
@@ -53,7 +55,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SystemBarIcons() {
     val activity = LocalContext.current as? ComponentActivity ?: return
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dark = LocalLook.current.dark
     DisposableEffect(dark) {
         val style = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
         activity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)

@@ -37,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -46,6 +45,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
 import com.airtone.ui.RefreshOnResume
+import com.airtone.ui.theme.LocalLook
 import kotlinx.coroutines.launch
 
 /**
@@ -245,4 +245,4 @@ private fun PermissionRow(
 /** Fixed rather than from the theme: the seed may itself be red or orange. */
 @Composable
 private fun grantedGreen(): Color =
-    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFF6DD58C) else Color(0xFF1E7B34)
+    if (LocalLook.current.dark) Color(0xFF6DD58C) else Color(0xFF1E7B34)

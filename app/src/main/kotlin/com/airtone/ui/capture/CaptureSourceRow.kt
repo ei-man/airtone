@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,7 +38,7 @@ import com.airtone.capture.ConsentShortcutState
 import com.airtone.capture.InstalledApps
 import com.airtone.ui.RefreshOnResume
 import com.airtone.ui.session.StreamingLaunch
-import com.airtone.ui.theme.LocalBold
+import com.airtone.ui.theme.LocalLook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,13 +105,27 @@ fun CaptureSourceRow(controls: CaptureSourceControls, modifier: Modifier = Modif
 
     var explain by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
-    val colors = if (LocalBold.current) {
+    val look = LocalLook.current
+    val colors = if (look.material) {
         SegmentedButtonDefaults.colors(
-            activeContainerColor = scheme.primary,
-            activeContentColor = scheme.onPrimary,
+            activeContainerColor = look.segment,
+            activeContentColor = look.onSegment,
         )
     } else {
-        SegmentedButtonDefaults.colors()
+        SegmentedButtonDefaults.colors(
+            activeContainerColor = look.segment,
+            activeContentColor = look.onSegment,
+            activeBorderColor = Color.Transparent,
+            inactiveContainerColor = look.card,
+            inactiveContentColor = scheme.onSurfaceVariant,
+            inactiveBorderColor = Color.Transparent,
+            disabledActiveContainerColor = look.segment.copy(alpha = look.segment.alpha * 0.5f),
+            disabledActiveContentColor = look.onSegment.copy(alpha = 0.6f),
+            disabledActiveBorderColor = Color.Transparent,
+            disabledInactiveContainerColor = look.card.copy(alpha = look.card.alpha * 0.6f),
+            disabledInactiveContentColor = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+            disabledInactiveBorderColor = Color.Transparent,
+        )
     }
 
     Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {

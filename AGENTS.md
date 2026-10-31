@@ -159,9 +159,11 @@ dropped.
   `HEALTH` line.
 - **Keep protocol code in pure-JVM modules**, so it is testable without a
   device.
-- **Stock Material 3 components only.** The speaker list is one composable
-  (`ui/speakers/SpeakerList`) shared by the main screen and the Quick Settings
-  panel.
+- **Stock Material 3 components, drawn by the theme.** Each `AppTheme` is a
+  `Look` (`ui/theme/Looks.kt`): a full scheme, plus how the speaker cards,
+  sliders, switches and chips draw. `LooksTest` checks their contrast. The
+  speaker list is one composable (`ui/speakers/SpeakerList`) shared by the
+  main screen and the Quick Settings panel.
 - **Diagnostics sit behind Advanced mode** (`showTechnicalDetails`). The app is
   for people who just want their audio on a speaker.
 - **Battery is a requirement.**

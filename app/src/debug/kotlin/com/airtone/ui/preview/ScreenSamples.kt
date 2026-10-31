@@ -24,9 +24,8 @@ import com.airtone.ui.discovery.ReceiverListScreen
 import com.airtone.ui.speakers.SpeakerControls
 import com.airtone.ui.switcher.SwitchPanelContent
 import com.airtone.ui.theme.AirToneTheme
-import com.airtone.ui.theme.ThemeColor
-import com.airtone.ui.theme.ThemeMode
-import com.airtone.ui.theme.ThemeStyle
+import com.airtone.ui.theme.AppTheme
+import com.airtone.ui.theme.Backdrop
 
 /**
  * The speaker list on the main screen and the Quick Settings panel, in the
@@ -62,24 +61,25 @@ enum class SpeakerListCase {
     FAILED,
 }
 
-/** Draws [case], dark and from the wallpaper unless told otherwise. */
+/** Draws [case], dark and in the phone's colours unless told otherwise. */
 @Composable
 fun ReceiverListSample(
     case: SpeakerListCase,
-    themeColor: ThemeColor = ThemeColor.MATCH_WALLPAPER,
-    mode: ThemeMode = ThemeMode.DARK,
-    style: ThemeStyle = ThemeStyle.DEFAULT,
+    theme: AppTheme = AppTheme.DEFAULT,
+    dark: Boolean = true,
 ) {
-    AirToneTheme(themeColor = themeColor, mode = mode, style = style) {
-        ReceiverListScreen(
-            state = DiscoveryUiState.Receivers(receiversFor(case)),
-            controls = sampleControls(case),
-            capture = sampleCaptureSource(case),
-            refreshing = false,
-            onRefresh = {},
-            onSettings = {},
-            onShowStats = {},
-        )
+    AirToneTheme(theme, dark) {
+        Backdrop {
+            ReceiverListScreen(
+                state = DiscoveryUiState.Receivers(receiversFor(case)),
+                controls = sampleControls(case),
+                capture = sampleCaptureSource(case),
+                refreshing = false,
+                onRefresh = {},
+                onSettings = {},
+                onShowStats = {},
+            )
+        }
     }
 }
 
@@ -90,11 +90,10 @@ fun ReceiverListSample(
 @Composable
 fun SwitchPanelSample(
     case: SpeakerListCase,
-    themeColor: ThemeColor = ThemeColor.MATCH_WALLPAPER,
-    mode: ThemeMode = ThemeMode.DARK,
-    style: ThemeStyle = ThemeStyle.DEFAULT,
+    theme: AppTheme = AppTheme.DEFAULT,
+    dark: Boolean = true,
 ) {
-    AirToneTheme(themeColor = themeColor, mode = mode, style = style) {
+    AirToneTheme(theme, dark) {
         Box(
             modifier = Modifier.fillMaxSize().background(Color(0xCC000000)),
             contentAlignment = Alignment.Center,

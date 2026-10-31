@@ -13,6 +13,7 @@ import com.airtone.model.Receiver
 import com.airtone.model.SessionState
 import com.airtone.ui.capture.CaptureSourceControls
 import com.airtone.ui.speakers.SpeakerControls
+import com.airtone.ui.theme.AirToneTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -63,15 +64,17 @@ class ReceiverListRefreshTest {
 
     private fun show(state: DiscoveryUiState, onRefresh: () -> Unit) {
         compose.setContent {
-            ReceiverListScreen(
-                state = state,
-                controls = controls,
-                capture = capture,
-                refreshing = false,
-                onRefresh = onRefresh,
-                onSettings = {},
-                onShowStats = {},
-            )
+            AirToneTheme {
+                ReceiverListScreen(
+                    state = state,
+                    controls = controls,
+                    capture = capture,
+                    refreshing = false,
+                    onRefresh = onRefresh,
+                    onSettings = {},
+                    onShowStats = {},
+                )
+            }
         }
     }
 

@@ -42,6 +42,7 @@ import com.airtone.ui.capture.CaptureSourceRow
 import com.airtone.ui.speakers.SessionErrorCard
 import com.airtone.ui.speakers.SpeakerControls
 import com.airtone.ui.speakers.SpeakerList
+import com.airtone.ui.theme.LocalLook
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,7 +62,7 @@ fun ReceiverListScreen(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = { Text("Speakers") },
+                title = { Text("Speakers", fontWeight = LocalLook.current.titleWeight) },
                 scrollBehavior = scrollBehavior,
                 actions = {
                     if (controls.showTechnicalDetails &&

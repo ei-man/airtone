@@ -36,9 +36,7 @@ import com.airtone.R
 import com.airtone.ui.preview.ReceiverListSample
 import com.airtone.ui.preview.SpeakerListCase
 import com.airtone.ui.preview.SwitchPanelSample
-import com.airtone.ui.theme.ThemeColor
-import com.airtone.ui.theme.ThemeMode
-import com.airtone.ui.theme.ThemeStyle
+import com.airtone.ui.theme.AppTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.awt.image.BufferedImage
 import java.io.File
@@ -84,7 +82,7 @@ class StoreListingTest {
 
     @Test
     fun panel() {
-        compose.setContent { SwitchPanelSample(SpeakerListCase.GROUP, COLOUR, MODE, STYLE) }
+        compose.setContent { SwitchPanelSample(SpeakerListCase.GROUP, THEME) }
         save(compose.onRoot(), "phoneScreenshots/4")
     }
 
@@ -93,14 +91,14 @@ class StoreListingTest {
     fun featureGraphic() {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f)) {
-                Box(Modifier.size(512.dp, 250.dp).testTag("feature")) { FeatureGraphic(COLOUR.seed!!) }
+                Box(Modifier.size(512.dp, 250.dp).testTag("feature")) { FeatureGraphic(FOREST) }
             }
         }
         save(compose.onNodeWithTag("feature"), "featureGraphic")
     }
 
     private fun screenshot(name: String, case: SpeakerListCase) {
-        compose.setContent { ReceiverListSample(case, COLOUR, MODE, STYLE) }
+        compose.setContent { ReceiverListSample(case, THEME) }
         save(compose.onRoot(), "phoneScreenshots/$name")
     }
 
@@ -116,9 +114,9 @@ class StoreListingTest {
 
     private companion object {
         val IMAGES = File("../fastlane/metadata/android/en-US/images")
-        val COLOUR = ThemeColor.FOREST
-        val MODE = ThemeMode.BLACK
-        val STYLE = ThemeStyle.AIRTONE_BOLD
+        val THEME = AppTheme.FOREST_GLOW
+        // The icon's colour.
+        val FOREST = Color(0xFF22D464)
     }
 }
 

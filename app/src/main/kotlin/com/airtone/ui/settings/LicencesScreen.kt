@@ -71,12 +71,6 @@ private val libraries = listOf(
         R.raw.licence_apache_2_0,
     ),
     OpenSourceLibrary(
-        "Material Color Utilities (through MaterialKolor)",
-        "Copyright © Google LLC",
-        "Apache-2.0",
-        R.raw.licence_apache_2_0,
-    ),
-    OpenSourceLibrary(
         "Protocol Buffers (through Jetpack DataStore)",
         "Copyright © 2008 Google Inc.",
         "BSD-3-Clause",

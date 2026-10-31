@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,11 +14,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -45,10 +46,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -65,10 +65,10 @@ import com.airtone.model.BufferDepth
 import com.airtone.model.ReconnectWindow
 import com.airtone.ui.switcher.SwitchTileService
 import com.airtone.ui.switcher.TileAddedDialog
-import com.airtone.ui.theme.ThemeColor
-import com.airtone.ui.theme.ThemeMode
-import com.airtone.ui.theme.ThemeStyle
-import com.airtone.ui.theme.swatch
+import com.airtone.ui.theme.AppTheme
+import com.airtone.ui.theme.Appearance
+import com.airtone.ui.theme.LocalLook
+import com.airtone.ui.theme.look
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -95,17 +95,8 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
     var editingReconnectWindow by remember { mutableStateOf(false) }
     val showTechnicalDetails by settings.showTechnicalDetails
         .collectAsStateWithLifecycle(initialValue = false)
-    val themeColor by settings.themeColor
-        .collectAsStateWithLifecycle(initialValue = ThemeColor.DEFAULT)
-    val customColor by settings.customColor
-        .collectAsStateWithLifecycle(initialValue = ThemeColor.DEFAULT_CUSTOM)
-    var pickingColour by remember { mutableStateOf(false) }
-    val themeWhenLight by settings.themeWhenLight
-        .collectAsStateWithLifecycle(initialValue = ThemeMode.WHEN_LIGHT)
-    val themeWhenDark by settings.themeWhenDark
-        .collectAsStateWithLifecycle(initialValue = ThemeMode.WHEN_DARK)
-    val themeMode = if (isSystemInDarkTheme()) themeWhenDark else themeWhenLight
-    val themeStyle by settings.themeStyle.collectAsStateWithLifecycle(initialValue = ThemeStyle.DEFAULT)
+    val theme by settings.theme.collectAsStateWithLifecycle(initialValue = AppTheme.DEFAULT)
+    val appearance by settings.appearance.collectAsStateWithLifecycle(initialValue = Appearance.DEFAULT)
     var tileAdded by remember { mutableStateOf(false) }
     var explainingVolumeKeys by remember { mutableStateOf(false) }
 
@@ -140,71 +131,26 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 .verticalScroll(rememberScrollState()),
         ) {
             Text(
-                text = "Colour",
+                text = "Theme",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp),
             )
-            ColourPicker(
-                current = themeColor,
-                customColor = customColor,
-                mode = themeMode,
-                style = themeStyle,
-                onSelect = { colour ->
-                    if (colour == ThemeColor.CUSTOM) {
-                        pickingColour = true
-                    } else {
-                        scope.launch { settings.setThemeColor(colour) }
-                    }
-                },
-            )
-            if (pickingColour) {
-                CustomColourDialog(
-                    initial = customColor,
-                    mode = themeMode,
-                    style = themeStyle,
-                    onPick = { colour ->
-                        pickingColour = false
-                        scope.launch { settings.setCustomColor(colour) }
-                    },
-                    onDismiss = { pickingColour = false },
-                )
-            }
-
-            HorizontalDivider(Modifier.padding(top = 16.dp))
-
-            Text(
-                text = "Theme",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+            ThemePicker(
+                current = theme,
+                dark = LocalLook.current.dark,
+                onSelect = { scope.launch { settings.setTheme(it) } },
             )
             ChoiceDropdown(
-                title = "Style",
-                tag = "setting_theme_style",
-                current = themeStyle,
-                options = ThemeStyle.entries,
+                title = "Light or dark",
+                tag = "setting_appearance",
+                current = appearance,
+                options = Appearance.entries,
                 label = { it.label },
-                onSelect = { scope.launch { settings.setThemeStyle(it) } },
-            )
-            ChoiceDropdown(
-                title = "When the phone is light",
-                tag = "setting_theme_when_light",
-                current = themeWhenLight,
-                options = ThemeMode.entries,
-                label = { it.label },
-                onSelect = { scope.launch { settings.setThemeWhenLight(it) } },
-            )
-            ChoiceDropdown(
-                title = "When the phone is dark",
-                tag = "setting_theme_when_dark",
-                current = themeWhenDark,
-                options = ThemeMode.entries,
-                label = { it.label },
-                onSelect = { scope.launch { settings.setThemeWhenDark(it) } },
+                onSelect = { scope.launch { settings.setAppearance(it) } },
             )
 
-            HorizontalDivider(Modifier.padding(top = 16.dp))
+            HorizontalDivider(Modifier.padding(top = 8.dp))
 
             SwitchRow(
                 title = "Mute this phone while streaming",
@@ -406,15 +352,9 @@ private fun exportFileName(): String {
     return "airtone-log-$stamp.txt"
 }
 
-/** Colour swatches; the tick on the selected one helps anyone colour-blind. */
+/** Each theme as a miniature: its backdrop, a card, and a playing card. */
 @Composable
-private fun ColourPicker(
-    current: ThemeColor,
-    customColor: Color,
-    mode: ThemeMode,
-    style: ThemeStyle,
-    onSelect: (ThemeColor) -> Unit,
-) {
+private fun ThemePicker(current: AppTheme, dark: Boolean, onSelect: (AppTheme) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -422,48 +362,54 @@ private fun ColourPicker(
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ThemeColor.entries.forEach { colour ->
-            val swatch = colour.swatch(customColor, mode, style)
+        AppTheme.entries.forEach { theme ->
+            val look = theme.look(dark)
+            val selected = theme == current
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.width(64.dp),
+                modifier = Modifier.width(72.dp),
             ) {
-                Box(
+                Column(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(if (colour == ThemeColor.CUSTOM) RAINBOW else SolidColor(swatch))
+                        .size(width = 64.dp, height = 88.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .drawBehind { look.backdrop.forEach { drawRect(it) } }
                         .border(
-                            width = if (colour == current) 3.dp else 1.dp,
-                            color = if (colour == current) {
+                            width = if (selected) 3.dp else 1.dp,
+                            color = if (selected) {
                                 MaterialTheme.colorScheme.onSurface
                             } else {
                                 MaterialTheme.colorScheme.outlineVariant
                             },
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(14.dp),
                         )
-                        .clickable(onClickLabel = colour.label) { onSelect(colour) }
-                        // Qualified: bare `selected` is the parameter.
-                        .semantics { this.selected = colour == current },
-                    contentAlignment = Alignment.Center,
+                        .clickable(onClickLabel = theme.label) { onSelect(theme) }
+                        // Qualified: bare `selected` is the val.
+                        .semantics { this.selected = selected }
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (colour == current) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            tint = contentColorOn(swatch),
-                            // On the rainbow, inside a dot of the colour picked.
-                            modifier = if (colour == ThemeColor.CUSTOM) {
-                                Modifier.size(28.dp).clip(CircleShape).background(swatch).padding(4.dp)
-                            } else {
-                                Modifier
-                            },
+                    val shape = RoundedCornerShape(6.dp)
+                    Box(
+                        Modifier.fillMaxWidth().height(28.dp).clip(shape).background(look.activeFill)
+                            .then(look.activeEdge?.let { Modifier.border(1.dp, it, shape) } ?: Modifier),
+                        contentAlignment = Alignment.BottomStart,
+                    ) {
+                        Box(
+                            Modifier.padding(5.dp).fillMaxWidth(0.6f).height(4.dp)
+                                .background(look.sliderFill ?: SolidColor(look.active.primary), CircleShape),
+                        )
+                    }
+                    repeat(2) {
+                        Box(
+                            Modifier.fillMaxWidth().height(14.dp).clip(shape).background(look.card)
+                                .then(look.cardEdge?.let { Modifier.border(1.dp, it, shape) } ?: Modifier),
                         )
                     }
                 }
                 Spacer(Modifier.size(4.dp))
                 Text(
-                    text = colour.label,
+                    text = theme.label,
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -472,12 +418,6 @@ private fun ColourPicker(
         }
     }
 }
-
-private val RAINBOW = Brush.sweepGradient((0..6).map { Color.hsv(it * 60f % 360f, 0.85f, 1f) })
-
-/** Black or white, whichever shows on [background] (sRGB relative luminance). */
-private fun contentColorOn(background: Color): Color =
-    if (background.luminance() > 0.5f) Color.Black else Color.White
 
 /** [tag] goes on the row; each option gets it with its name appended. */
 @Composable

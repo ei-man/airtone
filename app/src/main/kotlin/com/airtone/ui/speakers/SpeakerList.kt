@@ -1,6 +1,9 @@
 package com.airtone.ui.speakers
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,28 +30,28 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -57,8 +61,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -66,9 +78,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.airtone.R
-import com.airtone.ui.theme.LocalBold
+import com.airtone.ui.theme.ChipStyle
+import com.airtone.ui.theme.LocalLook
+import com.airtone.ui.theme.Look
+import com.airtone.ui.theme.SliderStyle
 import com.airtone.model.AirPlayVolume
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
@@ -147,56 +164,43 @@ private fun SpeakerCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val bold = LocalBold.current
-    when {
-        playing && bold -> MaterialTheme(colorScheme = scheme.onPrimarySurface()) {
-            Card(
-                modifier = modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = scheme.primary),
+    val look = LocalLook.current
+    val shape = look.cardShape
+    val glow = look.glow?.takeIf { playing }
+    val shadow = look.cardShadow
+    val edge = if (playing) look.activeEdge else look.cardEdge
+    val scheme = if (playing) look.active else MaterialTheme.colorScheme
+    MaterialTheme(colorScheme = scheme) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .then(if (glow != null) Modifier.drawBehind { glow(glow, shape) } else Modifier)
+                    .then(if (shadow != null) Modifier.shadow(6.dp, shape, ambientColor = shadow, spotColor = shadow) else Modifier)
+                    .clip(shape)
+                    .background(if (playing) look.activeFill else SolidColor(look.card))
+                    .then(if (edge != null) Modifier.border(if (playing) 1.5.dp else 1.dp, edge, shape) else Modifier),
                 content = content,
             )
         }
-
-        playing || bold -> OutlinedCard(
-            modifier = modifier.fillMaxWidth(),
-            colors = CardDefaults.outlinedCardColors(
-                containerColor = if (playing) scheme.surfaceContainer else scheme.surfaceContainerLowest,
-            ),
-            border = BorderStroke(1.dp, scheme.primary),
-            content = content,
-        )
-
-        else -> Card(
-            modifier = modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
-            content = content,
-        )
     }
 }
 
-/**
- * The scheme turned inside out for content on [ColorScheme.primary], so stock
- * switches, sliders and chips stay readable there.
- */
-private fun ColorScheme.onPrimarySurface(): ColorScheme {
-    val on = onPrimary
-    val base = primary
-    return copy(
-        primary = on,
-        onPrimary = base,
-        secondaryContainer = lerp(base, on, 0.25f),
-        onSecondaryContainer = on,
-        surface = base,
-        surfaceContainer = base,
-        surfaceContainerHighest = lerp(base, on, 0.2f),
-        onSurface = on,
-        onSurfaceVariant = lerp(base, on, 0.8f),
-        outline = lerp(base, on, 0.6f),
-        outlineVariant = lerp(base, on, 0.3f),
-        // The words say what went wrong; red on the accent wouldn't read.
-        error = on,
-    )
+/** A soft halo of [color] round [shape] at [area], drawn as fading rings. */
+private fun DrawScope.glow(color: Color, shape: Shape, area: Size = size, spread: Dp = 14.dp) {
+    val steps = 10
+    for (i in steps downTo 1) {
+        val grow = spread.toPx() * i / steps
+        val fade = (1f - i.toFloat() / steps).let { it * it }
+        val outline = shape.createOutline(
+            Size(area.width + 2 * grow, area.height + 2 * grow),
+            layoutDirection,
+            this,
+        )
+        translate(-grow, -grow) {
+            drawOutline(outline, color.copy(alpha = color.alpha * fade * 0.35f))
+        }
+    }
 }
 
 /** What switching this row on would do, once it is not already on. */
@@ -302,7 +306,7 @@ private fun PlayingPanel(
                         )
                         Spacer(Modifier.width(8.dp))
                         // Always on: the panel exists only while playing. Stops all.
-                        Switch(
+                        PlaySwitch(
                             checked = true,
                             onCheckedChange = { controls.onStop() },
                             modifier = Modifier
@@ -489,7 +493,7 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                     Icon(
                         imageVector = Icons.Outlined.Edit,
                         contentDescription = "Rename ${receiver.displayName}",
-                        tint = scheme.outline,
+                        tint = if (LocalLook.current.material) scheme.outline else scheme.onSurfaceVariant.copy(alpha = 0.7f),
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -515,7 +519,7 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                         )
                     }
                 } else {
-                    Switch(
+                    PlaySwitch(
                         checked = member,
                         onCheckedChange = { toggle() },
                         enabled = member || intent != RowIntent.NONE,
@@ -549,9 +553,10 @@ private fun ProtocolMenu(receiver: Receiver, switchable: Boolean, controls: Spea
                 .width(PROTOCOL_LABEL_WIDTH)
                 .padding(start = 8.dp, end = if (hasMenu) 2.dp else 8.dp, top = 2.dp, bottom = 2.dp),
         ) {
+            val caps = LocalLook.current.chip == ChipStyle.TEXT
             Text(
-                text = receiver.protocol.label,
-                style = MaterialTheme.typography.labelSmall,
+                text = if (caps) receiver.protocol.label.uppercase() else receiver.protocol.label,
+                style = MaterialTheme.typography.labelSmall.let { if (caps) it.copy(letterSpacing = 1.sp) else it },
                 maxLines = 1,
             )
             if (hasMenu) {
@@ -564,13 +569,18 @@ private fun ProtocolMenu(receiver: Receiver, switchable: Boolean, controls: Spea
         }
     }
 
+    val look = LocalLook.current
+    val chipShape = if (look.material) MaterialTheme.shapes.small else CircleShape
+    val chipColor = if (look.chip == ChipStyle.FILLED) scheme.secondaryContainer else Color.Transparent
+    val chipBorder = if (look.chip == ChipStyle.OUTLINED) BorderStroke(1.5.dp, scheme.onSecondaryContainer) else null
     Box {
         if (hasMenu) {
             Surface(
                 onClick = { open = true },
-                shape = MaterialTheme.shapes.small,
-                color = scheme.secondaryContainer,
+                shape = chipShape,
+                color = chipColor,
                 contentColor = scheme.onSecondaryContainer,
+                border = chipBorder,
                 modifier = Modifier
                     .testTag("protocol_menu")
                     .semantics { contentDescription = "Plays over ${receiver.protocol.label}. Tap to change." },
@@ -578,9 +588,10 @@ private fun ProtocolMenu(receiver: Receiver, switchable: Boolean, controls: Spea
             )
         } else {
             Surface(
-                shape = MaterialTheme.shapes.small,
-                color = scheme.secondaryContainer,
+                shape = chipShape,
+                color = chipColor,
                 contentColor = scheme.onSecondaryContainer,
+                border = chipBorder,
                 content = label,
             )
         }
@@ -771,6 +782,8 @@ private fun SpeakerListItem(
     }
 }
 
+// Slider's thumb and track slots.
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VolumeSlider(
     level: Int,
@@ -783,20 +796,32 @@ private fun VolumeSlider(
     val scheme = MaterialTheme.colorScheme
     val levelStyle = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Slider(
-            value = level.toFloat(),
-            onValueChange = { onChange(it.roundToInt()) },
-            valueRange = 0f..100f,
-            colors = if (active) {
-                SliderDefaults.colors()
-            } else {
-                SliderDefaults.colors(
-                    thumbColor = scheme.outline,
-                    activeTrackColor = scheme.outline,
-                )
-            },
-            modifier = Modifier.weight(1f).semantics { contentDescription = description },
-        )
+        val look = LocalLook.current
+        if (look.material) {
+            Slider(
+                value = level.toFloat(),
+                onValueChange = { onChange(it.roundToInt()) },
+                valueRange = 0f..100f,
+                colors = if (active) {
+                    SliderDefaults.colors()
+                } else {
+                    SliderDefaults.colors(
+                        thumbColor = scheme.outline,
+                        activeTrackColor = scheme.outline,
+                    )
+                },
+                modifier = Modifier.weight(1f).semantics { contentDescription = description },
+            )
+        } else {
+            Slider(
+                value = level.toFloat(),
+                onValueChange = { onChange(it.roundToInt()) },
+                valueRange = 0f..100f,
+                thumb = { LookThumb(look, active) },
+                track = { state -> LookTrack(look, active, state.value / 100f) },
+                modifier = Modifier.weight(1f).semantics { contentDescription = description },
+            )
+        }
         // Sized for "100" with even-width digits, so the slider never shifts.
         Box(contentAlignment = Alignment.CenterEnd, modifier = Modifier.padding(start = 12.dp)) {
             Text(
@@ -812,6 +837,98 @@ private fun VolumeSlider(
                 modifier = Modifier.clearAndSetSemantics {},
             )
         }
+    }
+}
+
+/** The switch on each row; stock, in the look's colours. */
+@Composable
+private fun PlaySwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val look = LocalLook.current
+    val scheme = MaterialTheme.colorScheme
+    val glow = look.glow?.takeIf { checked }
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        colors = if (look.material) {
+            SwitchDefaults.colors()
+        } else {
+            SwitchDefaults.colors(
+                checkedTrackColor = scheme.primary,
+                checkedThumbColor = scheme.onPrimary,
+                checkedBorderColor = Color.Transparent,
+                uncheckedTrackColor = scheme.surfaceVariant,
+                uncheckedThumbColor = scheme.onSurfaceVariant,
+                uncheckedBorderColor = Color.Transparent,
+            )
+        },
+        modifier = modifier.then(
+            if (glow == null) {
+                Modifier
+            } else {
+                Modifier.drawBehind {
+                    val track = Size(SWITCH_WIDTH.toPx(), 32.dp.toPx())
+                    translate((size.width - track.width) / 2, (size.height - track.height) / 2) {
+                        glow(glow, CircleShape, track, spread = 10.dp)
+                    }
+                }
+            },
+        ),
+    )
+}
+
+@Composable
+private fun LookThumb(look: Look, active: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val color = if (active) scheme.tertiary else scheme.onSurfaceVariant
+    when (look.slider) {
+        SliderStyle.BAR -> Spacer(Modifier.size(width = 0.dp, height = 20.dp))
+        SliderStyle.ROUND -> Box(
+            Modifier
+                .size(20.dp)
+                .then(if (active) Modifier.drawBehind { drawCircle(color.copy(alpha = 0.25f), radius = size.minDimension / 2 + 5.dp.toPx()) } else Modifier)
+                .background(color, CircleShape),
+        )
+        SliderStyle.THIN -> Box(
+            Modifier
+                .size(22.dp)
+                .then(
+                    if (active) {
+                        Modifier
+                            .drawBehind { drawCircle(color.copy(alpha = 0.25f), radius = size.minDimension / 2 + 4.dp.toPx()) }
+                            .background(color, CircleShape)
+                    } else {
+                        Modifier
+                            .shadow(2.dp, CircleShape)
+                            .background(scheme.surfaceContainer, CircleShape)
+                            .border(2.dp, scheme.outline, CircleShape)
+                    },
+                ),
+        )
+    }
+}
+
+@Composable
+private fun LookTrack(look: Look, active: Boolean, fraction: Float) {
+    val scheme = MaterialTheme.colorScheme
+    val height = when (look.slider) {
+        SliderStyle.ROUND -> 8.dp
+        SliderStyle.THIN -> 4.dp
+        SliderStyle.BAR -> 14.dp
+    }
+    val fill = if (active) look.sliderFill ?: SolidColor(scheme.primary) else SolidColor(scheme.outline)
+    val glow = look.glow?.takeIf { active }
+    Canvas(Modifier.fillMaxWidth().height(height)) {
+        val corner = CornerRadius(if (look.slider == SliderStyle.BAR) 3.dp.toPx() else size.height / 2)
+        drawRoundRect(scheme.surfaceVariant, cornerRadius = corner)
+        val filled = Size(size.width * fraction.coerceIn(0f, 1f), size.height)
+        if (glow != null) glow(glow, CircleShape, filled, spread = 8.dp)
+        drawRoundRect(fill, size = filled, cornerRadius = corner)
     }
 }
 
