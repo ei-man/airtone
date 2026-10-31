@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="window_background">#000000</color>
+    <color name="splash_mark">#22D464</color>
+    <color name="splash_glow">#FF22D464</color>
+    <color name="splash_halo_core">#6B22D464</color>
+    <color name="splash_halo_mid">#2422D464</color>
+    <color name="splash_halo_edge">#0022D464</color>
+    <color name="splash_name">#D9EEF5F0</color>
 </resources>

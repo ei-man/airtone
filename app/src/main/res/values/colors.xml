@@ -9,4 +9,12 @@
       colour chosen in settings is unreadable from here.
     -->
     <color name="window_background">#F2F6F3</color>
+
+    <!-- The splash speaker and name, in Forest glow's colours. -->
+    <color name="splash_mark">#0E8A43</color>
+    <color name="splash_glow">#00000000</color>
+    <color name="splash_halo_core">#6B12A150</color>
+    <color name="splash_halo_mid">#2412A150</color>
+    <color name="splash_halo_edge">#0012A150</color>
+    <color name="splash_name">#0B1A10</color>
 </resources>
