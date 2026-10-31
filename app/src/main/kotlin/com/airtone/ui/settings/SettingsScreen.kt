@@ -27,9 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -60,7 +57,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -145,15 +141,15 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                     dark = LocalLook.current.dark,
                     onSelect = { scope.launch { settings.setTheme(it) } },
                 )
-                ChoiceDropdown(
-                    icon = R.drawable.ic_line_eye,
-                    title = "Light or dark",
-                    tag = "setting_appearance",
-                    current = appearance,
-                    options = Appearance.entries,
-                    label = { it.label },
-                    onSelect = { scope.launch { settings.setAppearance(it) } },
-                )
+                SettingRow(icon = R.drawable.ic_line_eye, title = "Light or dark") {
+                    Segments(
+                        options = Appearance.entries,
+                        selected = appearance,
+                        label = { it.label },
+                        tag = { "setting_appearance_${it.name.lowercase()}" },
+                        onSelect = { scope.launch { settings.setAppearance(it) } },
+                    )
+                }
             }
 
             Group("Playback") {
@@ -492,53 +488,6 @@ private fun <T> Segments(
                     .padding(vertical = 9.dp)
                     .testTag(tag(option)),
             )
-        }
-    }
-}
-
-/** [tag] goes on the row; each option gets it with its name appended. */
-@Composable
-private fun <T : Enum<T>> ChoiceDropdown(
-    @DrawableRes icon: Int,
-    title: String,
-    tag: String,
-    current: T,
-    options: List<T>,
-    label: (T) -> String,
-    onSelect: (T) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        SettingRow(
-            icon = icon,
-            title = title,
-            modifier = Modifier.testTag(tag).clickable { open = true },
-            trailing = {
-                Text(
-                    text = label(current),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            },
-        )
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            offset = DpOffset(16.dp, 0.dp),
-        ) {
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(label(option)) },
-                    onClick = {
-                        open = false
-                        onSelect(option)
-                    },
-                    leadingIcon = {
-                        if (option == current) Icon(Icons.Default.Check, contentDescription = null)
-                    },
-                    modifier = Modifier.testTag("${tag}_${option.name.lowercase()}"),
-                )
-            }
         }
     }
 }
