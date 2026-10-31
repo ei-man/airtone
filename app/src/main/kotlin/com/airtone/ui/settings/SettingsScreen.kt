@@ -1,5 +1,6 @@
 package com.airtone.ui.settings
 
+import android.content.ClipData
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,6 +49,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -88,6 +91,8 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
     val protocolLog = container.protocolLog
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
+    val clipboard = LocalClipboard.current
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
 
     val silenceThisPhone by settings.silenceThisPhone.collectAsStateWithLifecycle(initialValue = true)
     val airPlayVersion by settings.airPlayVersion
@@ -236,6 +241,17 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                     description = "See the code, report a problem or suggest a feature on GitHub.",
                     tag = "setting_source",
                     onClick = { uriHandler.openUri("https://github.com/ei-man/airtone") },
+                )
+                Divider()
+                SettingRow(
+                    icon = R.drawable.ic_line_info,
+                    title = "Version $version",
+                    description = "Tap to copy, for a bug report.",
+                    modifier = Modifier.testTag("setting_version").clickable {
+                        scope.launch {
+                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("AirTone version", version)))
+                        }
+                    },
                 )
             }
 
