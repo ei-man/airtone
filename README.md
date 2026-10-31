@@ -49,3 +49,5 @@ Gradle needs the JDK bundled with Android Studio, and the SDK location in `local
 ## License
 
 AirTone is free software, licensed under the GNU General Public License version 3 only (GPL-3.0-only). See [LICENSE](LICENSE). The open-source libraries it uses are listed in the app under Settings → Libraries used.
+
+AirPlay is a trademark of Apple Inc., registered in the U.S. and other countries and regions. AirTone is not affiliated with Apple.

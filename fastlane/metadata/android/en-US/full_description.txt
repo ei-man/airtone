@@ -15,3 +15,5 @@
 <p>Android asks for permission to share your screen each time you start: it is the only permission Android offers for recording app audio, and AirTone never looks at the screen. For the same reason it asks for the microphone permission, but never turns the microphone on.</p>
 
 <p><b>Not supported:</b> AirPlay 2 speakers that require HomeKit pairing or a PIN, or that only accept PTP timing (many of these still work over AirPlay 1, which AirTone falls back to); video, screen mirroring and photos; apps that block audio capture, mostly for copy-protected content.</p>
+
+<p>AirPlay is a trademark of Apple Inc., registered in the U.S. and other countries and regions. AirTone is not affiliated with Apple.</p>
