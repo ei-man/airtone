@@ -186,22 +186,6 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                     onClick = { SwitchTileService.requestAdd(context) { tileAdded = true } },
                 )
                 Divider()
-                SettingRow(
-                    icon = R.drawable.ic_line_buffer,
-                    title = "Buffer depth",
-                    description = "How much audio is sent ahead to the speaker. More is steadier " +
-                        "on a weak Wi-Fi; less makes pausing and skipping respond faster. If a " +
-                        "speaker goes silent after a change, go back to 2 s.",
-                ) {
-                    Segments(
-                        options = BufferDepth.entries,
-                        selected = bufferDepth,
-                        label = { if (it.millis % 1000 == 0) "${it.millis / 1000} s" else "${it.millis / 1000f} s" },
-                        tag = { "buffer_${it.name.lowercase()}" },
-                        onSelect = { scope.launch { settings.setBufferDepth(it) } },
-                    )
-                }
-                Divider()
                 val custom = reconnectWindow !in ReconnectWindow.PRESETS
                 SettingRow(
                     icon = R.drawable.ic_line_repeat,
@@ -271,6 +255,22 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 if (ConsentShortcut.isSupported) {
                     Divider()
                     ConsentShortcutRow()
+                }
+                Divider()
+                SettingRow(
+                    icon = R.drawable.ic_line_buffer,
+                    title = "Buffer depth",
+                    description = "How much audio is sent ahead to the speaker. More is steadier " +
+                        "on a weak Wi-Fi; less makes pausing and skipping respond faster. If a " +
+                        "speaker goes silent after a change, go back to 2 s.",
+                ) {
+                    Segments(
+                        options = BufferDepth.entries,
+                        selected = bufferDepth,
+                        label = { if (it.millis % 1000 == 0) "${it.millis / 1000} s" else "${it.millis / 1000f} s" },
+                        tag = { "buffer_${it.name.lowercase()}" },
+                        onSelect = { scope.launch { settings.setBufferDepth(it) } },
+                    )
                 }
                 Divider()
                 SettingRow(
