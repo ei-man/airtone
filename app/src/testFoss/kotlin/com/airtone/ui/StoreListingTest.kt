@@ -129,7 +129,7 @@ private fun FeatureGraphic(background: Color) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.size(120.dp).clip(RoundedCornerShape(28.dp)).background(Color.White),
+            modifier = Modifier.size(120.dp).clip(RoundedCornerShape(28.dp)).background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
             // The adaptive icon's 108 dp canvas, of which 72 dp show.
