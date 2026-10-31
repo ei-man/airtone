@@ -85,7 +85,7 @@ internal object Looks {
                 dark, background = Color.Black, panel = Color(0xFF0E120F),
                 text = Color(0xFFEEF5F0), muted = Color(0xFF8A968E),
                 accent = green, onAccent = Color(0xFF00140A),
-                chip = Color.Transparent, onChip = Color(0xFF8A968E),
+                chip = Color(0xFF1C231E), onChip = Color(0xFF8A968E),
                 track = Color(0xFF1C231E), outline = Color(0xFF55615A),
             )
         } else {
@@ -93,7 +93,7 @@ internal object Looks {
                 dark, background = Color(0xFFF2F6F3), panel = Color.White,
                 text = Color(0xFF0B1A10), muted = Color(0xFF5A685F),
                 accent = Color(0xFF12A150), onAccent = Color(0xFF00140A),
-                chip = Color.Transparent, onChip = Color(0xFF5A685F),
+                chip = Color(0xFFE1E8E3), onChip = Color(0xFF5A685F),
                 track = Color(0xFFE1E8E3), outline = Color(0xFFA7B3AB),
             )
         }
@@ -104,7 +104,7 @@ internal object Looks {
             backdrop = listOf(SolidColor(scheme.background)),
             card = panel,
             cardShape = RoundedCornerShape(22.dp),
-            active = scheme.copy(onSecondaryContainer = if (dark) green else Color(0xFF0B7A3B)),
+            active = scheme.copy(onSecondaryContainer = if (dark) green else Color(0xFF096B33)),
             activeFill = CornerGlow(
                 0f to green.copy(alpha = if (dark) 0.28f else 0.30f),
                 0.55f to lerp(panel, green, if (dark) 0.06f else 0.08f),
@@ -156,14 +156,14 @@ internal object Looks {
             dark = false, background = Color(0xFFEDE6DA), panel = cream,
             text = ink, muted = Color(0xFF6F665B),
             accent = Color(0xFFC03F0B), onAccent = Color.White,
-            chip = Color.Transparent, onChip = ink,
+            chip = Color(0xFFE2D9CA), onChip = ink,
             track = Color(0xFFE2D9CA), outline = ink,
         )
         val night = scheme(
             dark = true, background = Color(0xFF15120E), panel = Color(0xFF221E19),
             text = Color(0xFFF1EADF), muted = Color(0xFFA99E90),
             accent = Color(0xFFF0652C), onAccent = ink,
-            chip = Color.Transparent, onChip = Color(0xFFF1EADF),
+            chip = Color(0xFF332D26), onChip = Color(0xFFF1EADF),
             track = Color(0xFF332D26), outline = Color(0xFFD9CFBF),
         )
         // The playing card is the other brightness: ink on paper, paper at night.
