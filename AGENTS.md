@@ -36,6 +36,7 @@ tools/          Desktop helpers; each opens with a docstring
 ./gradlew :app:assembleFossDebug    # the one to test with
 ./gradlew :app:assemblePlayDebug    # build it too; it can break on its own
 ./gradlew test                      # JVM tests, no device
+./gradlew releaseChecks             # all tests and lint, and both release builds
 adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
 adb logcat -s AirTone:V             # everything logs under one tag
 ```
@@ -55,13 +56,14 @@ adb logcat -s AirTone:V             # everything logs under one tag
   `com.airtone.debug`, and installing one flavour replaces the other.
 - **Robolectric runs at `sdk = 36`**, and the unit tests need
   `--add-exports java.base/jdk.internal.access` (in `app/build.gradle.kts`).
-- **Releases: write `changelogs/<versionCode>.txt`, then run
-  `tools/release.sh X.Y.Z`.** It sets `appVersion` in `gradle.properties`,
-  redraws the store images, commits both and pushes. That change starts
+- **Releases: write `changelogs/<versionCode>.txt`, which the stores and the
+  GitHub Release show, then run `tools/release.sh X.Y.Z`.** It runs
+  `releaseChecks`, sets `appVersion` in `gradle.properties`, redraws the store
+  images, commits both and pushes. That change starts
   `.github/workflows/release.yml`: it fails if the images don't match, runs
-  tests and lint, tags `vX.Y.Z`, publishes the signed `foss` APK and keeps the
-  Play bundle as an artifact. After a failed run, push the fix and run the
-  workflow by hand. Signing reads
+  `releaseChecks` again, tags `vX.Y.Z`, publishes the signed `foss` APK and
+  keeps the Play bundle as an artifact. After a failed run, push the fix and run
+  the workflow by hand. Signing reads
   `AIRTONE_KEYSTORE`/`AIRTONE_KEYSTORE_PASSWORD`.
 - **Store listing: `fastlane/metadata/android/en-US`**, read by F-Droid and
   IzzyOnDroid, copied into Play by hand. `StoreListingTest` draws the images.

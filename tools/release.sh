@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Release a version: sets appVersion, redraws the store images, commits both and
-# pushes to main, which starts .github/workflows/release.yml.
+# Release a version: runs the tests, lint and builds, sets appVersion, redraws the
+# store images, commits both and pushes to main, which starts
+# .github/workflows/release.yml.
 #
 # Write fastlane/metadata/android/en-US/changelogs/<versionCode>.txt first; this
 # stops and names the file if it's missing. Asks before committing, so the images
@@ -30,6 +31,8 @@ changelog=fastlane/metadata/android/en-US/changelogs/$code.txt
 [[ -z $(git status --porcelain -- . ":!$changelog") ]] || die "commit everything else first"
 git fetch -q origin main
 [[ $(git rev-parse HEAD) == $(git rev-parse origin/main) ]] || die "main differs from origin/main"
+
+./gradlew -q releaseChecks
 
 sed -i "s/^appVersion=.*/appVersion=$version/" gradle.properties
 # --rerun: a cached result would draw nothing.

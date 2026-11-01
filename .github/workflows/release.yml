@@ -72,10 +72,7 @@ jobs:
           # Gone before the later steps, which don't need it.
           trap 'rm -f "$AIRTONE_KEYSTORE"' EXIT
           echo "$KEYSTORE_BASE64" | base64 -d > "$AIRTONE_KEYSTORE"
-          ./gradlew test \
-            :app:lintFossRelease :app:lintPlayRelease \
-            :core:discovery:lintDebug :core:audio:lintDebug :core:protocol:lintDebug :native:lintDebug \
-            :app:assembleFossRelease :app:bundlePlayRelease
+          ./gradlew releaseChecks
 
       - uses: actions/upload-artifact@v7
         with:
@@ -88,4 +85,6 @@ jobs:
         run: |
           apk="AirTone-$VERSION.apk"
           cp app/build/outputs/apk/foss/release/app-foss-release.apk "$apk"
-          gh release create "v$VERSION" "$apk" --target "$GITHUB_SHA" --title "AirTone $VERSION" --generate-notes
+          IFS=. read -r major minor patch <<< "$VERSION"
+          notes="fastlane/metadata/android/en-US/changelogs/$((major * 10000 + minor * 100 + patch)).txt"
+          gh release create "v$VERSION" "$apk" --target "$GITHUB_SHA" --title "AirTone $VERSION" --notes-file "$notes"
