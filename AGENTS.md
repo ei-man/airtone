@@ -50,7 +50,7 @@ adb logcat -s AirTone:V             # everything logs under one tag
   needs and supplies its own `config.h`, so keep local changes out of them.
 - **Version pins carry their reason** in `gradle/libs.versions.toml` and the
   build files. Read it before bumping one: CMake stays on 3.x for
-  libsamplerate, and Robolectric is held on a beta for API 37.
+  libsamplerate.
 - **Both flavours share one application id.** Debug installs as
   `com.airtone.debug`, and installing one flavour replaces the other.
 - **Robolectric runs at `sdk = 36`**, and the unit tests need

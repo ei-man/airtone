@@ -5,9 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.IBinder
 import android.util.Log
+import androidx.core.net.toUri
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -63,7 +63,7 @@ object ShizukuGrant {
     }
 
     fun installIntent(): Intent =
-        Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"))
+        Intent(Intent.ACTION_VIEW, "https://shizuku.rikka.app/download/".toUri())
 
     fun launchIntent(context: Context): Intent? =
         context.packageManager.getLaunchIntentForPackage(PACKAGE)

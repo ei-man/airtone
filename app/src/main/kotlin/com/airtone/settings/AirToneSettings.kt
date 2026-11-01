@@ -24,10 +24,14 @@ import kotlinx.coroutines.runBlocking
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "airtone")
 
+// Left out of backups: it describes this phone, not the user's choices.
+private val Context.deviceStore: DataStore<Preferences> by preferencesDataStore(name = "airtone-device")
+
 /** Persisted user settings: [Flow]s for the UI, [blockingRead] for the streaming threads. */
 class AirToneSettings(context: Context) {
 
     private val store = context.applicationContext.dataStore
+    private val deviceStore = context.applicationContext.deviceStore
 
     /** Mutes the phone while streaming; on by default, as the speaker lags it. */
     val silenceThisPhone: Flow<Boolean> = store.data.map { it[SILENCE] ?: true }
@@ -108,10 +112,10 @@ class AirToneSettings(context: Context) {
     }
 
     /** Whether the Quick Settings tile is in the shade, as the tile last reported. */
-    val tileAdded: Flow<Boolean> = store.data.map { it[TILE_ADDED] ?: false }
+    val tileAdded: Flow<Boolean> = deviceStore.data.map { it[TILE_ADDED] ?: false }
 
     suspend fun setTileAdded(added: Boolean) {
-        store.edit { it[TILE_ADDED] = added }
+        deviceStore.edit { it[TILE_ADDED] = added }
     }
 
     /** The group slider keeps the balance between speakers, or sets one level. */

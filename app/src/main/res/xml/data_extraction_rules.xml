@@ -6,14 +6,19 @@
   cannot leave the device. A restored copy would therefore be undecryptable
   ciphertext taking up space and inviting questions, so it is better not to
   carry it at all. The user is asked for the password again on the new device.
+
+  airtone-device holds facts about this phone, such as whether the Quick
+  Settings tile is in its shade, which are wrong on another phone.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="datastore/airtone-passwords.preferences_pb" />
+        <exclude domain="file" path="datastore/airtone-device.preferences_pb" />
         <exclude domain="file" path="logs/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="datastore/airtone-passwords.preferences_pb" />
+        <exclude domain="file" path="datastore/airtone-device.preferences_pb" />
         <exclude domain="file" path="logs/" />
     </device-transfer>
 </data-extraction-rules>
