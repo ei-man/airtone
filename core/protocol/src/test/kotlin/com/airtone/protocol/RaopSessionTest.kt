@@ -80,7 +80,7 @@ class RaopSessionTest {
         assertEquals(0x80, reply[0].toInt() and 0xFF)
         assertEquals(0xD6, reply[1].toInt() and 0xFF)
         assertArrayEquals(lost.bytes, reply.copyOfRange(4, reply.size))
-        assertEquals(1L, session.packetsResent)
+        eventually { session.packetsResent == 1L }
     }
 
     @Test
