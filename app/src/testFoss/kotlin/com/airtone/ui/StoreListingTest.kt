@@ -56,10 +56,11 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Draws the store listing's images into `fastlane/metadata/android/en-US/images`,
  * where F-Droid and IzzyOnDroid read them, and from where they go to Play by
- * hand. Skipped unless recording, like [ScreenRenderTest]:
+ * hand. Skipped unless recording, like [ScreenRenderTest]. `tools/release.sh`
+ * runs it, and the release workflow runs it again to check the images match:
  *
  * ```
- * ./gradlew :app:testFossDebugUnitTest --tests '*StoreListingTest' -Proborazzi.test.record=true
+ * ./gradlew :app:testFossDebugUnitTest --tests '*StoreListingTest' -Proborazzi.test.record=true --rerun
  * ```
  */
 @RunWith(AndroidJUnit4::class)
@@ -106,15 +107,26 @@ class StoreListingTest {
         save(compose.onRoot(), "phoneScreenshots/$name")
     }
 
-    /** Rewritten without the alpha channel Roborazzi writes, which Play turns down. */
+    /**
+     * Without the alpha channel Roborazzi writes, which Play turns down. Matching
+     * pixels leave the file alone: PNG bytes can differ between machines, and the
+     * release workflow asks git whether anything changed.
+     */
     private fun save(node: SemanticsNodeInteraction, name: String) {
         val file = File(IMAGES, "$name.png")
-        node.captureRoboImage(file.path)
-        val rgba = ImageIO.read(file)
+        val drawn = File.createTempFile("store-listing", ".png")
+        node.captureRoboImage(drawn.path)
+        val rgba = ImageIO.read(drawn)
+        drawn.delete()
         val rgb = BufferedImage(rgba.width, rgba.height, BufferedImage.TYPE_INT_RGB)
         rgb.createGraphics().apply { drawImage(rgba, 0, 0, null); dispose() }
-        ImageIO.write(rgb, "png", file)
+        if (!file.exists() || !rgb.samePixelsAs(ImageIO.read(file))) ImageIO.write(rgb, "png", file)
     }
+
+    private fun BufferedImage.samePixelsAs(other: BufferedImage): Boolean =
+        width == other.width && height == other.height &&
+            getRGB(0, 0, width, height, null, 0, width)
+                .contentEquals(other.getRGB(0, 0, width, height, null, 0, width))
 
     private companion object {
         val IMAGES = File("../fastlane/metadata/android/en-US/images")

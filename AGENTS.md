@@ -55,16 +55,18 @@ adb logcat -s AirTone:V             # everything logs under one tag
   `com.airtone.debug`, and installing one flavour replaces the other.
 - **Robolectric runs at `sdk = 36`**, and the unit tests need
   `--add-exports java.base/jdk.internal.access` (in `app/build.gradle.kts`).
-- **Releases: change `appVersion` in `gradle.properties` and push to `main`.**
-  `.github/workflows/release.yml` runs tests and lint, tags `vX.Y.Z`, publishes
-  the signed `foss` APK and keeps the Play bundle as an artifact. After a failed
-  run, push the fix and run the workflow by hand: only a change to that file
-  starts it. Signing reads `AIRTONE_KEYSTORE`/`AIRTONE_KEYSTORE_PASSWORD`.
+- **Releases: write `changelogs/<versionCode>.txt`, then run
+  `tools/release.sh X.Y.Z`.** It sets `appVersion` in `gradle.properties`,
+  redraws the store images, commits both and pushes. That change starts
+  `.github/workflows/release.yml`: it fails if the images don't match, runs
+  tests and lint, tags `vX.Y.Z`, publishes the signed `foss` APK and keeps the
+  Play bundle as an artifact. After a failed run, push the fix and run the
+  workflow by hand. Signing reads
+  `AIRTONE_KEYSTORE`/`AIRTONE_KEYSTORE_PASSWORD`.
 - **Store listing: `fastlane/metadata/android/en-US`**, read by F-Droid and
-  IzzyOnDroid, copied into Play by hand. Add `changelogs/<versionCode>.txt`
-  per release. `StoreListingTest` redraws the images (command in its KDoc);
-  rerun it when preparing a release, not after each UI change, as every
-  version stays in git.
+  IzzyOnDroid, copied into Play by hand. `StoreListingTest` draws the images.
+  Leave them to the release script, not each UI change, as every version stays
+  in git.
 - **Connected tests: run them on the phone, not the emulator.** The API 36
   emulator lacks `ACCESS_LOCAL_NETWORK`. Set `ANDROID_SERIAL`.
 

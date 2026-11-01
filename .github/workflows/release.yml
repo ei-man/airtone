@@ -1,8 +1,9 @@
 name: Release
 
-# Releases the version in gradle.properties once: a GitHub Release with the
-# side-loaded APK, tagged on success. The Play bundle is kept as a workflow
-# artifact, for uploading by hand. Run it by hand to retry a failed release.
+# Releases the version in gradle.properties once, as tools/release.sh pushes it:
+# a GitHub Release with the side-loaded APK, tagged on success. The Play bundle
+# is kept as a workflow artifact, for uploading by hand. Run it by hand to retry
+# a failed release.
 on:
   push:
     branches: [main]
@@ -52,6 +53,15 @@ jobs:
         run: |
           ndk=$(sed -n 's/^ndk = "\(.*\)"/\1/p' gradle/libs.versions.toml)
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" "cmake;3.31.6" > /dev/null
+
+      # --rerun: a cached result would draw nothing and pass.
+      - name: Check the store images are current
+        run: |
+          ./gradlew :app:testFossDebugUnitTest --tests '*StoreListingTest' -Proborazzi.test.record=true --rerun
+          if ! git diff --exit-code --stat -- fastlane; then
+            echo "::error::Store images are out of date. Release with tools/release.sh, which redraws them."
+            exit 1
+          fi
 
       - name: Test, lint and build
         env:
