@@ -10,6 +10,8 @@ plugins {
 android {
     namespace = "com.airtone"
     compileSdk = libs.versions.compileSdk.get().toInt()
+    // Without it the release build looks for AGP's default NDK, and ships the native library unstripped if it's missing.
+    ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
         applicationId = "com.airtone"
@@ -23,7 +25,7 @@ android {
         }
 
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += "arm64-v8a"
         }
     }
 
@@ -65,6 +67,10 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
+            // For the emulator.
+            ndk {
+                abiFilters += "x86_64"
+            }
         }
     }
 
@@ -147,11 +153,10 @@ dependencies {
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
-    implementation(libs.compose.ui.graphics)
     implementation(libs.compose.material3)
     // Not transitive from material3; Icons.* resolve from here.
     implementation(libs.compose.material.icons.core)
-    implementation(libs.compose.ui.tooling.preview)
+    debugImplementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)

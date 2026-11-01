@@ -60,7 +60,9 @@ adb logcat -s AirTone:V             # everything logs under one tag
   an artifact. Signing reads `AIRTONE_KEYSTORE`/`AIRTONE_KEYSTORE_PASSWORD`.
 - **Store listing: `fastlane/metadata/android/en-US`**, read by F-Droid and
   IzzyOnDroid, copied into Play by hand. Add `changelogs/<versionCode>.txt`
-  per release. `StoreListingTest` redraws the images (command in its KDoc).
+  per release. `StoreListingTest` redraws the images (command in its KDoc);
+  rerun it when preparing a release, not after each UI change, as every
+  version stays in git.
 - **Connected tests: run them on the phone, not the emulator.** The API 36
   emulator lacks `ACCESS_LOCAL_NETWORK`. Set `ANDROID_SERIAL`.
 
