@@ -29,6 +29,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.IntentCompat
 import com.airtone.AirToneApplication
 import com.airtone.AppContainer
 import com.airtone.MainActivity
@@ -248,7 +249,7 @@ class StreamingService : Service() {
         )
 
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
-        val resultData: Intent? = intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+        val resultData: Intent? = IntentCompat.getParcelableExtra(intent, EXTRA_RESULT_DATA, Intent::class.java)
         if (resultData == null) {
             failSession(receiver, "Screen capture permission was not granted")
             return

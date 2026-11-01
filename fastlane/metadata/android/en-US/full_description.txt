@@ -10,7 +10,7 @@
 <li><b>Private.</b> No accounts, no servers, no tracking.</li>
 </ul>
 
-<p><b>Requirements:</b> Android 14 or newer, and speakers on the same network as the phone.</p>
+<p><b>Requirements:</b> Android 10 or newer, and speakers on the same network as the phone.</p>
 
 <p>Android asks for permission to share your screen each time you start: it is the only permission Android offers for recording app audio, and AirTone never looks at the screen. For the same reason it asks for the microphone permission, but never turns the microphone on.</p>
 

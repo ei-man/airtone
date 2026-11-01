@@ -26,6 +26,7 @@ import com.airtone.capture.CaptureSource
 import com.airtone.model.Receiver
 import com.airtone.ui.capture.AppPickerDialog
 import com.airtone.ui.permission.CaptureExplanationSheet
+import com.airtone.ui.permission.NotificationPermission
 import com.airtone.ui.permission.PasswordPromptSheet
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -253,6 +254,7 @@ fun StreamingLaunchHost(
  * shared for the whole session. AirTone's own picker scopes audio, by uid.
  */
 private fun captureIntent(manager: MediaProjectionManager): Intent {
+    if (Build.VERSION.SDK_INT < 34) return manager.createScreenCaptureIntent()
     val config = if (Build.VERSION.SDK_INT >= 37) {
         MediaProjectionConfig.Builder()
             .setAudioRequested(true)
@@ -298,10 +300,10 @@ internal data class PasswordRequest(
     val add: Boolean,
 )
 
-private val REQUIRED_PERMISSIONS = listOf(
-    Manifest.permission.RECORD_AUDIO,
-    Manifest.permission.POST_NOTIFICATIONS,
-)
+private val REQUIRED_PERMISSIONS = buildList {
+    add(Manifest.permission.RECORD_AUDIO)
+    if (NotificationPermission.isRequired) add(NotificationPermission.NAME)
+}
 
 private fun Context.isGranted(permission: String): Boolean =
     ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED

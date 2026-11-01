@@ -1,5 +1,6 @@
 package com.airtone.discovery
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Network
 import android.net.nsd.NsdManager
@@ -35,6 +36,7 @@ import kotlin.coroutines.coroutineContext
  * `MulticastLock`. `registerServiceInfoCallback` keeps delivering TXT and
  * address changes, unlike the one-shot `resolveService`.
  */
+@SuppressLint("NewApi") // Android 14 and up: AppContainer picks MdnsRaopDiscovery below it.
 class NsdRaopDiscovery(
     context: Context,
     private val probe: ReachabilityProbe = TcpReachabilityProbe(),
@@ -256,6 +258,7 @@ class NsdRaopDiscovery(
  * Converts a resolved service into a [Receiver], or null when it lacks a
  * usable address or port.
  */
+@SuppressLint("NewApi")
 private fun NsdServiceInfo.toReceiver(): Receiver? {
     if (port <= 0) return null
 

@@ -115,14 +115,14 @@ internal data class Grants(val localNetwork: Boolean, val microphone: Boolean, v
     fun missing() = buildList {
         if (!localNetwork) add(LocalNetworkPermission.NAME)
         if (!microphone) add(Manifest.permission.RECORD_AUDIO)
-        if (!notifications) add(Manifest.permission.POST_NOTIFICATIONS)
+        if (!notifications) add(NotificationPermission.NAME)
     }
 
     companion object {
         fun of(context: Context) = Grants(
             localNetwork = LocalNetworkPermission.isGranted(context),
             microphone = context.isGranted(Manifest.permission.RECORD_AUDIO),
-            notifications = context.isGranted(Manifest.permission.POST_NOTIFICATIONS),
+            notifications = NotificationPermission.isGranted(context),
         )
 
         private fun Context.isGranted(permission: String) =
@@ -152,23 +152,29 @@ internal fun PermissionScreen(
             )
             Spacer(Modifier.size(6.dp))
             Text(
-                text = "AirTone needs three permissions.",
+                text = when (1 + listOf(LocalNetworkPermission.isRequired, NotificationPermission.isRequired).count { it }) {
+                    1 -> "AirTone needs one permission."
+                    2 -> "AirTone needs two permissions."
+                    else -> "AirTone needs three permissions."
+                },
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.size(24.dp))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PermissionCard(
-                    icon = R.drawable.ic_line_net,
-                    title = "Local network",
-                    need = "Needed",
-                    text = "To find speakers on your Wi-Fi and stream to them directly.",
-                    permission = LocalNetworkPermission.NAME,
-                    tag = "allow_local_network",
-                    granted = grants.localNetwork,
-                    refused = refused,
-                    onAllow = onAllow,
-                )
+                if (LocalNetworkPermission.isRequired) {
+                    PermissionCard(
+                        icon = R.drawable.ic_line_net,
+                        title = "Local network",
+                        need = "Needed",
+                        text = "To find speakers on your Wi-Fi and stream to them directly.",
+                        permission = LocalNetworkPermission.NAME,
+                        tag = "allow_local_network",
+                        granted = grants.localNetwork,
+                        refused = refused,
+                        onAllow = onAllow,
+                    )
+                }
                 PermissionCard(
                     icon = R.drawable.ic_line_mic,
                     title = "Microphone",
@@ -182,18 +188,20 @@ internal fun PermissionScreen(
                     refused = refused,
                     onAllow = onAllow,
                 )
-                PermissionCard(
-                    icon = R.drawable.ic_line_bell,
-                    title = "Notifications",
-                    need = "Optional",
-                    optional = true,
-                    text = "To show what's streaming, with Switch and Stop buttons.",
-                    permission = Manifest.permission.POST_NOTIFICATIONS,
-                    tag = "allow_notifications",
-                    granted = grants.notifications,
-                    refused = refused,
-                    onAllow = onAllow,
-                )
+                if (NotificationPermission.isRequired) {
+                    PermissionCard(
+                        icon = R.drawable.ic_line_bell,
+                        title = "Notifications",
+                        need = "Optional",
+                        optional = true,
+                        text = "To show what's streaming, with Switch and Stop buttons.",
+                        permission = NotificationPermission.NAME,
+                        tag = "allow_notifications",
+                        granted = grants.notifications,
+                        refused = refused,
+                        onAllow = onAllow,
+                    )
+                }
             }
             Spacer(Modifier.size(24.dp))
             Button(

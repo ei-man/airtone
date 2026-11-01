@@ -14,7 +14,7 @@ AirTone streams whatever your phone is playing, from any app, to speakers on you
 
 ## Requirements
 
-- Android 14 or newer.
+- Android 10 or newer.
 - Speakers on the same network as the phone.
 
 Android asks for permission to share your screen each time you start. That is the only permission Android offers for recording app audio; AirTone never looks at the screen.

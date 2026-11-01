@@ -1,7 +1,10 @@
 package com.airtone
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.os.Build
 import android.util.Log
+import com.airtone.discovery.MdnsRaopDiscovery
 import com.airtone.discovery.MergedDiscovery
 import com.airtone.discovery.NsdRaopDiscovery
 import com.airtone.discovery.ReceiverDiscovery
@@ -40,7 +43,7 @@ class AppContainer(context: Context) {
      */
     val discovery: ReceiverDiscovery by lazy {
         val merged = MergedDiscovery(
-            airplay = NsdRaopDiscovery(appContext, log = protocolLog.sinkFor(LogCategory.MDNS)),
+            airplay = airPlayDiscovery(),
             dlna = SsdpDiscovery(log = protocolLog.sinkFor(LogCategory.SSDP)),
         )
         object : ReceiverDiscovery {
@@ -58,6 +61,20 @@ class AppContainer(context: Context) {
             override suspend fun refresh() = merged.refresh()
         }
     }
+
+    private fun airPlayDiscovery(): ReceiverDiscovery {
+        val log = protocolLog.sinkFor(LogCategory.MDNS)
+        return if (Build.VERSION.SDK_INT >= 34 && !forcesOwnLookup()) {
+            NsdRaopDiscovery(appContext, log = log)
+        } else {
+            MdnsRaopDiscovery(log = log)
+        }
+    }
+
+    /** Debug builds only, to try the older path on a new phone; see AGENTS.md. */
+    private fun forcesOwnLookup(): Boolean =
+        appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+            File(appContext.filesDir, "force_own_lookup").exists()
 
     /** For work that outlives a screen; never cancelled. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

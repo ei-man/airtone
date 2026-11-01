@@ -37,7 +37,7 @@ import com.airtone.R
  * would be taller than the screen.
  */
 @Composable
-fun TileAddedDialog(onDismiss: () -> Unit) {
+fun TileAddedDialog(added: Boolean, onDismiss: () -> Unit) {
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -53,11 +53,16 @@ fun TileAddedDialog(onDismiss: () -> Unit) {
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Tile added", style = MaterialTheme.typography.headlineSmall)
+                Text(if (added) "Tile added" else "Add the tile", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    text = "Android puts it at the end of Quick Settings and gives apps " +
-                        "no say in where it goes. To bring it to the front, open the " +
-                        "shade, tap the pencil, then hold the tile and drag it.",
+                    text = if (added) {
+                        "Android puts it at the end of Quick Settings and gives apps " +
+                            "no say in where it goes. To bring it to the front, open the " +
+                            "shade, tap the pencil, then hold the tile and drag it."
+                    } else {
+                        "Open the shade, tap the pencil, then hold the Speakers tile and " +
+                            "drag it up among your tiles."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

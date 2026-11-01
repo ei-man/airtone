@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.PowerManager
 import android.util.Log
+import androidx.core.content.ContextCompat
 
 /**
  * Catches volume-key presses that reached the phone instead of the speakers,
@@ -61,14 +62,15 @@ class StolenVolumeKeyRedirect(
 
     fun start() {
         if (registered) return
-        context.registerReceiver(
+        ContextCompat.registerReceiver(
+            context,
             receiver,
             IntentFilter().apply {
                 addAction(VOLUME_CHANGED_ACTION)
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
             },
-            Context.RECEIVER_NOT_EXPORTED,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         registered = true
         if (!power.isInteractive || activeWithScreenOn()) parkOffRails()

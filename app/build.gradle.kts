@@ -37,6 +37,10 @@ android {
     productFlavors {
         create("play") {
             dimension = "distribution"
+            // For x86 Chromebooks; a bundle gives each device only its own.
+            ndk {
+                abiFilters += "x86_64"
+            }
         }
         create("foss") {
             dimension = "distribution"

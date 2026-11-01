@@ -1,5 +1,6 @@
 package com.airtone.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +38,12 @@ enum class AppTheme(val label: String) {
     companion object {
         val DEFAULT = FOREST_GLOW
 
-        fun fromName(name: String?): AppTheme = entries.firstOrNull { it.name == name } ?: DEFAULT
+        /** Wallpaper colours arrived in Android 12. */
+        val AVAILABLE: List<AppTheme>
+            get() = if (Build.VERSION.SDK_INT >= 31) entries else entries - PHONE
+
+        // Through AVAILABLE, as a backup can bring PHONE to an older phone.
+        fun fromName(name: String?): AppTheme = AVAILABLE.firstOrNull { it.name == name } ?: DEFAULT
     }
 }
 
@@ -120,7 +126,7 @@ fun lookSwitchColors(): SwitchColors {
 
 @Composable
 fun AppTheme.look(dark: Boolean): Look {
-    if (this != AppTheme.PHONE) return remember(this, dark) { Looks.of(this, dark) }
+    if (this != AppTheme.PHONE || Build.VERSION.SDK_INT < 31) return remember(this, dark) { Looks.of(this, dark) }
     val context = LocalContext.current
     return remember(context, dark) {
         Looks.phone(if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context), dark)

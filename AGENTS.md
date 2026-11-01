@@ -22,7 +22,7 @@ app/            Compose UI, StreamingService/Controller, settings
 app/src/foss/   Side-loaded build only: volume-key accessibility service, Shizuku
 app/src/play/   Stubs for the foss-only pieces
 core/model/     Pure JVM: domain types, DriftController, ProtocolLog
-core/discovery/ mDNS (NsdManager) and SSDP discovery
+core/discovery/ mDNS (NsdManager on Android 14+, own lookup below) and SSDP discovery
 core/protocol/  RTSP, RAOP/AirPlay 2 sessions, packets, NTP clock. Mostly pure JVM
 core/dlna/      Pure JVM: SSDP, SOAP, live WAV server, DlnaSession
 core/audio/     MediaProjection capture, resample/packetise pipeline
@@ -100,6 +100,10 @@ releases.
   inside a `Dialog` or sheet; match its buttons by label there.
 - **`cmd statusbar set-tiles` replaces the whole Quick Settings shade** and
   can't be undone. On a phone someone uses, use `add-tile`/`remove-tile`.
+- **Try the older Android speaker search on a new phone:** on a debug build,
+  `adb shell run-as com.airtone.debug touch files/force_own_lookup`, then
+  restart the app. `MdnsRaopDiscoveryLiveTest` compares it with the platform's
+  on the real network: `./gradlew :core:discovery:connectedDebugAndroidTest`.
 - **Look at the UI without deploying:** `ScreenSamples.kt` (debug source set)
   renders in Android Studio's preview, or run
   `./gradlew :app:recordRoborazziFossDebug && tools/contact_sheet.py`.
@@ -161,6 +165,9 @@ dropped.
   `HEALTH` line.
 - **Keep protocol code in pure-JVM modules**, so it is testable without a
   device.
+- **Version checks stay inside a small function beside their feature**, as a
+  direct `SDK_INT` check, which is what lint recognises. Callers never see a
+  version. The floor is Android 10: playback capture doesn't exist below it.
 - **Stock Material 3 components, drawn by the theme.** Each `AppTheme` is a
   `Look` (`ui/theme/Looks.kt`): a full scheme, plus how the speaker cards,
   sliders, switches and chips draw. `LooksTest` checks their contrast. The

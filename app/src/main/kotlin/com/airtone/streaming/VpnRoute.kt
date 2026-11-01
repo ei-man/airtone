@@ -4,6 +4,7 @@ import android.net.ConnectivityManager
 import android.net.IpPrefix
 import android.net.NetworkCapabilities
 import android.net.RouteInfo
+import android.os.Build
 import java.net.InetAddress
 
 /**
@@ -20,8 +21,12 @@ class VpnRoute(private val connectivity: ConnectivityManager) {
         val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
         if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false
         val routes = connectivity.getLinkProperties(network)?.routes ?: return false
-        return carries(address, routes.map { Route(it.destination, excluded = it.type == RouteInfo.RTN_THROW) })
+        return carries(address, routes.map { Route(it.destination, excluded = isExcluded(it)) })
     }
+
+    /** VPNs could only exclude routes from Android 13. */
+    private fun isExcluded(route: RouteInfo): Boolean =
+        Build.VERSION.SDK_INT >= 33 && route.type == RouteInfo.RTN_THROW
 
     /** One of the VPN's routes; [excluded] is `excludeRoute`, how a VPN lets the local network past it. */
     class Route(val destination: IpPrefix, val excluded: Boolean)

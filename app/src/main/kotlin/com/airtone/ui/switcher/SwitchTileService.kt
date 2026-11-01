@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
+import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
@@ -99,19 +100,18 @@ class SwitchTileService : TileService() {
             return
         }
 
-        val open = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, SwitchReceiverActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
-
         // The picker and consent dialogs don't show over the keyguard.
-        if (isLocked) {
-            unlockAndRun { startActivityAndCollapse(open) }
+        if (isLocked) unlockAndRun { openPanel() } else openPanel()
+    }
+
+    private fun openPanel() {
+        val panel = Intent(this, SwitchReceiverActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        if (Build.VERSION.SDK_INT >= 34) {
+            startActivityAndCollapse(PendingIntent.getActivity(this, 0, panel, PendingIntent.FLAG_IMMUTABLE))
         } else {
-            startActivityAndCollapse(open)
+            @Suppress("DEPRECATION", "StartActivityAndCollapseDeprecated")
+            startActivityAndCollapse(panel)
         }
     }
 
@@ -122,7 +122,12 @@ class SwitchTileService : TileService() {
          * Asks the system to offer adding the tile. A new tile lands at the end
          * of the shade, so [onAdded] shows [TileAddedDialog] with how to move it.
          */
-        fun requestAdd(context: Context, onAdded: () -> Unit) {
+        fun requestAdd(context: Context, onAdded: () -> Unit, onByHand: () -> Unit) {
+            // Android 12 and older have no prompt for this.
+            if (Build.VERSION.SDK_INT < 33) {
+                onByHand()
+                return
+            }
             context.getSystemService(StatusBarManager::class.java)?.requestAddTileService(
                 ComponentName(context, SwitchTileService::class.java),
                 context.getString(R.string.tile_label),

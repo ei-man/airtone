@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 10 and 11 read these instead of data_extraction_rules.xml; see there for why. -->
+<full-backup-content>
+    <exclude domain="file" path="datastore/airtone-passwords.preferences_pb" />
+    <exclude domain="file" path="datastore/airtone-device.preferences_pb" />
+    <exclude domain="file" path="logs/" />
+</full-backup-content>

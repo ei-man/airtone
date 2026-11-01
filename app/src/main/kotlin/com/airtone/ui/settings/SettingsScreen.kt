@@ -108,6 +108,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
     val appearance by settings.appearance.collectAsStateWithLifecycle(initialValue = Appearance.DEFAULT)
     val tileInShade by settings.tileAdded.collectAsStateWithLifecycle(initialValue = true)
     var tileAdded by remember { mutableStateOf(false) }
+    var addTileByHand by remember { mutableStateOf(false) }
     var explainingVolumeKeys by remember { mutableStateOf(false) }
 
     // Off the main thread: megabytes of file.
@@ -186,7 +187,13 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                         title = "Add the speaker tile to Quick Settings",
                         description = "Start streaming in two taps, without opening the app.",
                         tag = "setting_add_tile",
-                        onClick = { SwitchTileService.requestAdd(context) { tileAdded = true } },
+                        onClick = {
+                            SwitchTileService.requestAdd(
+                                context,
+                                onAdded = { tileAdded = true },
+                                onByHand = { addTileByHand = true },
+                            )
+                        },
                     )
                 }
                 Divider()
@@ -316,7 +323,8 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
             }
 
             if (explainingVolumeKeys) VolumeKeyHelpSheet(onDismiss = { explainingVolumeKeys = false })
-            if (tileAdded) TileAddedDialog(onDismiss = { tileAdded = false })
+            if (tileAdded) TileAddedDialog(added = true, onDismiss = { tileAdded = false })
+            if (addTileByHand) TileAddedDialog(added = false, onDismiss = { addTileByHand = false })
             if (editingReconnectWindow) {
                 ReconnectWindowSheet(
                     current = reconnectWindow,
@@ -349,7 +357,7 @@ private fun ThemePicker(current: AppTheme, dark: Boolean, onSelect: (AppTheme) -
             .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        AppTheme.entries.forEach { theme ->
+        AppTheme.AVAILABLE.forEach { theme ->
             val look = theme.look(dark)
             val selected = theme == current
             Column(
