@@ -1,17 +1,41 @@
 name: Release
 
-# Pushing a version tag (v1.2.3) publishes a GitHub Release with the side-loaded
-# APK. The Play bundle is kept as a workflow artifact, for uploading by hand.
+# Releases the version in gradle.properties once: a GitHub Release with the
+# side-loaded APK, tagged on success. The Play bundle is kept as a workflow
+# artifact, for uploading by hand. Run it by hand to retry a failed release.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+    paths: [gradle.properties]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  release:
+  check:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Skip a version that is already released
+        id: version
+        run: |
+          version=$(sed -n 's/^appVersion=//p' gradle.properties)
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+            echo "v$version is already released"
+          else
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: check
+    if: needs.check.outputs.version != ''
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,7 +53,7 @@ jobs:
           ndk=$(sed -n 's/^ndk = "\(.*\)"/\1/p' gradle/libs.versions.toml)
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" "cmake;3.31.6" > /dev/null
 
-      - name: Test and build
+      - name: Test, lint and build
         env:
           KEYSTORE_BASE64: ${{ secrets.AIRTONE_KEYSTORE_BASE64 }}
           AIRTONE_KEYSTORE_PASSWORD: ${{ secrets.AIRTONE_KEYSTORE_PASSWORD }}
@@ -38,7 +62,10 @@ jobs:
           # Gone before the later steps, which don't need it.
           trap 'rm -f "$AIRTONE_KEYSTORE"' EXIT
           echo "$KEYSTORE_BASE64" | base64 -d > "$AIRTONE_KEYSTORE"
-          ./gradlew test :app:assembleFossRelease :app:bundlePlayRelease -PappVersion="${GITHUB_REF_NAME#v}"
+          ./gradlew test \
+            :app:lintFossRelease :app:lintPlayRelease \
+            :core:discovery:lintDebug :core:audio:lintDebug :core:protocol:lintDebug :native:lintDebug \
+            :app:assembleFossRelease :app:bundlePlayRelease
 
       - uses: actions/upload-artifact@v7
         with:
@@ -49,6 +76,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          apk="AirTone-${GITHUB_REF_NAME#v}.apk"
+          apk="AirTone-$VERSION.apk"
           cp app/build/outputs/apk/foss/release/app-foss-release.apk "$apk"
-          gh release create "$GITHUB_REF_NAME" "$apk" --title "AirTone ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release create "v$VERSION" "$apk" --target "$GITHUB_SHA" --title "AirTone $VERSION" --generate-notes

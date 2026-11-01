@@ -55,9 +55,11 @@ adb logcat -s AirTone:V             # everything logs under one tag
   `com.airtone.debug`, and installing one flavour replaces the other.
 - **Robolectric runs at `sdk = 36`**, and the unit tests need
   `--add-exports java.base/jdk.internal.access` (in `app/build.gradle.kts`).
-- **Releases: push a tag `vX.Y.Z`.** `.github/workflows/release.yml` sets the
-  version from it, publishes the signed `foss` APK and keeps the Play bundle as
-  an artifact. Signing reads `AIRTONE_KEYSTORE`/`AIRTONE_KEYSTORE_PASSWORD`.
+- **Releases: change `appVersion` in `gradle.properties` and push to `main`.**
+  `.github/workflows/release.yml` runs tests and lint, tags `vX.Y.Z`, publishes
+  the signed `foss` APK and keeps the Play bundle as an artifact. After a failed
+  run, push the fix and run the workflow by hand: only a change to that file
+  starts it. Signing reads `AIRTONE_KEYSTORE`/`AIRTONE_KEYSTORE_PASSWORD`.
 - **Store listing: `fastlane/metadata/android/en-US`**, read by F-Droid and
   IzzyOnDroid, copied into Play by hand. Add `changelogs/<versionCode>.txt`
   per release. `StoreListingTest` redraws the images (command in its KDoc);

@@ -17,8 +17,8 @@ android {
         applicationId = "com.airtone"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        // CI passes the release tag's version (-PappVersion=1.2.3); the code follows from it.
-        val appVersion = providers.gradleProperty("appVersion").getOrElse("0.1.0")
+        // Set in gradle.properties; the code follows from it.
+        val appVersion = providers.gradleProperty("appVersion").get()
         versionName = appVersion
         versionCode = appVersion.split('.').map(String::toInt).let { (major, minor, patch) ->
             major * 10_000 + minor * 100 + patch
