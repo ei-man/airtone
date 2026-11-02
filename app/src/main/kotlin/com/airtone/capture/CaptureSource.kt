@@ -12,8 +12,7 @@ sealed interface CaptureSource {
 }
 
 /**
- * The stored choice. [source] is null until anything has been picked, which is
- * what makes a first run lead with "Choose app"; [lastApp] outlives a switch
- * back to system audio so the picker can keep offering it.
+ * The stored choice, system audio until something else is picked. [lastApp]
+ * outlives a switch back to system audio so the picker can keep offering it.
  */
-data class CaptureChoice(val source: CaptureSource?, val lastApp: String?)
+data class CaptureChoice(val source: CaptureSource, val lastApp: String?)

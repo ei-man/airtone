@@ -83,7 +83,7 @@ fun StreamingLaunchHost(
     val launch: LaunchState = viewModel()
     var pendingTarget by launch::pendingTarget
     var pendingSource by launch::pendingSource
-    var appPickFor by launch::appPickFor
+    var pickingApp by launch::pickingApp
     var passwordFor by launch::passwordFor
     var explainCaptureFor by launch::explainCaptureFor
 
@@ -151,14 +151,8 @@ fun StreamingLaunchHost(
     suspend fun continueAfterPassword(receiver: Receiver, add: Boolean) {
         if (joinLiveSession(receiver, add)) return
 
-        // Nothing chosen yet is a first-ever start: ask before asking Android.
-        val source = settings.captureChoice.first().source ?: run {
-            appPickFor = AppPickRequest(receiver, add)
-            return
-        }
-
         pendingTarget = receiver
-        pendingSource = source
+        pendingSource = settings.captureChoice.first().source
         if (settings.captureExplained.first()) {
             requestRuntimePermissions()
         } else {
@@ -186,20 +180,14 @@ fun StreamingLaunchHost(
     }
 
     val captureChoice by settings.captureChoice.collectAsStateWithLifecycle(initialValue = null)
-    appPickFor?.let { request ->
+    if (pickingApp) {
         AppPickerDialog(
             recent = captureChoice?.lastApp,
             onPick = { app ->
-                appPickFor = null
-                scope.launch {
-                    settings.setCaptureSource(CaptureSource.App(app.packageName))
-                    request.receiver?.let { continueAfterPassword(it, request.add) }
-                }
+                pickingApp = false
+                scope.launch { settings.setCaptureSource(CaptureSource.App(app.packageName)) }
             },
-            onDismiss = {
-                appPickFor = null
-                if (request.receiver != null) abandon()
-            },
+            onDismiss = { pickingApp = false },
         )
     }
 
@@ -240,7 +228,7 @@ fun StreamingLaunchHost(
                 controller.dismissError()
                 passwordFor = PasswordRequest(receiver, wasRejected = true, add = join)
             },
-            onChooseApp = { appPickFor = AppPickRequest(receiver = null, add = false) },
+            onChooseApp = { pickingApp = true },
         ),
     )
 }
@@ -279,7 +267,7 @@ internal class LaunchState : ViewModel() {
     /** What that start will capture, resolved before the consent dialog. */
     var pendingSource by mutableStateOf<CaptureSource>(CaptureSource.SystemAudio)
 
-    var appPickFor by mutableStateOf<AppPickRequest?>(null)
+    var pickingApp by mutableStateOf(false)
 
     /** The receiver awaiting a password, and what to do once it has one. */
     var passwordFor by mutableStateOf<PasswordRequest?>(null)
@@ -287,9 +275,6 @@ internal class LaunchState : ViewModel() {
     /** Receiver awaiting the one-time screen-capture explanation. */
     var explainCaptureFor by mutableStateOf<Receiver?>(null)
 }
-
-/** A receiver waiting on an app to stream, or none when only the choice is being made. */
-internal data class AppPickRequest(val receiver: Receiver?, val add: Boolean)
 
 /** A receiver waiting on a password; [add] is decided when the prompt is raised. */
 internal data class PasswordRequest(

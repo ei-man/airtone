@@ -73,12 +73,8 @@ class AirToneSettings(context: Context) {
     /** Only the package name: the label goes stale on a rename or language change. */
     val captureChoice: Flow<CaptureChoice> = store.data.map { preferences ->
         val app = preferences[CAPTURE_APP]
-        val source = when (preferences[CAPTURE_SOURCE]) {
-            SOURCE_SYSTEM -> CaptureSource.SystemAudio
-            SOURCE_APP -> app?.let { CaptureSource.App(it) }
-            else -> null
-        }
-        CaptureChoice(source, app)
+        val source = app?.takeIf { preferences[CAPTURE_SOURCE] == SOURCE_APP }?.let { CaptureSource.App(it) }
+        CaptureChoice(source ?: CaptureSource.SystemAudio, app)
     }
 
     suspend fun setCaptureSource(source: CaptureSource) {

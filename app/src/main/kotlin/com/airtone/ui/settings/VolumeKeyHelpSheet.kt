@@ -42,17 +42,13 @@ internal fun VolumeKeyHelpSheet(onDismiss: () -> Unit) {
                 R.drawable.ic_line_vol,
                 "In another app, Android gives the buttons to **that app** instead.",
             )
-            SheetLine(
-                R.drawable.ic_line_shield,
-                if (canSetUp) {
+            if (canSetUp) {
+                SheetLine(
+                    R.drawable.ic_line_shield,
                     "AirTone can take them back with **accessibility permission**. It only sees " +
-                        "the presses, nothing on your screen."
-                } else {
-                    "Taking them back needs a service Google Play only allows in accessibility " +
-                        "apps, so this build leaves it out. **The version of AirTone from outside " +
-                        "Google Play** has it."
-                },
-            )
+                        "the presses, nothing on your screen.",
+                )
+            }
         }
         if (canSetUp) {
             SheetButtons(
