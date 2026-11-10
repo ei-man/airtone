@@ -10,7 +10,7 @@ import com.airtone.model.TxtRecordParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -26,9 +26,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet4Address
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -58,21 +55,16 @@ class NsdRaopDiscovery(
     private val rounds = MutableStateFlow(0L)
 
     override val receivers: Flow<List<Receiver>> = callbackFlow {
-        // One thread for every callback and every change to `found`.
-        //
-        // DiscardPolicy matters: the platform confirms a stop by posting back
-        // here, possibly after shutdown, and AbortPolicy's exception would kill
-        // the process from NsdManager's thread.
-        val executor = ThreadPoolExecutor(
-            /* corePoolSize = */ 1,
-            /* maximumPoolSize = */ 1,
-            /* keepAliveTime = */ 0L,
-            TimeUnit.MILLISECONDS,
-            LinkedBlockingQueue(),
-            { r -> Thread(r, "raop-discovery") },
-            ThreadPoolExecutor.DiscardPolicy(),
-        )
-        val stateDispatcher = executor.asCoroutineDispatcher()
+        // Every callback, coroutine and change to `found` runs here, one at a
+        // time. It is never shut down: the platform confirms a stop by posting
+        // back after the flow has closed, and a probe cut off mid-connect must
+        // be able to resume here to finish. A shut-down executor that dropped
+        // that resumption left the flow unable to complete, so discovery never
+        // restarted while the app ran (2026-11-10).
+        val stateDispatcher = Dispatchers.Default.limitedParallelism(1, "raop-discovery")
+        val executor = stateDispatcher.asExecutor()
+        // Callbacks the platform delivers after close must not track anything.
+        var closed = false
         val found = LinkedHashMap<String, Receiver>()
         val serviceCallbacks = HashMap<String, NsdManager.ServiceInfoCallback>()
         val liveness = LivenessTracker(failuresBeforeRemoval)
@@ -95,7 +87,7 @@ class NsdRaopDiscovery(
 
         fun track(service: NsdServiceInfo) {
             val serviceName = service.serviceName
-            if (serviceCallbacks.containsKey(serviceName)) return
+            if (closed || serviceCallbacks.containsKey(serviceName)) return
 
             val callback = object : NsdManager.ServiceInfoCallback {
                 override fun onServiceUpdated(info: NsdServiceInfo) {
@@ -185,13 +177,13 @@ class NsdRaopDiscovery(
         // its TTL (75 minutes for a typical PTR). So probe it: a bare TCP
         // connect to the RAOP port, sending nothing, so a busy receiver isn't
         // disturbed. Runs only while the flow is collected.
-        val probeJob = launch(stateDispatcher) {
+        launch(stateDispatcher) {
             while (coroutineContext.isActive) {
                 withTimeoutOrNull(probeIntervalMillis) { probeNow.receive() }
 
                 val candidates = found.values.toList()
                 if (candidates.isNotEmpty()) {
-                    // Results land back on the state thread.
+                    // Results land back on the state dispatcher.
                     val results = candidates.map { it.id to probe.isReachable(it) }
 
                     var unreachableCount = 0
@@ -212,14 +204,15 @@ class NsdRaopDiscovery(
         startDiscovery()
 
         awaitClose {
-            // Before the executor shuts down: the probe loop runs on it.
-            probeJob.cancel()
-            discoveryListener?.let { runCatching { nsdManager.stopServiceDiscovery(it) } }
-            serviceCallbacks.values.forEach { callback ->
-                runCatching { nsdManager.unregisterServiceInfoCallback(callback) }
+            // On the state dispatcher, after anything already queued there.
+            executor.execute {
+                closed = true
+                discoveryListener?.let { runCatching { nsdManager.stopServiceDiscovery(it) } }
+                serviceCallbacks.values.forEach { callback ->
+                    runCatching { nsdManager.unregisterServiceInfoCallback(callback) }
+                }
+                serviceCallbacks.clear()
             }
-            serviceCallbacks.clear()
-            executor.shutdown()
         }
     }
         .conflate()

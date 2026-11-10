@@ -161,6 +161,13 @@ dropped.
 - **Link failures:** a keep-alive timeout alone never ends a session. A
   hang-up, a failed send, or two minutes of total silence reconnects
   (`RaopSession.startKeepAlive`).
+- **Never shut down a dispatcher a coroutine may still resume on.**
+  `NsdRaopDiscovery` once ran its state on an executor that it shut down with
+  `DiscardPolicy`. A probe still connecting when discovery stopped had its
+  resumption silently dropped. The flow never completed, so `shareIn` never
+  restarted it. AirPlay discovery then stayed dead until the app restarted,
+  while DLNA kept working. It now uses `limitedParallelism(1)`, which is never
+  shut down. `NsdRaopDiscoveryTest.startsAgainAfterStoppingMidProbe` covers it.
 
 ## Conventions
 
