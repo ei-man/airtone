@@ -85,6 +85,9 @@ Nothing outside `com.airtone.volumekeys` may reference the accessibility
 service type. Check with `dexdump` on the APK: `project_media` must not appear
 in `play`.
 
+`foss` also links to GitHub Sponsors (`SupportRow`). Play's payment rules keep
+that out of `play` too.
+
 The Shizuku grant shells out to `cmd appops` through a `UserService`. Don't
 call `IAppOpsService` over binder: its transaction codes drift between
 releases.

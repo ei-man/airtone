@@ -249,6 +249,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                     tag = "setting_source",
                     onClick = { uriHandler.openUri("https://github.com/ei-man/airtone") },
                 )
+                SupportRow()
                 Divider()
                 SettingRow(
                     icon = R.drawable.ic_line_info,
@@ -436,7 +437,7 @@ private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Divider() {
+internal fun Divider() {
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 }
 
