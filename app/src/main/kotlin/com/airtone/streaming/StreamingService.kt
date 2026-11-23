@@ -1474,7 +1474,7 @@ class StreamingService : Service() {
      * the app actually playing, the one being streamed from, so ours would sit
      * collapsed beneath it. A `MediaRoute2ProviderService` doesn't help either:
      * its routes never appear in another app's output picker. A plain ongoing
-     * notification keeps Switch and Stop visible.
+     * notification keeps Speakers and Stop visible.
      */
     private fun buildNotification(): Notification {
         val open = PendingIntent.getActivity(
@@ -1508,7 +1508,7 @@ class StreamingService : Service() {
             .setColor(getColor(R.color.notification_accent))
             .setContentIntent(open)
             .addAction(
-                Notification.Action.Builder(null, "Switch", switch).build(),
+                Notification.Action.Builder(null, "Speakers", switch).build(),
             )
             .addAction(
                 Notification.Action.Builder(null, "Stop", stop).build(),
