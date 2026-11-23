@@ -15,6 +15,36 @@ AirPlay 2 with transient pairing and NTP timing, AirPlay 1, DLNA
 receiver misbehaving on Wi-Fi is far more often its own weak link than a
 protocol quirk: check its signal before changing protocol code.
 
+## Owning the code
+
+The owner decides what the app does. Keeping the code in shape is the agent's
+job, without being asked. The bar: good enough to publish as open source as it
+stands, and clear to the next agent starting cold with only this file.
+
+- **Make the change fit, or change the code so it fits.** Before a feature or
+  fix, check whether it fits the current structure. If it would add another
+  special case, another flag on shared state, or another branch to a long
+  function, restructure first: its own commit, same behaviour, tests passing.
+  Then add the change. No permission needed; the commit message says what
+  moved and why.
+- **Hints that a restructure may be due**, not rules: a file too long to hold
+  in mind at once, state that several features write, or a race between the
+  app's own components. Judge each case; a long file that reads well can stay.
+
+## Tests
+
+- **Tests check behaviour the way production sees it.** Drive real components
+  against stand-ins for the outside world only: a fake receiver on loopback, a
+  real HTTP server, a real decoder (`RaopSessionTest`,
+  `ShairportSyncInteropTest`). A failing test should name something a listener
+  or a receiver would notice.
+- **No tests of internals.** No mocks of the app's own classes, no checking
+  which function ran or how state is stored. A restructure that keeps
+  behaviour must not break a test; if one breaks, the test was wrong. Rewrite
+  or delete such tests when you meet them.
+- **A bug fix starts with a test that reproduces it as it happened**, like
+  `NsdRaopDiscoveryTest.startsAgainAfterStoppingMidProbe`.
+
 ## Layout
 
 ```
@@ -191,7 +221,8 @@ dropped.
   main screen and the Quick Settings panel.
 - **Diagnostics sit behind Detailed mode** (`showTechnicalDetails`). The app is
   for people who just want their audio on a speaker.
-- **Battery is a requirement.**
+- **Battery:** with each change, look for an approach that uses less battery
+  and take it when it's cheap. It isn't a hard requirement.
 - **Comments say why, briefly, and only when the code can't.** Typically a
   measurement or a platform fact someone would otherwise re-debug. None in UI
   code unless it is genuinely surprising. Read a comment before changing what
