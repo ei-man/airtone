@@ -194,7 +194,7 @@ internal fun PermissionScreen(
                         title = "Notifications",
                         need = "Optional",
                         optional = true,
-                        text = "To show what's streaming, with Switch and Stop buttons.",
+                        text = "To show what's streaming, with Speakers and Stop buttons.",
                         permission = NotificationPermission.NAME,
                         tag = "allow_notifications",
                         granted = grants.notifications,

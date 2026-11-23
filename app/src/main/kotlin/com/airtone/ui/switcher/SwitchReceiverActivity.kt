@@ -57,7 +57,7 @@ import com.airtone.ui.speakers.speakerControls
 import com.airtone.ui.theme.AirToneTheme
 
 /**
- * The speaker picker, opened from the notification's "Switch" and from the
+ * The speaker picker, opened from the notification's "Speakers" and from the
  * Quick Settings tile: both taps may launch an activity from the background.
  * The system output switcher can't host this (see `StreamingService`).
  *
