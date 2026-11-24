@@ -203,6 +203,12 @@ dropped.
   sliders, switches and chips draw. `LooksTest` checks their contrast. The
   speaker list is one composable (`ui/speakers/SpeakerList`) shared by the
   main screen and the Quick Settings panel.
+- **UI text says what happened and what the user can do, in as few words as
+  possible.** Not why the app behaves as it does, and not what it does
+  inside: "Wrong password", not "the speaker refused it, so it was forgotten".
+  The exception is where Android forces something that looks odd: say why in
+  a line, e.g. the microphone permission is how Android grants capturing app
+  audio, and the screen-sharing prompt never means AirTone sees the screen.
 - **Diagnostics sit behind Detailed mode** (`showTechnicalDetails`). The app is
   for people who just want their audio on a speaker.
 - **Battery:** with each change, look for an approach that uses less battery
