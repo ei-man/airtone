@@ -71,18 +71,23 @@ private fun AirToneApp(
     val discoveryState by viewModel.state.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
 
-    // Only the id is retained: the receiver itself is re-read from the live
-    // list each recomposition, so the details view tracks capability and
-    // address changes, and closes by itself if the receiver disappears.
+    // Screens over the speaker list, the top one showing. Only a receiver's id
+    // is kept: the receiver is re-read from the live list, so its details
+    // track address changes and close by themselves if it disappears.
+    var stack by rememberSaveable { mutableStateOf(emptyList<Screen>()) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-
-    var showSettings by rememberSaveable { mutableStateOf(false) }
-    var showStats by rememberSaveable { mutableStateOf(false) }
-    var showLicences by rememberSaveable { mutableStateOf(false) }
-    var showPrivacy by rememberSaveable { mutableStateOf(false) }
+    fun open(screen: Screen) {
+        stack = stack + screen
+    }
+    fun back() {
+        stack = stack.dropLast(1)
+    }
 
     StreamingLaunchHost { launch ->
-        val controls = speakerControls(launch, onInspect = { selectedId = it.id })
+        val controls = speakerControls(launch, onInspect = {
+            selectedId = it.id
+            open(Screen.DETAILS)
+        })
         val session = controls.session
         // Above the branches, so the stored choice survives other screens.
         val capture = captureSourceControls(launch)
@@ -90,49 +95,48 @@ private fun AirToneApp(
             ?.receivers
             ?.firstOrNull { it.id == selectedId }
 
-        if (showStats && controls.showTechnicalDetails) {
-            BackHandler { showStats = false }
-            StatsScreen(onBack = { showStats = false })
-        } else if (showSettings && showLicences) {
-            BackHandler { showLicences = false }
-            LicencesScreen(onBack = { showLicences = false })
-        } else if (showSettings && showPrivacy) {
-            BackHandler { showPrivacy = false }
-            PrivacyPolicyScreen(onBack = { showPrivacy = false })
-        } else if (showSettings) {
-            BackHandler { showSettings = false }
-            SettingsScreen(
-                onBack = { showSettings = false },
-                onLicences = { showLicences = true },
-                onPrivacy = { showPrivacy = true },
+        val top = stack.lastOrNull()
+        if (top != null) BackHandler(onBack = ::back)
+        when {
+            top == Screen.STATS && controls.showTechnicalDetails -> StatsScreen(onBack = ::back)
+            top == Screen.LICENCES -> LicencesScreen(onBack = ::back)
+            top == Screen.PRIVACY -> PrivacyPolicyScreen(onBack = ::back)
+            top == Screen.SETTINGS -> SettingsScreen(
+                onBack = ::back,
+                onLicences = { open(Screen.LICENCES) },
+                onPrivacy = { open(Screen.PRIVACY) },
             )
-        } else if (selected != null && controls.showTechnicalDetails) {
-            BackHandler { selectedId = null }
-            val settings = (LocalContext.current.applicationContext as AirToneApplication).container.settings
-            val airPlayVersion by settings.airPlayVersion
-                .collectAsStateWithLifecycle(initialValue = AirPlayVersion.AUTOMATIC)
-            val airPlay1Only by remember(selected.id) { settings.airPlay1OnlyFor(selected.id) }
-                .collectAsStateWithLifecycle(initialValue = false)
-            ReceiverDetailsScreen(
-                airPlayVersion = airPlayVersion,
-                airPlay1Only = airPlay1Only,
-                receiver = selected,
-                canAdd = session.isActive && session.statusFor(selected.id) == null,
-                onBack = { selectedId = null },
-                onStream = { launch.play(selected) },
-                onAdd = { launch.add(selected) },
-            )
-        } else {
-            if (selectedId != null) selectedId = null
-            ReceiverListScreen(
-                state = discoveryState,
-                controls = controls,
-                capture = capture,
-                refreshing = refreshing,
-                onRefresh = viewModel::refresh,
-                onSettings = { showSettings = true },
-                onShowStats = { showStats = true },
-            )
+            top == Screen.DETAILS && selected != null && controls.showTechnicalDetails -> {
+                val settings = (LocalContext.current.applicationContext as AirToneApplication).container.settings
+                val airPlayVersion by settings.airPlayVersion
+                    .collectAsStateWithLifecycle(initialValue = AirPlayVersion.AUTOMATIC)
+                val airPlay1Only by remember(selected.id) { settings.airPlay1OnlyFor(selected.id) }
+                    .collectAsStateWithLifecycle(initialValue = false)
+                ReceiverDetailsScreen(
+                    airPlayVersion = airPlayVersion,
+                    airPlay1Only = airPlay1Only,
+                    receiver = selected,
+                    canAdd = session.isActive && session.statusFor(selected.id) == null,
+                    onBack = ::back,
+                    onStream = { launch.play(selected) },
+                    onAdd = { launch.add(selected) },
+                )
+            }
+            else -> {
+                // A screen that can't show any more (its receiver gone, Detailed mode off).
+                if (top != null) back()
+                ReceiverListScreen(
+                    state = discoveryState,
+                    controls = controls,
+                    capture = capture,
+                    refreshing = refreshing,
+                    onRefresh = viewModel::refresh,
+                    onSettings = { open(Screen.SETTINGS) },
+                    onShowStats = { open(Screen.STATS) },
+                )
+            }
         }
     }
 }
+
+private enum class Screen { SETTINGS, LICENCES, PRIVACY, STATS, DETAILS }
