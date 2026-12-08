@@ -3,8 +3,6 @@ package com.airtone.dlna
 import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
 import com.airtone.model.AirPlayVolume
-import com.airtone.model.AudioSink
-import com.airtone.model.BufferDepth
 import com.airtone.model.DlnaEndpoint
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverSession
@@ -35,7 +33,6 @@ class DlnaSession(
     private val server: LiveWavServer,
     override val sampleRate: Int,
     private val log: ProtocolLog,
-    private val bufferDepth: BufferDepth = BufferDepth.DEFAULT,
     /** Trim on the leading silence, for the renderer's own latency. */
     initialOffsetMillis: Int = 0,
     private val onLinkFailure: (Throwable) -> Unit = {},
@@ -95,14 +92,13 @@ class DlnaSession(
         private set
 
     /**
-     * Hands the renderer its URL and waits for the fetch. A first session sets
-     * the depth from the setting, in whole packets for later joiners.
+     * Hands the renderer its URL and waits for the fetch, holding the group's
+     * depth from the group's clock.
      */
-    fun open(groupTimestamp: Int? = null, groupLatencyFrames: Int? = null, initialVolumeLevel: Int) {
+    fun open(groupTimestamp: Int, groupLatencyFrames: Int, initialVolumeLevel: Int) {
         check(!running) { "already open" }
         targetLatencyFrames = groupLatencyFrames
-            ?: bufferDepth.framesFor(sampleRate).let { it - it % AudioSink.FRAMES_PER_PACKET }
-        nextTimestamp = groupTimestamp ?: (System.currentTimeMillis() * sampleRate / 1000).toInt()
+        nextTimestamp = groupTimestamp
 
         val token = Random.nextLong().toULong().toString(16)
         this.token = token
@@ -129,7 +125,7 @@ class DlnaSession(
         log.log(
             LogCategory.UPNP,
             "${receiver.displayName}: holding $targetLatencyFrames frames " +
-                "(${targetLatencyFrames * 1000L / sampleRate} ms, ${bufferDepth.label}), " +
+                "(${targetLatencyFrames * 1000L / sampleRate} ms), " +
                 "trim $offsetMillis ms, priming $primeFrames frames per fetch",
         )
     }

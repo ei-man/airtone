@@ -2,7 +2,6 @@ package com.airtone.dlna
 
 import com.airtone.log.ProtocolLog
 import com.airtone.model.AudioSink
-import com.airtone.model.BufferDepth
 import com.airtone.model.Capabilities
 import com.airtone.model.DlnaEndpoint
 import com.airtone.model.Protocol
@@ -115,12 +114,12 @@ class DlnaSessionTest {
 
     @Test
     fun `tells the renderer to play, leads with the depth in silence, then streams the audio`() {
-        val session = DlnaSession(receiver(), server, 44100, log, BufferDepth.MILLIS_500, initialOffsetMillis = -100)
+        val session = DlnaSession(receiver(), server, 44100, log, initialOffsetMillis = -100)
         val packet = ShortArray(AudioSink.FRAMES_PER_PACKET * 2) { 0x0101 }
         val audioBytes = packet.size * 2 * 3
         renderer.wanted = Int.MAX_VALUE
 
-        session.open(groupTimestamp = null, groupLatencyFrames = null, initialVolumeLevel = 37)
+        session.open(groupTimestamp = 0, groupLatencyFrames = 22050 - 22050 % 352, initialVolumeLevel = 37)
         assertEquals(listOf("SetAVTransportURI", "SetVolume=37", "Play"), renderer.actions)
         assertEquals(22050 - 22050 % 352, session.targetLatencyFrames)
         assertEquals(session.targetLatencyFrames - 4410, session.primeFrames)
@@ -156,9 +155,9 @@ class DlnaSessionTest {
 
     @Test
     fun `moving the offset mid-stream inserts silence or skips audio`() {
-        val session = DlnaSession(receiver(), server, 44100, log, BufferDepth.MILLIS_500)
+        val session = DlnaSession(receiver(), server, 44100, log)
         renderer.wanted = Int.MAX_VALUE
-        session.open(groupTimestamp = null, groupLatencyFrames = null, initialVolumeLevel = 10)
+        session.open(groupTimestamp = 0, groupLatencyFrames = 22050 - 22050 % 352, initialVolumeLevel = 10)
         fun packet(value: Short) = ShortArray(AudioSink.FRAMES_PER_PACKET * 2) { value }
         fun fetched() = synchronized(renderer.fetched) { renderer.fetched.toByteArray() }
         fun awaitEnding(value: Byte, bytes: Int): ByteArray {

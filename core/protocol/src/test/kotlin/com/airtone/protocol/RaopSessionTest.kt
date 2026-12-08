@@ -2,7 +2,6 @@ package com.airtone.protocol
 
 import com.airtone.log.ProtocolLog
 import com.airtone.model.AirPlayVersion
-import com.airtone.model.BufferDepth
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
@@ -36,7 +35,7 @@ class RaopSessionTest {
     fun `a session handshakes in order, primes the buffer and streams`() {
         val fake = fake()
         val session = session(fake)
-        session.open(initialVolumeLevel = 30)
+        session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
 
         assertEquals(listOf("OPTIONS", "ANNOUNCE", "SETUP", "RECORD", "SET_PARAMETER", "SET_PARAMETER", "SET_PARAMETER"), fake.methods)
         // Progress first: a receiver that never gets it can accept the session and stay silent.
@@ -68,7 +67,7 @@ class RaopSessionTest {
     fun `a new source name reaches the speaker without a new handshake`() {
         val fake = fake()
         val session = session(fake)
-        session.open(initialVolumeLevel = 30)
+        session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
         stream(session, packets = 10)
 
         session.setSourceName("Radio app")
@@ -85,7 +84,7 @@ class RaopSessionTest {
     fun `a resend request gets the original packet back on the control channel`() {
         val fake = fake()
         val session = session(fake)
-        session.open(initialVolumeLevel = 30)
+        session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
         stream(session, packets = 20)
         eventually { fake.audioPackets.size >= 20 }
 
@@ -104,7 +103,7 @@ class RaopSessionTest {
     fun `the receiver hanging up is a link failure`() {
         val fake = fake()
         val session = session(fake, quick)
-        session.open(initialVolumeLevel = 30)
+        session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
 
         fake.hangUp()
 
@@ -116,7 +115,7 @@ class RaopSessionTest {
     fun `unanswered keep-alives are not a link failure while the receiver queries our clock`() {
         val fake = fake()
         val session = session(fake, quick)
-        session.open(initialVolumeLevel = 30)
+        session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
 
         fake.answersRtsp = false
         val until = System.nanoTime() + quick.silenceTimeoutMillis * 3 * 1_000_000
@@ -134,7 +133,7 @@ class RaopSessionTest {
     fun `a receiver silent on every channel is a link failure`() {
         val fake = fake()
         val session = session(fake, quick)
-        session.open(initialVolumeLevel = 30)
+        session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
 
         fake.answersRtsp = false
 
@@ -147,7 +146,7 @@ class RaopSessionTest {
         val first = fake()
         val joiner = fake()
         val leader = session(first)
-        leader.open(initialVolumeLevel = 30)
+        leader.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
         val member = session(joiner)
         member.open(
             groupTimestamp = leader.nextTimestamp,
@@ -182,7 +181,6 @@ class RaopSessionTest {
     private fun session(fake: FakeRaopReceiver, timings: LinkTimings = LinkTimings()) = RaopSession(
         receiver = fake.receiver,
         log = log,
-        bufferDepth = BufferDepth.MILLIS_500,
         onLinkFailure = { failures += it },
         airPlayVersion = AirPlayVersion.AIRPLAY_1,
         encoderFactory = { _ -> UncompressedAlacEncoder() },
@@ -212,3 +210,9 @@ class RaopSessionTest {
         }
     }
 }
+
+/** Near the signed wrap, where a widening bug would show. */
+private const val START_TIMESTAMP = Int.MAX_VALUE - 10 * RaopPackets.FRAMES_PER_PACKET
+
+/** Half a second at 44.1 kHz, in whole packets. */
+private val DEPTH_FRAMES = RtpClock.alignDown(22_050)

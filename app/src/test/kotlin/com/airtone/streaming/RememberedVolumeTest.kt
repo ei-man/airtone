@@ -2,6 +2,10 @@ package com.airtone.streaming
 
 import androidx.test.core.app.ApplicationProvider
 import com.airtone.model.AirPlayVolume
+import com.airtone.model.Capabilities
+import com.airtone.model.Receiver
+import com.airtone.model.ReceiverStatus
+import com.airtone.model.SessionState
 import com.airtone.settings.AirToneSettings
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -58,8 +62,14 @@ class RememberedVolumeTest {
 
     /** What the volume keys and the system panel move goes through here. */
     @Test
-    fun `a level the service reports is remembered too`() {
-        controller().reportVolumes(mapOf(GYM to 55))
+    fun `a level moved by the volume keys is remembered too`() {
+        val controller = controller()
+        controller.setVolume(GYM, 50)
+        controller.update(
+            SessionState.Active(listOf(ReceiverStatus(gym, ReceiverStatus.Stage.Streaming)), 88_000, 44_100),
+        )
+
+        controller.moveGroup(+5)
 
         assertEquals(55, saved()[GYM])
     }
@@ -83,4 +93,6 @@ class RememberedVolumeTest {
 }
 
 private const val GYM = "000E58A1B2C3@Gym"
+
+private val gym = Receiver(GYM, "Gym", "192.168.1.20", 7000, Capabilities(), lastSeenAtMillis = 0L)
 private const val KITCHEN = "020000000001@Kitchen"

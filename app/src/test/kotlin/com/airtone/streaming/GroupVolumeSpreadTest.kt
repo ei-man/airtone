@@ -33,7 +33,7 @@ class GroupVolumeSpreadTest {
                 sampleRate = 44100,
             ),
         )
-        controller.reportVolumes(levels.associate { it.first.id to it.second })
+        levels.forEach { (receiver, level) -> controller.setVolume(receiver.id, level) }
     }
 
     private fun levels() = controller.volumeLevels.value

@@ -5,7 +5,7 @@ import android.os.Process
 import com.airtone.dsp.Resampler
 import com.airtone.model.AudioSink
 import com.airtone.model.DriftController
-import com.airtone.protocol.RtpClock
+import com.airtone.protocol.SinkGroup
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicReference
@@ -18,23 +18,22 @@ import kotlin.math.roundToInt
  * One thread does all of it: `AudioRecord.read` blocks until a chunk is ready,
  * which paces the pipeline at real time. Nothing allocates in steady state.
  *
- * Sessions are attached, not owned: restarting capture would need fresh
- * consent from an activity, so receivers are swapped under a capture that
- * never stops. It also owns the group clock ([groupTimestamp]).
+ * Packets go to [group]; receivers join and leave it under a capture that
+ * never stops, since restarting capture would need fresh consent from an
+ * activity.
  */
 class AudioStreamer(
     /** Read only by the worker once started; [replaceRecord] swaps it. */
     private var record: AudioRecord,
-    /** Already `open()`ed; its timestamp and depth become the group's. */
-    firstSink: AudioSink,
+    val group: SinkGroup,
     val captureSampleRate: Int,
-    val outputSampleRate: Int,
     private val onError: (Throwable) -> Unit = {},
     private val log: (String) -> Unit = {},
 ) {
 
     private val channels = SystemAudioCapture.CHANNELS
     private val framesPerChunk = SystemAudioCapture.framesPerChunk(captureSampleRate)
+    private val outputSampleRate = group.sampleRate
     private val nominalRatio = outputSampleRate.toDouble() / captureSampleRate.toDouble()
 
     /**
@@ -69,35 +68,7 @@ class AudioStreamer(
     /** A capture waiting to take over at the next chunk ([replaceRecord]). */
     private val nextRecord = AtomicReference<AudioRecord?>(null)
 
-    /**
-     * Where packets go. An array walked by index, since iterating a `List`
-     * allocates per packet. Replaced, never mutated, and only under [sinkLock].
-     */
-    private var sinks: Array<AudioSink> = arrayOf(firstSink)
-
-    /** Guards [sinks] and [groupTimestamp] together. */
-    private val sinkLock = Any()
-
-    /**
-     * The RTP time of the group's next packet. Every receiver gets the same
-     * packet and timestamp, which is what keeps them in step. Adopted from the
-     * first sink; read unlocked by a joiner ([addSink]).
-     */
-    @Volatile var groupTimestamp: Int = firstSink.nextTimestamp
-        private set
-
-    /** The depth every member holds, in whole packets; differing depths would echo. */
-    val groupLatencyFrames: Int = firstSink.targetLatencyFrames
-
     @Volatile var framesCaptured: Long = 0L
-        private set
-
-    /**
-     * Frames produced while **no receiver** was attached. Per-receiver losses
-     * are the service's, from [groupTimestamp]. Not replayed later: that would
-     * leave the speaker permanently behind the phone.
-     */
-    @Volatile var framesDropped: Long = 0L
         private set
 
     private var inputFramesTotal = 0L
@@ -116,64 +87,6 @@ class AudioStreamer(
             "streaming ${captureSampleRate}Hz -> ${outputSampleRate}Hz, ratio $nominalRatio, " +
                 "${SystemAudioCapture.CHUNK_MILLIS} ms chunks",
         )
-    }
-
-    /**
-     * Adds a receiver to the fan-out, having first padded it up to the group's
-     * clock so its first live packet is the group's next one.
-     *
-     * @return the group timestamp it joined at; reading [groupTimestamp]
-     *   afterwards would race the audio thread.
-     * @throws IllegalStateException if the session cannot be walked up to the
-     *   group clock in a bounded number of passes.
-     */
-    fun addSink(session: AudioSink): Int {
-        // The backstop: at another rate one speaker would slowly slide out of step.
-        require(session.sampleRate == outputSampleRate) {
-            "the group streams at ${outputSampleRate}Hz; this receiver wants ${session.sampleRate}Hz"
-        }
-
-        repeat(CATCH_UP_ATTEMPTS) {
-            // Unlocked: the gap is the whole handshake, up to seconds, and
-            // holding the lock would stall every playing receiver. Each pass
-            // closes ~97% of the gap.
-            session.primeTo(groupTimestamp)
-
-            var joinedAt = 0
-            var joined = false
-            synchronized(sinkLock) {
-                if (RtpClock.framesBetween(session.nextTimestamp, groupTimestamp) <=
-                    MAX_LOCKED_CATCH_UP_FRAMES
-                ) {
-                    // A few packets at most; finishing under the lock makes the
-                    // join atomic against the fan-out.
-                    session.primeTo(groupTimestamp)
-                    sinks += session
-                    joinedAt = groupTimestamp
-                    joined = true
-                }
-            }
-            if (joined) {
-                log("receiver joined the group at rtp $joinedAt")
-                return joinedAt
-            }
-        }
-        throw IllegalStateException("could not catch up to the group clock")
-    }
-
-    /**
-     * Takes a receiver out of the fan-out. Call it *before* closing the session,
-     * which would otherwise take a send error per packet.
-     *
-     * @return the group timestamp when it left, to difference against a rejoin.
-     */
-    fun removeSink(session: AudioSink): Int {
-        val removedAt = synchronized(sinkLock) {
-            sinks = sinks.filterNot { it === session }.toTypedArray()
-            groupTimestamp
-        }
-        log("receiver left the group at rtp $removedAt")
-        return removedAt
     }
 
     /**
@@ -205,7 +118,7 @@ class AudioStreamer(
     fun stop() {
         running = false
         nextRecord.getAndSet(null)?.let(::release)
-        synchronized(sinkLock) { sinks = emptyArray() }
+        group.leaveAll()
         // Can be the worker itself, by way of onError.
         worker?.takeIf { it != Thread.currentThread() }?.join(2_000)
         worker = null
@@ -302,36 +215,9 @@ class AudioStreamer(
             pending[pendingCount++] = toPcm16(out.get(i))
 
             if (pendingCount == packetSamples) {
-                emitPacket()
+                group.emit(pending)
                 pendingCount = 0
             }
-        }
-    }
-
-    /**
-     * Sends one packet to every attached receiver.
-     *
-     * **The clock advances per packet assembled, not sent.** Frozen during an
-     * outage, every reconnect would add its gap to the latency for good.
-     *
-     * The fan-out runs unlocked yet race-free: the clock is advanced first, so a
-     * sink appended mid-loop was padded to the next packet, never this one.
-     * The lock is all but uncontended.
-     */
-    private fun emitPacket() {
-        var ts = 0
-        val current = synchronized(sinkLock) {
-            ts = groupTimestamp
-            groupTimestamp = ts + AudioSink.FRAMES_PER_PACKET
-            sinks
-        }
-
-        if (current.isEmpty()) {
-            framesDropped += AudioSink.FRAMES_PER_PACKET
-            return
-        }
-        for (i in current.indices) {
-            current[i].sendFrames(pending, AudioSink.FRAMES_PER_PACKET, ts)
         }
     }
 
@@ -394,14 +280,6 @@ class AudioStreamer(
         const val DRIFT_INTERVAL_NANOS = 1_000_000_000L
         const val DRIFT_LOG_INTERVAL_NANOS = 60_000_000_000L
 
-        /**
-         * How far behind a joiner may be for [addSink] to finish under the lock:
-         * about half a millisecond of work, well inside a capture chunk.
-         */
-        const val MAX_LOCKED_CATCH_UP_FRAMES = 4 * AudioSink.FRAMES_PER_PACKET
-
-        /** Far more than a healthy link needs; a receiver that can't keep up fails once. */
-        const val CATCH_UP_ATTEMPTS = 8
     }
 
     private fun directFloats(count: Int): ByteBuffer =
