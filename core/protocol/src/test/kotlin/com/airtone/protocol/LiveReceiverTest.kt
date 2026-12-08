@@ -49,17 +49,18 @@ class LiveReceiverTest {
             id = "live@$host", name = "live $host", host = host!!, port = 7000,
             capabilities = TxtRecordParser.parse(txt), lastSeenAtMillis = 0,
         )
-        val session = RaopSession(
-            receiver = receiver,
-            log = log,
-            airPlayVersion = version,
-            encoderFactory = { _ ->
-                System.getenv("AIRTONE_LIVE_ALAC_FRAMES")?.let { RecordedAlacEncoder(File(it)) } ?: UncompressedAlacEncoder()
-            },
-            onLinkFailure = { synchronized(failures) { failures += it } },
-        )
+        val session = RaopSession.open(receiver, version, START_TIMESTAMP, DEPTH_FRAMES, levels.first(), log) { airPlay2 ->
+            RaopSession(
+                receiver = receiver,
+                log = log,
+                airPlay2 = airPlay2,
+                encoderFactory = { _ ->
+                    System.getenv("AIRTONE_LIVE_ALAC_FRAMES")?.let { RecordedAlacEncoder(File(it)) } ?: UncompressedAlacEncoder()
+                },
+                onLinkFailure = { synchronized(failures) { failures += it } },
+            )
+        }
         try {
-            session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = levels.first())
 
             val pcm = ShortArray(RaopPackets.FRAMES_PER_PACKET * 2)
             val packets = seconds * 44_100 / RaopPackets.FRAMES_PER_PACKET

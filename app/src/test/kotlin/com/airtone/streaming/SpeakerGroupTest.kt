@@ -1,7 +1,6 @@
 package com.airtone.streaming
 
 import com.airtone.log.ProtocolLog
-import com.airtone.model.AirPlayVersion
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus.Stage
 import com.airtone.model.ReconnectWindow
@@ -64,7 +63,6 @@ class SpeakerGroupTest {
                     receiver = receiver,
                     log = log,
                     onLinkFailure = handshake.onLinkLost,
-                    airPlayVersion = AirPlayVersion.AIRPLAY_1,
                     encoderFactory = { UncompressedAlacEncoder() },
                     linkTimings = LinkTimings(keepAliveIntervalMillis = 100, rtspReadTimeoutMillis = 300, silenceTimeoutMillis = 1_000),
                 ).also { it.open(handshake.groupTimestamp, handshake.groupLatencyFrames, handshake.volumeLevel) }

@@ -462,17 +462,20 @@ class StreamingService : Service() {
             } else {
                 preference
             }
-            return RaopSession(
-                receiver = target,
-                // Read per attempt, so a reconnect uses a password entered since.
-                password = container.passwords.blockingGet(target.id),
-                log = protocolLog,
-                onLinkFailure = handshake.onLinkLost,
-                airPlayVersion = version,
-                senderName = phoneName,
-                sourceName = captureTitle,
-            ).also { session ->
-                session.open(handshake.groupTimestamp, handshake.groupLatencyFrames, handshake.volumeLevel)
+            return RaopSession.open(
+                target, version, handshake.groupTimestamp, handshake.groupLatencyFrames, handshake.volumeLevel, protocolLog,
+            ) { airPlay2 ->
+                RaopSession(
+                    receiver = target,
+                    // Read per attempt, so a reconnect uses a password entered since.
+                    password = container.passwords.blockingGet(target.id),
+                    log = protocolLog,
+                    onLinkFailure = handshake.onLinkLost,
+                    airPlay2 = airPlay2,
+                    senderName = phoneName,
+                    sourceName = captureTitle,
+                )
+            }.also { session ->
                 session.airPlay2FallbackReason?.let { reason ->
                     runBlocking { settings.setAirPlay1Only(target.id) }
                     protocolLog.log(

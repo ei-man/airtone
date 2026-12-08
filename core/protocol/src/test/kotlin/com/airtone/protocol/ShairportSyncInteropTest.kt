@@ -1,7 +1,6 @@
 package com.airtone.protocol
 
 import com.airtone.log.ProtocolLog
-import com.airtone.model.AirPlayVersion
 import com.airtone.model.Receiver
 import com.airtone.model.TxtRecordParser
 import java.io.ByteArrayOutputStream
@@ -82,7 +81,6 @@ class ShairportSyncInteropTest {
                 ),
                 log = log,
                 onLinkFailure = { failures += it },
-                airPlayVersion = AirPlayVersion.AIRPLAY_1,
                 encoderFactory = { _ -> UncompressedAlacEncoder() },
             )
             try {
