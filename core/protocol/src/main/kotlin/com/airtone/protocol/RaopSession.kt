@@ -35,7 +35,8 @@ class RaopSession(
     private val log: ProtocolLog,
     /** Called once when the link is judged dead ([startKeepAlive]); the caller reconnects. */
     private val onLinkFailure: (Throwable) -> Unit = {},
-    private val airPlayVersion: AirPlayVersion = AirPlayVersion.AUTOMATIC,
+    /** One protocol per session: [open] in the companion falls back in a fresh one. */
+    private val airPlay2: Boolean = false,
     /** What the receiver shows as playing, and as the sender: the phone's name. */
     private val senderName: String = "AirTone",
     /** Shown as the album, under [senderName]: what is being captured. */
@@ -46,8 +47,10 @@ class RaopSession(
     private val linkTimings: LinkTimings = LinkTimings(),
 ) : ReceiverSession {
 
-    private val password = password
-    private var client = RtspClient(receiver.host, receiver.port, password, log.sinkFor(LogCategory.RTSP))
+    private val client = RtspClient(
+        receiver.host, receiver.port, password, log.sinkFor(LogCategory.RTSP),
+        userAgent = if (airPlay2) RtspClient.AIRPLAY2_USER_AGENT else RtspClient.USER_AGENT,
+    )
     private val rtspLock = Any()
 
     /**
@@ -96,7 +99,7 @@ class RaopSession(
     @Volatile var protocolVersion: Int = 1
         private set
 
-    /** Why AirPlay 2 was given up for AirPlay 1 during [open], or null if it was not. */
+    /** Why AirPlay 2 was given up for this AirPlay 1 session, or null if it was not. */
     var airPlay2FallbackReason: String? = null
         private set
 
@@ -111,9 +114,8 @@ class RaopSession(
 
     @Volatile private var running = false
 
-    /** Set once by [close]; the UDP responders live until then, across attempts. */
+    /** Set once by [close]; the UDP responders live until then. */
     @Volatile private var closed = false
-    private var respondersStarted = false
     private var keepAliveThread: Thread? = null
     private var lastSyncNanos = 0L
     private var lastKeepAliveNanos = 0L
@@ -188,32 +190,11 @@ class RaopSession(
     }
 
     private fun negotiate(groupTimestamp: Int, groupLatencyFrames: Int, initialVolumeLevel: Int) {
-        val capabilities = receiver.capabilities
-
-        val tryAirPlay2 = when (airPlayVersion) {
-            AirPlayVersion.AIRPLAY_1 -> false
-            AirPlayVersion.AIRPLAY_2 -> true
-            AirPlayVersion.AUTOMATIC -> capabilities.supportsAirPlay2
+        if (airPlay2) {
+            openAirPlay2(groupTimestamp, groupLatencyFrames, initialVolumeLevel)
+            return
         }
-        if (tryAirPlay2) {
-            try {
-                openAirPlay2(groupTimestamp, groupLatencyFrames, initialVolumeLevel)
-                return
-            } catch (e: ReceiverBusyException) {
-                throw e
-            } catch (e: ReceiverUnreachableException) {
-                throw e
-            } catch (e: Exception) {
-                abandonAttempt()
-                if (airPlayVersion == AirPlayVersion.AIRPLAY_2) throw e
-                // Most likely a receiver that insists on PTP timing, which needs
-                // ports 319/320 an app cannot bind; AirPlay 1 needs neither.
-                airPlay2FallbackReason = e.message ?: e::class.simpleName
-                log.log(LogCategory.RTSP, "AirPlay 2 handshake failed ($airPlay2FallbackReason); falling back to AirPlay 1")
-            }
-        }
-
-        if (!capabilities.offersAlac) {
+        if (!receiver.capabilities.offersAlac) {
             throw RaopProtocolException("Receiver does not offer ALAC")
         }
         openAirPlay1(groupTimestamp, groupLatencyFrames, initialVolumeLevel)
@@ -288,10 +269,6 @@ class RaopSession(
         silenceScratch = ShortArray(RaopPackets.FRAMES_PER_PACKET * 2)
 
         anchorTimeline(groupTimestamp, groupLatencyFrames)
-        client = RtspClient(
-            receiver.host, receiver.port, password, log.sinkFor(LogCategory.RTSP),
-            userAgent = RtspClient.AIRPLAY2_USER_AGENT,
-        )
         connect()
         client.addressSessionBySender = true
 
@@ -658,36 +635,11 @@ class RaopSession(
         }
     }
 
-    /**
-     * Discards a failed AirPlay 2 handshake so AirPlay 1 starts clean. No TEARDOWN:
-     * a receiver that ignored SETUP would ignore it too, costing a read timeout.
-     */
-    private fun abandonAttempt() {
-        running = false
-        packetRing = null
-        keepAliveThread?.interrupt()
-        keepAliveThread = null
-        eventChannel?.close()
-        eventChannel = null
-        audioCipher = null
-        audioNonceCounter = 0L
-        protocolVersion = 1
-        // The next attempt is a new stream, even if this one got to priming.
-        isFirstPacket = true
-        isFirstSync = true
-        runCatching { client.close() }
-        closeEncoder()
-        client = RtspClient(receiver.host, receiver.port, password, log.sinkFor(LogCategory.RTSP))
-    }
-
     private fun closeEncoder() = synchronized(sendLock) {
         if (::encoder.isInitialized) runCatching { encoder.close() }
     }
 
-    /** Once per session, not per attempt, or every fallback would add another pair. */
     private fun startResponders() {
-        if (respondersStarted) return
-        respondersStarted = true
         startTimingResponder()
         startControlListener()
     }
@@ -896,31 +848,72 @@ class RaopSession(
         thread(name = "raop-link-failure", isDaemon = true) { onLinkFailure(cause) }
     }
 
-    private companion object {
-        val SYNC_INTERVAL_NANOS = 1_000_000_000L
-        /** One missed keep-alive is routine on Wi-Fi. */
-        const val KEEP_ALIVE_FAILURES_BEFORE_DEGRADED = 2
+    companion object {
+        /**
+         * Opens a session over AirPlay 2 where [version] and the receiver allow,
+         * else AirPlay 1. Under [AirPlayVersion.AUTOMATIC] an AirPlay 2
+         * handshake the receiver turns down is thrown away whole and AirPlay 1
+         * tried in a fresh session; most likely the receiver insists on PTP
+         * timing, which needs ports 319/320 an app cannot bind.
+         *
+         * @param session builds an unopened session; true for AirPlay 2.
+         */
+        fun open(
+            receiver: Receiver,
+            version: AirPlayVersion,
+            groupTimestamp: Int,
+            groupLatencyFrames: Int,
+            initialVolumeLevel: Int,
+            log: ProtocolLog,
+            session: (airPlay2: Boolean) -> RaopSession,
+        ): RaopSession {
+            val airPlay2 = when (version) {
+                AirPlayVersion.AIRPLAY_1 -> false
+                AirPlayVersion.AIRPLAY_2 -> true
+                AirPlayVersion.AUTOMATIC -> receiver.capabilities.supportsAirPlay2
+            }
+            val reason = try {
+                return session(airPlay2).apply { open(groupTimestamp, groupLatencyFrames, initialVolumeLevel) }
+            } catch (e: ReceiverBusyException) {
+                throw e
+            } catch (e: ReceiverUnreachableException) {
+                // A link fault: AirPlay 1 would meet the same one.
+                throw e
+            } catch (e: Exception) {
+                if (!airPlay2 || version == AirPlayVersion.AIRPLAY_2) throw e
+                e.message ?: e::class.simpleName
+            }
+            log.log(LogCategory.RTSP, "AirPlay 2 handshake failed ($reason); falling back to AirPlay 1")
+            return session(false).apply {
+                airPlay2FallbackReason = reason
+                open(groupTimestamp, groupLatencyFrames, initialVolumeLevel)
+            }
+        }
 
-        const val VOLUME_REASSERT_DELAY_MILLIS = 3_000L
+        private val SYNC_INTERVAL_NANOS = 1_000_000_000L
+        /** One missed keep-alive is routine on Wi-Fi. */
+        private const val KEEP_ALIVE_FAILURES_BEFORE_DEGRADED = 2
+
+        private const val VOLUME_REASSERT_DELAY_MILLIS = 3_000L
 
         /** AirPlay 2's keep-alive, at pyatv's pace. */
-        const val FEEDBACK_INTERVAL_MILLIS = 2_000L
+        private const val FEEDBACK_INTERVAL_MILLIS = 2_000L
 
-        const val AIRPLAY2_SAMPLE_RATE = 44_100
-        const val STREAM_TYPE_REALTIME = 96
-        const val COMPRESSION_ALAC = 2
+        private const val AIRPLAY2_SAMPLE_RATE = 44_100
+        private const val STREAM_TYPE_REALTIME = 96
+        private const val COMPRESSION_ALAC = 2
 
         /** ALAC/44100/16/2, as a bit index in `/info` and as the mask SETUP takes. */
-        const val ALAC_44100_16_2 = 18
-        const val ALAC_44100_16_2_MASK = 1 shl ALAC_44100_16_2
+        private const val ALAC_44100_16_2 = 18
+        private const val ALAC_44100_16_2_MASK = 1 shl ALAC_44100_16_2
 
-        const val AUDIO_NONCE_TRAILER_BYTES = 8
-        const val TRANSIENT_PIN = "3939"
-        const val TRANSIENT_FLAG: Byte = 0x10
-        const val PAIRING_ATTEMPTS = 3
+        private const val AUDIO_NONCE_TRAILER_BYTES = 8
+        private const val TRANSIENT_PIN = "3939"
+        private const val TRANSIENT_FLAG: Byte = 0x10
+        private const val PAIRING_ATTEMPTS = 3
 
         /** A locally administered MAC-shaped id, new each session: we have no stable one to offer. */
-        fun randomDeviceId(): String {
+        private fun randomDeviceId(): String {
             val bytes = ByteArray(6).also { SecureRandom().nextBytes(it) }
             bytes[0] = ((bytes[0].toInt() and 0xFC) or 0x02).toByte()
             return bytes.joinToString(":") { "%02X".format(it) }

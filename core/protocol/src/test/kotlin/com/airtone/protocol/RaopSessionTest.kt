@@ -1,7 +1,6 @@
 package com.airtone.protocol
 
 import com.airtone.log.ProtocolLog
-import com.airtone.model.AirPlayVersion
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
@@ -182,7 +181,6 @@ class RaopSessionTest {
         receiver = fake.receiver,
         log = log,
         onLinkFailure = { failures += it },
-        airPlayVersion = AirPlayVersion.AIRPLAY_1,
         encoderFactory = { _ -> UncompressedAlacEncoder() },
         linkTimings = timings,
     ).also { opened += AutoCloseable(it::close) }
