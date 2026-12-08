@@ -45,7 +45,8 @@ import com.airtone.ui.theme.LocalLook
  */
 @Composable
 fun SessionErrorCard(controls: SpeakerControls, modifier: Modifier = Modifier) {
-    val failure = controls.session as? SessionState.Failed ?: return
+    val failed = controls.session as? SessionState.Failed ?: return
+    val failure = failed.failure
     val context = LocalContext.current
     val look = LocalLook.current
     val scheme = MaterialTheme.colorScheme
@@ -69,7 +70,7 @@ fun SessionErrorCard(controls: SpeakerControls, modifier: Modifier = Modifier) {
             Text("Not streaming", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
             Text(failure.message, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-            val receiver = failure.receiver
+            val receiver = failed.receiver
             val fix = failure.fix
             if (fix != null || receiver != null) {
                 Spacer(Modifier.height(8.dp))

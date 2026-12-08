@@ -220,13 +220,11 @@ private fun intentFor(
     val groupRate = (session as? SessionState.Active)?.sampleRate
     if (!receiver.isSupported || (groupRate != null && !receiver.canStreamAt(groupRate))) return RowIntent.NONE
 
-    val failedLink = status?.stage as? ReceiverStatus.Stage.Failed
-    val failedSession = (session as? SessionState.Failed)?.takeIf { it.receiver?.id == receiver.id }
+    val failure = status?.stage as? ReceiverStatus.Stage.Failed
+        ?: (session as? SessionState.Failed)?.takeIf { it.receiver?.id == receiver.id }?.failure
     return when {
-        failedLink?.needsPassword == true || failedSession?.needsPassword == true ->
-            RowIntent.PASSWORD
-
-        failedLink != null || failedSession != null -> RowIntent.RETRY
+        failure?.needsPassword == true -> RowIntent.PASSWORD
+        failure != null -> RowIntent.RETRY
         status != null -> RowIntent.NONE
         else -> RowIntent.START
     }

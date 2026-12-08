@@ -185,8 +185,7 @@ private fun sessionFor(case: SpeakerListCase) = when (case) {
     SpeakerListCase.IDLE, SpeakerListCase.EMPTY -> SessionState.Idle
     SpeakerListCase.FAILED -> SessionState.Failed(
         receiver = KITCHEN,
-        message = "A VPN is blocking Kitchen. Exclude AirTone from it or turn it off.",
-        fix = Fix.VPN,
+        failure = ReceiverStatus.Stage.Failed("A VPN is blocking Kitchen. Exclude AirTone from it or turn it off.", fix = Fix.VPN),
     )
     SpeakerListCase.PLAYING -> active(streaming(KITCHEN))
     SpeakerListCase.GROUP, SpeakerListCase.TECHNICAL ->
