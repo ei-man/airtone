@@ -583,7 +583,6 @@ class StreamingService : Service() {
             reconnects = member.reconnects,
             framesDropped = member.framesMissed,
             roundTripMillis = raop?.roundTripMillis,
-            controlChannelDegraded = raop?.controlChannelDegraded ?: false,
         )
     }
 

@@ -64,7 +64,7 @@ class SpeakerGroupTest {
                     log = log,
                     onLinkFailure = handshake.onLinkLost,
                     encoderFactory = { UncompressedAlacEncoder() },
-                    linkTimings = LinkTimings(keepAliveIntervalMillis = 100, rtspReadTimeoutMillis = 300, silenceTimeoutMillis = 1_000),
+                    linkTimings = LinkTimings(keepAliveIntervalMillis = 100, rtspReadTimeoutMillis = 300),
                 ).also { it.open(handshake.groupTimestamp, handshake.groupLatencyFrames, handshake.volumeLevel) }
             },
             resolve = { it },

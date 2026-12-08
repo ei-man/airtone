@@ -111,32 +111,29 @@ class RaopSessionTest {
     }
 
     @Test
-    fun `unanswered keep-alives are not a link failure while the receiver queries our clock`() {
+    fun `one unanswered keep-alive is not a link failure`() {
         val fake = fake()
         val session = session(fake, quick)
         session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
 
+        val before = fake.requests.size
         fake.answersRtsp = false
-        val until = System.nanoTime() + quick.silenceTimeoutMillis * 3 * 1_000_000
-        while (System.nanoTime() < until) {
-            fake.queryClock()
-            Thread.sleep(100)
-        }
+        eventually { fake.requests.size > before }
+        fake.answersRtsp = true
+        Thread.sleep(quick.keepAliveIntervalMillis * 10)
 
-        assertTrue("the control channel never counted as degraded", session.controlChannelDegraded)
         assertTrue("link failed: $failures", failures.isEmpty())
-        assertTrue(fake.timingReplies.get() > 0)
     }
 
     @Test
-    fun `a receiver silent on every channel is a link failure`() {
+    fun `a receiver that stops answering is a link failure`() {
         val fake = fake()
         val session = session(fake, quick)
         session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
 
         fake.answersRtsp = false
 
-        eventually(timeoutMillis = 10_000) { failures.isNotEmpty() }
+        eventually { failures.isNotEmpty() }
         assertTrue(failures.single() is ControlChannelSilentException)
     }
 
@@ -172,8 +169,8 @@ class RaopSessionTest {
 
     // -- helpers ---------------------------------------------------------------
 
-    /** Keep-alives every 100 ms, a 200 ms reply budget and one second of silence. */
-    private val quick = LinkTimings(keepAliveIntervalMillis = 100, rtspReadTimeoutMillis = 200, silenceTimeoutMillis = 1_000)
+    /** Keep-alives every 100 ms and a 200 ms reply budget. */
+    private val quick = LinkTimings(keepAliveIntervalMillis = 100, rtspReadTimeoutMillis = 200)
 
     private fun fake() = FakeRaopReceiver().also { opened += it }
 
