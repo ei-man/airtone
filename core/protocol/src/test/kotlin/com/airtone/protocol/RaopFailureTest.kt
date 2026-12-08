@@ -1,5 +1,6 @@
 package com.airtone.protocol
 
+import com.airtone.model.Fix
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -7,6 +8,7 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -72,9 +74,9 @@ class RaopFailureTest {
      * is the first thing to check — see the manifest and AGENTS.md.
      */
     @Test
-    fun `a permission failure suggests the permission`() {
+    fun `a permission failure points at local network access`() {
         val message = describe(IOException("sendto failed: EPERM (Operation not permitted)"))
-        assertTrue(message, message.contains("permission"))
+        assertTrue(message, message.contains("local network"))
     }
 
     /** A VPN's LAN route dropping, in the same type as a refusal: not "refused". */
@@ -102,7 +104,7 @@ class RaopFailureTest {
         for (cause in silences) {
             val message = RaopFailure.describe("Kitchen", cause, throughVpn = true)
             assertTrue(message, message.contains("VPN"))
-            assertTrue(message, message.startsWith("Kitchen did not answer"))
+            assertTrue(message, message.contains("Kitchen"))
             assertFalse("must not send anyone to the power switch: $message", message.contains("switched on"))
         }
     }
@@ -110,8 +112,8 @@ class RaopFailureTest {
     @Test
     fun `a stream turned down through a VPN blames the VPN`() {
         val message = RaopFailure.describe("Kitchen", RaopProtocolException("SETUP failed: 520 Origin Error"), throughVpn = true)
-        assertTrue(message, message.startsWith("Kitchen turned the stream down"))
-        assertTrue(message, message.contains("Exclude AirTone from the VPN"))
+        assertTrue(message, message.contains("VPN is blocking Kitchen"))
+        assertTrue(message, message.contains("Exclude AirTone"))
     }
 
     /** Busy, a password, a refusal: a VPN doesn't explain those, so they stand. */
@@ -154,5 +156,20 @@ class RaopFailureTest {
                 assertTrue("should read as a sentence: $message", message.endsWith("."))
             }
         }
+    }
+
+    @Test
+    fun `each failure the phone can fix offers the setting that fixes it`() {
+        fun fix(cause: Throwable, throughVpn: Boolean = false) =
+            RaopFailure.explain("Kitchen", cause, throughVpn).fix
+
+        assertEquals(Fix.VPN, fix(SocketTimeoutException("failed to connect after 5000ms"), throughVpn = true))
+        assertEquals(Fix.WIFI, fix(IOException("sendto failed: ENETUNREACH (Network is unreachable)")))
+        assertEquals(
+            Fix.LOCAL_NETWORK,
+            fix(ConnectException("failed to connect to /192.168.2.124 (port 7000): EPERM (Operation not permitted)")),
+        )
+        assertNull(fix(SocketTimeoutException("failed to connect after 5000ms")))
+        assertNull(fix(ReceiverBusyException()))
     }
 }

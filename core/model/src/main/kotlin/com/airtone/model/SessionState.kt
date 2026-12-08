@@ -29,6 +29,7 @@ data class ReceiverStatus(
             val technicalDetail: String? = null,
             val isBusy: Boolean = false,
             val needsPassword: Boolean = false,
+            val fix: Fix? = null,
         ) : Stage
     }
 }
@@ -71,5 +72,18 @@ sealed interface SessionState {
         val technicalDetail: String? = null,
         val isBusy: Boolean = false,
         val needsPassword: Boolean = false,
+        val fix: Fix? = null,
     ) : SessionState
+}
+
+/** A setting on the phone that clears a failure, offered beside its message. */
+enum class Fix {
+    /** A VPN carries the traffic to the speaker. */
+    VPN,
+
+    /** The phone itself is off the Wi-Fi. */
+    WIFI,
+
+    /** The local-network permission is missing. */
+    LOCAL_NETWORK,
 }
