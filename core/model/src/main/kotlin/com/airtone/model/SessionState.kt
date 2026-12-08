@@ -64,16 +64,13 @@ sealed interface SessionState {
     ) : SessionState
 
     /**
-     * The whole session failed: capture refused, or the last receiver gone. One
-     * receiver failing is [ReceiverStatus.Stage.Failed].
+     * The whole session failed: capture refused, or the last receiver gone,
+     * with [failure] the one to show. [receiver] is null when no speaker is to
+     * blame, so there is nothing to retry.
      */
     data class Failed(
         val receiver: Receiver?,
-        val message: String,
-        val technicalDetail: String? = null,
-        val isBusy: Boolean = false,
-        val needsPassword: Boolean = false,
-        val fix: Fix? = null,
+        val failure: ReceiverStatus.Stage.Failed,
     ) : SessionState
 }
 

@@ -353,16 +353,7 @@ class SpeakerGroup(
             ?: failures.firstOrNull { it.second.isBusy }
             ?: failures.lastOrNull()
             ?: return onEmpty(SessionState.Idle)
-        onEmpty(
-            SessionState.Failed(
-                receiver = receiver,
-                message = failure.message,
-                technicalDetail = failure.technicalDetail,
-                isBusy = failure.isBusy,
-                needsPassword = failure.needsPassword,
-                fix = failure.fix,
-            ),
-        )
+        onEmpty(SessionState.Failed(receiver, failure))
     }
 
     // -- helpers ----------------------------------------------------------------

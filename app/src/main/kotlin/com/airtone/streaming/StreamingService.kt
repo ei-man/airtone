@@ -549,7 +549,7 @@ class StreamingService : Service() {
 
     private fun failedState(receiver: Receiver?, message: String, detail: String?): SessionState.Failed {
         protocolLog.log(LogCategory.NET, "session failed: $message" + (detail?.let { " ($it)" } ?: ""))
-        return SessionState.Failed(receiver = receiver, message = message, technicalDetail = detail)
+        return SessionState.Failed(receiver, Stage.Failed(message, detail))
     }
 
     /**
