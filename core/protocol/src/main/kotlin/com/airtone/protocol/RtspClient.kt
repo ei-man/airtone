@@ -27,7 +27,7 @@ class RaopProtocolException(message: String) : Exception(message)
 class ReceiverUnreachableException(receiverName: String, cause: Throwable) :
     Exception("Could not connect to $receiverName", cause)
 
-/** The receiver stopped answering keep-alives; see `RaopSession.startKeepAlive`. */
+/** The receiver stopped answering keep-alives; see `RaopSession.watchLink`. */
 class ControlChannelSilentException(receiverName: String) :
     Exception("$receiverName stopped answering")
 

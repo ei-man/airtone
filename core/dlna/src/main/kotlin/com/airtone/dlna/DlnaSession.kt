@@ -12,6 +12,7 @@ import java.net.InetAddress
 import java.net.URI
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.random.Random
 
@@ -35,6 +36,10 @@ class DlnaSession(
     private val log: ProtocolLog,
     /** Trim on the leading silence, for the renderer's own latency. */
     initialOffsetMillis: Int = 0,
+    /**
+     * Called at most once, when the renderer is lost; the caller reconnects.
+     * Must not block: it can run on the audio thread.
+     */
     private val onLinkFailure: (Throwable) -> Unit = {},
     /** What the renderer shows as playing: the phone's name. */
     private val title: String = "AirTone",
@@ -74,7 +79,7 @@ class DlnaSession(
 
     @Volatile private var running = false
     @Volatile private var fetchLostAtNanos = 0L
-    @Volatile private var linkFailureReported = false
+    private val linkLost = AtomicBoolean()
     private var watchdog: Thread? = null
     private var token: String? = null
 
@@ -305,11 +310,9 @@ class DlnaSession(
     }
 
     private fun reportLinkFailure(cause: Throwable) {
-        if (linkFailureReported || !running) return
-        linkFailureReported = true
+        if (!running || !linkLost.compareAndSet(false, true)) return
         log.log(LogCategory.NET, "link to ${receiver.displayName} lost: ${cause.message}")
-        // Off-thread: this can be the audio thread, and the handler reconnects.
-        thread(name = "dlna-link-failure", isDaemon = true) { onLinkFailure(cause) }
+        onLinkFailure(cause)
     }
 
     /** The address the renderer can reach this phone at. */
