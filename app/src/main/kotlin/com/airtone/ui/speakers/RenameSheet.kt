@@ -45,30 +45,12 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.airtone.model.Receiver
-import com.airtone.ui.AirToneSheet
 import com.airtone.ui.SheetButtons
 
 /**
- * Renaming in a sheet above the keyboard, with the speaker's card as the list
- * will show it under the name being typed.
+ * Renaming, with the speaker's card as the list will show it under the name
+ * being typed. A page of [SpeakerSheet].
  */
-@Composable
-internal fun RenameSheet(
-    receiver: Receiver,
-    controls: SpeakerControls,
-    onDismiss: () -> Unit,
-) {
-    AirToneSheet(onDismiss = onDismiss) { close ->
-        RenameSheetContent(
-            receiver = receiver,
-            controls = controls,
-            onSaved = { close(onDismiss) },
-            onCancel = { close(onDismiss) },
-        )
-    }
-}
-
-/** The sheet without its window, which previews and render tests can't reach. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RenameSheetContent(

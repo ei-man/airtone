@@ -29,7 +29,7 @@ import com.airtone.model.SessionState
 import com.airtone.ui.capture.CaptureSourceControls
 import com.airtone.ui.discovery.DiscoveryUiState
 import com.airtone.ui.discovery.ReceiverListScreen
-import com.airtone.ui.speakers.RenameSheetContent
+import com.airtone.ui.speakers.SpeakerSheetMain
 import com.airtone.ui.speakers.SpeakerControls
 import com.airtone.ui.switcher.SwitchPanelContent
 import com.airtone.ui.theme.AirToneTheme
@@ -118,9 +118,9 @@ fun SwitchPanelSample(
 }
 
 /** Nothing here does anything. These samples are for looking at. */
-/** Renaming the LG television, as the sheet opens over the list. */
+/** The TV's settings, as the sheet opens over the list: it offers AirPlay and DLNA. */
 @Composable
-fun RenameSample(theme: AppTheme = AppTheme.DEFAULT, dark: Boolean = true) {
+fun SpeakerSheetSample(theme: AppTheme = AppTheme.DEFAULT, dark: Boolean = true) {
     ReceiverListSample(SpeakerListCase.IDLE, theme, dark)
     AirToneTheme(theme, dark) {
         Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.BottomCenter) {
@@ -129,12 +129,15 @@ fun RenameSample(theme: AppTheme = AppTheme.DEFAULT, dark: Boolean = true) {
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
                 Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 16.dp)) {
-                    RenameSheetContent(
-                        receiver = TV,
+                    SpeakerSheetMain(
+                        receiver = LIVING_ROOM,
                         controls = sampleControls(SpeakerListCase.IDLE),
-                        onSaved = {},
-                        onCancel = {},
-                        focus = false,
+                        inSession = false,
+                        offset = -60,
+                        onRename = {},
+                        onOffset = {},
+                        onInspect = {},
+                        onDone = {},
                     )
                 }
             }
@@ -291,9 +294,9 @@ private const val PHONE = "spec:width=411dp,height=914dp,dpi=420"
 @Composable
 private fun IdlePreview() = ReceiverListSample(SpeakerListCase.IDLE)
 
-@Preview(name = "Rename", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Preview(name = "Speaker settings", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
-private fun RenamePreview() = RenameSample()
+private fun SpeakerSheetPreview() = SpeakerSheetSample()
 
 @Preview(name = "Playing", device = PHONE, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable

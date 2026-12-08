@@ -71,6 +71,7 @@ import com.airtone.model.BufferDepth
 import com.airtone.model.ReconnectWindow
 import com.airtone.ui.switcher.SwitchTileService
 import com.airtone.ui.switcher.TileAddedDialog
+import com.airtone.ui.Segments
 import com.airtone.ui.theme.AppTheme
 import com.airtone.ui.theme.Appearance
 import com.airtone.ui.theme.LocalLook
@@ -473,43 +474,6 @@ private fun SettingRow(
             }
         }
         trailing?.invoke()
-    }
-}
-
-/** A one-tap choice; each option gets its own [tag]. None is shown chosen when [selected] is null. */
-@Composable
-private fun <T> Segments(
-    options: List<T>,
-    selected: T?,
-    label: (T) -> String,
-    tag: (T) -> String,
-    onSelect: (T) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(scheme.surfaceVariant)
-            .padding(3.dp),
-    ) {
-        options.forEach { option ->
-            val chosen = option == selected
-            Text(
-                text = label(option),
-                style = MaterialTheme.typography.labelLarge,
-                color = if (chosen) scheme.onPrimary else scheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(if (chosen) scheme.primary else Color.Transparent)
-                    .selectable(selected = chosen, role = Role.RadioButton) { onSelect(option) }
-                    .padding(vertical = 9.dp)
-                    .testTag(tag(option)),
-            )
-        }
     }
 }
 

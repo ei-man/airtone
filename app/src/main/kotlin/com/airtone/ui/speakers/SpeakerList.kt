@@ -23,17 +23,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowDropDown
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Warning
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -90,11 +83,7 @@ import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
-import com.airtone.ui.AirToneSheet
-import com.airtone.ui.SheetButtons
-import com.airtone.ui.SheetHeading
-import com.airtone.ui.SheetLine
-import com.airtone.ui.SheetNote
+import com.airtone.ui.Segments
 import com.airtone.ui.iconRes
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -250,11 +239,6 @@ private fun PlayingPanel(
     groupLevel: Int?,
     row: @Composable (Receiver) -> Unit,
 ) {
-    var explainVolumeModes by remember { mutableStateOf(false) }
-    if (explainVolumeModes) {
-        VolumeModeSheet(onDismiss = { explainVolumeModes = false })
-    }
-
     SpeakerCard(
         playing = true,
         modifier = Modifier.testTag("speaker_group"),
@@ -262,7 +246,7 @@ private fun PlayingPanel(
         val scheme = MaterialTheme.colorScheme
         if (groupLevel != null) {
             SpeakerListItem(
-                name = "Active speakers",
+                name = "All speakers",
                 nameColor = scheme.primary,
                 leading = {
                     Icon(
@@ -272,7 +256,17 @@ private fun PlayingPanel(
                         modifier = Modifier.size(GLYPH_WIDTH),
                     )
                 },
-                // By the title: on the slider row it would cost a third of the slider.
+                supporting = {
+                    Segments(
+                        options = listOf(true, false),
+                        selected = controls.scaleVolume,
+                        label = { if (it) "Keep balance" else "Same level" },
+                        tag = { if (it) "volume_keep_balance" else "volume_same_level" },
+                        onSelect = controls.onScaleVolumeChange,
+                        compact = true,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                },
                 slider = {
                     VolumeSlider(
                         level = groupLevel,
@@ -282,52 +276,16 @@ private fun PlayingPanel(
                     )
                 },
                 trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        // The label shows the mode, so the colour stays fixed.
-                        FilterChip(
-                            selected = true,
-                            onClick = { controls.onScaleVolumeChange(!controls.scaleVolume) },
-                            label = {
-                                Text(
-                                    text = if (controls.scaleVolume) "Relative" else "Equal",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                )
+                    // Always on: the panel exists only while playing. Stops all.
+                    PlaySwitch(
+                        checked = true,
+                        onCheckedChange = { controls.onStop() },
+                        modifier = Modifier
+                            .testTag("stop_all")
+                            .semantics {
+                                contentDescription = "Stop playing to all speakers"
                             },
-                            // In the chip, so the title keeps its room on a 411 dp screen.
-                            trailingIcon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.Info,
-                                    contentDescription = "What Equal and Relative mean",
-                                    modifier = Modifier
-                                        .size(FilterChipDefaults.IconSize)
-                                        .clip(CircleShape)
-                                        .clickable { explainVolumeModes = true }
-                                        .testTag("explain_volume_modes"),
-                                )
-                            },
-                            modifier = Modifier
-                                .testTag("scale_volume")
-                                .semantics {
-                                    contentDescription = if (controls.scaleVolume) {
-                                        "Speakers keep different volumes. Tap to set them all the same."
-                                    } else {
-                                        "Speakers share one volume. Tap to give them different volumes."
-                                    }
-                                },
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        // Always on: the panel exists only while playing. Stops all.
-                        PlaySwitch(
-                            checked = true,
-                            onCheckedChange = { controls.onStop() },
-                            modifier = Modifier
-                                .testTag("stop_all")
-                                .semantics {
-                                    contentDescription = "Stop playing to all speakers"
-                                },
-                        )
-                    }
+                    )
                 },
             )
             Separator()
@@ -336,23 +294,6 @@ private fun PlayingPanel(
             if (index > 0) Separator()
             row(receiver)
         }
-    }
-}
-
-@Composable
-private fun VolumeModeSheet(onDismiss: () -> Unit) {
-    AirToneSheet(onDismiss = onDismiss) { close ->
-        SheetHeading(R.drawable.ic_receiver_group, "Volume for several speakers")
-        SheetLine(
-            R.drawable.ic_line_same,
-            "**Equal**: every speaker plays at one level. The “Active speakers” slider sets it on all of them.",
-        )
-        SheetLine(
-            R.drawable.ic_line_scale,
-            "**Relative**: speakers keep the gaps between them, so a kitchen set quieter than the " +
-                "living room stays quieter. The slider moves them all by the same amount.",
-        )
-        SheetButtons(confirm = "Got it", onConfirm = { close(onDismiss) })
     }
 }
 
@@ -400,10 +341,9 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
         else -> "Start playing to ${receiver.displayName}"
     }
 
-    val inspect = controls.onInspect?.takeIf { controls.showTechnicalDetails }
-    var renaming by remember { mutableStateOf(false) }
-    if (renaming) {
-        RenameSheet(receiver = receiver, controls = controls, onDismiss = { renaming = false })
+    var editing by remember { mutableStateOf(false) }
+    if (editing) {
+        SpeakerSheet(receiver = receiver, controls = controls, onDismiss = { editing = false })
     }
 
     val subtitle = subtitleFor(
@@ -448,68 +388,44 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                 )
             }
         },
-        slider = if (receiver.isSupported || inspect != null) {
+        slider = if (receiver.isSupported) {
             {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (receiver.isSupported) {
-                        VolumeSlider(
-                            level = controls.volumeLevels[receiver.id] ?: AirPlayVolume.DEFAULT_LEVEL,
-                            description = "Volume for ${receiver.displayName}",
-                            onChange = { level -> controls.onVolumeChange(receiver.id, level) },
-                            active = member,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Spacer(Modifier.weight(1f))
-                    }
-                    if (inspect != null) {
-                        Box(Modifier.width(SWITCH_WIDTH), contentAlignment = Alignment.Center) {
-                            IconButton(onClick = { inspect(receiver) }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Info,
-                                    contentDescription = "Details for ${receiver.displayName}",
-                                    tint = scheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
+                VolumeSlider(
+                    level = controls.volumeLevels[receiver.id] ?: AirPlayVolume.DEFAULT_LEVEL,
+                    description = "Volume for ${receiver.displayName}",
+                    onChange = { level -> controls.onVolumeChange(receiver.id, level) },
+                    active = member,
+                )
             }
         } else {
             null
         },
-        nameBadge = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (receiver.requiresPassword) {
-                    Spacer(Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.Outlined.Lock,
-                        contentDescription = "Password required",
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                IconButton(
-                    onClick = { renaming = true },
-                    modifier = Modifier.size(32.dp).testTag("rename"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Edit,
-                        contentDescription = "Rename ${receiver.displayName}",
-                        tint = scheme.onSurfaceVariant.copy(alpha = 0.45f),
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
+        nameBadge = if (receiver.requiresPassword) {
+            {
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.Outlined.Lock,
+                    contentDescription = "Password required",
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
             }
+        } else {
+            null
         },
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ProtocolMenu(
-                    receiver = receiver,
-                    switchable = status == null,
-                    controls = controls,
-                )
-                Spacer(Modifier.width(8.dp))
+                ProtocolLabel(receiver)
+                IconButton(
+                    onClick = { editing = true },
+                    modifier = Modifier.size(40.dp).testTag("speaker_settings"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MoreVert,
+                        contentDescription = "Settings for ${receiver.displayName}",
+                        tint = scheme.onSurfaceVariant,
+                    )
+                }
                 if (!receiver.isSupported) {
                     Box(
                         modifier = Modifier.size(BUTTON_SIZE),
@@ -536,154 +452,23 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
     )
 }
 
-/**
- * The protocol a speaker is reached over, and the choice of it where it offers
- * more than one. A session fixes it, so the choice is only offered before one
- * starts.
- */
+/** The protocol a speaker plays over; chosen in its [SpeakerSheet]. */
 @Composable
-private fun ProtocolMenu(receiver: Receiver, switchable: Boolean, controls: SpeakerControls) {
+private fun ProtocolLabel(receiver: Receiver) {
     val scheme = MaterialTheme.colorScheme
-    var open by remember { mutableStateOf(false) }
-    var trimming by remember { mutableStateOf(false) }
-    val hasMenu = receiver.protocols.size > 1 || receiver.protocol == Protocol.DLNA
-    val label = @Composable {
-        // One width for every row, so the labels and the buttons beside them line up.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier
-                .width(PROTOCOL_LABEL_WIDTH)
-                .padding(start = 8.dp, end = if (hasMenu) 2.dp else 8.dp, top = 2.dp, bottom = 2.dp),
-        ) {
-            val caps = LocalLook.current.chip == ChipStyle.TEXT
-            Text(
-                text = if (caps) receiver.protocol.label.uppercase() else receiver.protocol.label,
-                style = MaterialTheme.typography.labelSmall.let { if (caps) it.copy(letterSpacing = 1.sp) else it },
-                maxLines = 1,
-            )
-            if (hasMenu) {
-                Icon(
-                    imageVector = Icons.Outlined.ArrowDropDown,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-    }
-
     val look = LocalLook.current
-    val chipShape = if (look.material) MaterialTheme.shapes.small else CircleShape
-    val chipColor = if (look.chip == ChipStyle.FILLED) scheme.secondaryContainer else Color.Transparent
-    val chipBorder = if (look.chip == ChipStyle.OUTLINED) BorderStroke(1.5.dp, scheme.onSecondaryContainer) else null
-    Box {
-        if (hasMenu) {
-            Surface(
-                onClick = { open = true },
-                shape = chipShape,
-                color = chipColor,
-                contentColor = scheme.onSecondaryContainer,
-                border = chipBorder,
-                modifier = Modifier
-                    .testTag("protocol_menu")
-                    .semantics { contentDescription = "Plays over ${receiver.protocol.label}. Tap to change." },
-                content = label,
-            )
-        } else {
-            Surface(
-                shape = chipShape,
-                color = chipColor,
-                contentColor = scheme.onSecondaryContainer,
-                border = chipBorder,
-                content = label,
-            )
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            receiver.protocols.forEach { protocol ->
-                DropdownMenuItem(
-                    text = { Text(protocol.label) },
-                    enabled = switchable || protocol == receiver.protocol,
-                    trailingIcon = if (protocol == receiver.protocol) {
-                        { Icon(Icons.Outlined.Check, contentDescription = "Selected") }
-                    } else {
-                        null
-                    },
-                    onClick = {
-                        open = false
-                        if (protocol != receiver.protocol) controls.onProtocolChange(receiver.id, protocol)
-                    },
-                )
-            }
-            if (receiver.protocol == Protocol.DLNA) {
-                HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text("Sync offset…") },
-                    onClick = {
-                        open = false
-                        trimming = true
-                    },
-                )
-            }
-        }
-    }
-
-    if (trimming) {
-        SyncOffsetSheet(
-            receiver = receiver,
-            millis = controls.dlnaOffsets[receiver.id] ?: 0,
-            playing = !switchable,
-            onChange = { controls.onOffsetChange(receiver.id, it) },
-            onPreview = { controls.onOffsetPreview(receiver.id, it) },
-            onDismiss = { trimming = false },
-        )
-    }
-}
-
-@Composable
-private fun SyncOffsetSheet(
-    receiver: Receiver,
-    millis: Int,
-    playing: Boolean,
-    onChange: (Int) -> Unit,
-    onPreview: (Int) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var value by remember { mutableStateOf(millis.toFloat()) }
-    val cancel = {
-        if (playing) onPreview(millis)
-        onDismiss()
-    }
-    AirToneSheet(onDismiss = cancel) { close ->
-        SheetHeading(R.drawable.ic_line_sync, "Sync offset for ${receiver.displayName}")
+    val caps = look.chip == ChipStyle.TEXT
+    Surface(
+        shape = if (look.material) MaterialTheme.shapes.small else CircleShape,
+        color = if (look.chip == ChipStyle.FILLED) scheme.secondaryContainer else Color.Transparent,
+        contentColor = scheme.onSecondaryContainer,
+        border = if (look.chip == ChipStyle.OUTLINED) BorderStroke(1.5.dp, scheme.onSecondaryContainer) else null,
+    ) {
         Text(
-            "If this speaker sounds behind the others, move the offset left; if it is ahead, move it right.",
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "${value.roundToInt()} ms",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Slider(
-            value = value,
-            onValueChange = {
-                if (playing && it.roundToInt() != value.roundToInt()) onPreview(it.roundToInt())
-                value = it
-            },
-            valueRange = -OFFSET_RANGE_MILLIS..OFFSET_RANGE_MILLIS,
-            steps = (2 * OFFSET_RANGE_MILLIS / OFFSET_STEP_MILLIS).toInt() - 1,
-            modifier = Modifier.semantics { contentDescription = "Sync offset in milliseconds" },
-        )
-        if (playing) SheetNote("Heard as you move it.")
-        SheetButtons(
-            confirm = "Save",
-            onConfirm = {
-                onChange(value.roundToInt())
-                close(onDismiss)
-            },
-            dismiss = "Cancel",
-            onDismiss = { close(cancel) },
+            text = if (caps) receiver.protocol.label.uppercase() else receiver.protocol.label,
+            style = MaterialTheme.typography.labelSmall.let { if (caps) it.copy(letterSpacing = 1.sp) else it },
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
         )
     }
 }
@@ -940,14 +725,8 @@ private fun rememberClock(ticking: Boolean): Long {
 
 private const val FAILURE_LINGER_SECONDS = 15
 
-private const val OFFSET_RANGE_MILLIS = 1000f
-private const val OFFSET_STEP_MILLIS = 10f
-
 /** The M3 icon-button container, for the rows that hold a placeholder instead. */
 private val BUTTON_SIZE = 40.dp
-
-/** Fits "AirPlay" and its menu arrow. */
-private val PROTOCOL_LABEL_WIDTH = 72.dp
 
 /** The M3 switch, for the button centred under it. */
 private val SWITCH_WIDTH = 52.dp
