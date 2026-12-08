@@ -85,7 +85,7 @@ private fun AirToneApp(
         val controls = speakerControls(launch, onInspect = { selectedId = it.id })
         val session = controls.session
         // Above the branches, so the stored choice survives other screens.
-        val capture = captureSourceControls(launch, streaming = session.isActive)
+        val capture = captureSourceControls(launch)
         val selected = (discoveryState as? DiscoveryUiState.Receivers)
             ?.receivers
             ?.firstOrNull { it.id == selectedId }

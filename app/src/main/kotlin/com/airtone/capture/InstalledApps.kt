@@ -3,9 +3,17 @@ package com.airtone.capture
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 
 /** One entry in the app picker, with its icon already rasterised. */
 data class InstalledApp(
@@ -22,11 +30,35 @@ data class InstalledApp(
  */
 object InstalledApps {
 
+    private const val TAG = "AirTone"
     private const val ICON_PIXELS = 128
     private const val MUSIC_PLAYER = "android.intent.action.MUSIC_PLAYER"
     private const val MEDIA_BROWSER = "android.media.browse.MediaBrowserService"
 
-    fun load(context: Context): List<InstalledApp> {
+    private val loaded = MutableStateFlow<List<InstalledApp>?>(null)
+    private val loading = Mutex()
+
+    /** The list from the last [refresh]; null until one finishes. */
+    val apps: StateFlow<List<InstalledApp>?> = loaded.asStateFlow()
+
+    /**
+     * Reloads the list off the main thread, so the picker opens with it ready
+     * (a full load takes a noticeable moment). A refresh already running is
+     * enough.
+     */
+    suspend fun refresh(context: Context) {
+        if (!loading.tryLock()) return
+        try {
+            val started = SystemClock.elapsedRealtime()
+            val apps = withContext(Dispatchers.IO) { load(context.applicationContext) }
+            loaded.value = apps
+            Log.i(TAG, "app list: ${apps.size} apps in ${SystemClock.elapsedRealtime() - started} ms")
+        } finally {
+            loading.unlock()
+        }
+    }
+
+    private fun load(context: Context): List<InstalledApp> {
         val packageManager = context.packageManager
         val launchable = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val music = musicPlayers(packageManager)

@@ -24,7 +24,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.airtone.AirToneApplication
 import com.airtone.capture.CaptureSource
 import com.airtone.model.Receiver
-import com.airtone.ui.capture.AppPickerDialog
+import com.airtone.capture.ConsentShortcutState
+import com.airtone.ui.RefreshOnResume
+import com.airtone.ui.capture.SourcePickerDialog
 import com.airtone.ui.permission.CaptureExplanationSheet
 import com.airtone.ui.permission.NotificationPermission
 import com.airtone.ui.permission.PasswordPromptSheet
@@ -39,7 +41,7 @@ class StreamingLaunch internal constructor(
     private val onPlay: (Receiver) -> Unit,
     private val onAdd: (Receiver) -> Unit,
     private val onPasswordRetry: (Receiver, Boolean) -> Unit,
-    private val onChooseApp: () -> Unit,
+    private val onChooseSource: () -> Unit,
 ) {
     /** Plays to this receiver, moving a live session there without a consent dialog. */
     fun play(receiver: Receiver) = onPlay(receiver)
@@ -53,8 +55,8 @@ class StreamingLaunch internal constructor(
      */
     fun promptForPassword(receiver: Receiver, join: Boolean) = onPasswordRetry(receiver, join)
 
-    /** Opens the app picker; hosted here because it also gates a first-ever start. */
-    fun chooseCaptureApp() = onChooseApp()
+    /** Opens the source picker; a pick during a session switches it live. */
+    fun chooseCaptureSource() = onChooseSource()
 }
 
 /**
@@ -83,7 +85,7 @@ fun StreamingLaunchHost(
     val launch: LaunchState = viewModel()
     var pendingTarget by launch::pendingTarget
     var pendingSource by launch::pendingSource
-    var pickingApp by launch::pickingApp
+    var pickingSource by launch::pickingSource
     var passwordFor by launch::passwordFor
     var explainCaptureFor by launch::explainCaptureFor
 
@@ -180,14 +182,20 @@ fun StreamingLaunchHost(
     }
 
     val captureChoice by settings.captureChoice.collectAsStateWithLifecycle(initialValue = null)
-    if (pickingApp) {
-        AppPickerDialog(
+    val session by controller.state.collectAsStateWithLifecycle()
+    RefreshOnResume { ConsentShortcutState.refresh(context) }
+    val consentSkipped by ConsentShortcutState.allowed.collectAsStateWithLifecycle()
+    if (pickingSource) {
+        SourcePickerDialog(
+            selected = captureChoice?.source,
             recent = captureChoice?.lastApp,
-            onPick = { app ->
-                pickingApp = false
-                scope.launch { settings.setCaptureSource(CaptureSource.App(app.packageName)) }
+            asksConsent = !consentSkipped && !session.isActive,
+            onPick = { source ->
+                pickingSource = false
+                controller.changeSource(source)
+                scope.launch { settings.setCaptureSource(source) }
             },
-            onDismiss = { pickingApp = false },
+            onDismiss = { pickingSource = false },
         )
     }
 
@@ -228,7 +236,7 @@ fun StreamingLaunchHost(
                 controller.dismissError()
                 passwordFor = PasswordRequest(receiver, wasRejected = true, add = join)
             },
-            onChooseApp = { pickingApp = true },
+            onChooseSource = { pickingSource = true },
         ),
     )
 }
@@ -267,7 +275,7 @@ internal class LaunchState : ViewModel() {
     /** What that start will capture, resolved before the consent dialog. */
     var pendingSource by mutableStateOf<CaptureSource>(CaptureSource.SystemAudio)
 
-    var pickingApp by mutableStateOf(false)
+    var pickingSource by mutableStateOf(false)
 
     /** The receiver awaiting a password, and what to do once it has one. */
     var passwordFor by mutableStateOf<PasswordRequest?>(null)
