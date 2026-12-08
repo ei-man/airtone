@@ -105,6 +105,9 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    // `SpeakerGroupTest` plays to the same fake receiver as `RaopSessionTest`.
+    sourceSets.getByName("test").kotlin.srcDir("../core/protocol/src/testShared/kotlin")
 }
 
 // jvmTarget is inherited from compileOptions.targetCompatibility above.

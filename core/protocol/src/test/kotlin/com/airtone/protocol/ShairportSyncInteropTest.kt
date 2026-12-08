@@ -87,7 +87,7 @@ class ShairportSyncInteropTest {
             )
             try {
                 // Full volume, so the tone comes out at the level it went in.
-                session.open(initialVolumeLevel = 100)
+                session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 100)
                 streamTone(session, seconds = TONE_SECONDS)
                 // The receiver is still playing the last buffer depth of it.
                 Thread.sleep(session.targetLatencyFrames * 1000L / SAMPLE_RATE + 500)
@@ -187,3 +187,9 @@ class ShairportSyncInteropTest {
         )
     }
 }
+
+/** Near the signed wrap, where a widening bug would show. */
+private const val START_TIMESTAMP = Int.MAX_VALUE - 10 * RaopPackets.FRAMES_PER_PACKET
+
+/** Half a second at 44.1 kHz, in whole packets. */
+private val DEPTH_FRAMES = RtpClock.alignDown(22_050)

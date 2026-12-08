@@ -4,7 +4,6 @@ import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
 import com.airtone.model.AirPlayVersion
 import com.airtone.model.AirPlayVolume
-import com.airtone.model.BufferDepth
 import com.airtone.model.EncryptionType
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverSession
@@ -34,7 +33,6 @@ class RaopSession(
     private val receiver: Receiver,
     password: String? = null,
     private val log: ProtocolLog,
-    private val bufferDepth: BufferDepth = BufferDepth.DEFAULT,
     /** Called once when the link is judged dead ([startKeepAlive]); the caller reconnects. */
     private val onLinkFailure: (Throwable) -> Unit = {},
     private val airPlayVersion: AirPlayVersion = AirPlayVersion.AUTOMATIC,
@@ -168,21 +166,17 @@ class RaopSession(
      * [ReceiverBusyException], [AuthenticationException] or
      * [RaopProtocolException] on failure.
      *
-     * Without group arguments the session anchors its own timeline from the NTP
-     * clock. With them it joins: it starts [groupLatencyFrames] behind
-     * [groupTimestamp] and primes forward to stand where the group is.
+     * It starts [groupLatencyFrames] behind [groupTimestamp] and primes
+     * forward to stand where the group is.
      *
      * [initialVolumeLevel] is written during the handshake, so the speaker
      * never plays at a level nobody chose.
      */
     fun open(
-        groupTimestamp: Int? = null,
-        groupLatencyFrames: Int? = null,
+        groupTimestamp: Int,
+        groupLatencyFrames: Int,
         initialVolumeLevel: Int,
     ) {
-        require((groupTimestamp == null) == (groupLatencyFrames == null)) {
-            "a joiner needs both the group timestamp and the group's depth, or neither"
-        }
         try {
             negotiate(groupTimestamp, groupLatencyFrames, initialVolumeLevel)
         } catch (t: Throwable) {
@@ -193,7 +187,7 @@ class RaopSession(
         }
     }
 
-    private fun negotiate(groupTimestamp: Int?, groupLatencyFrames: Int?, initialVolumeLevel: Int) {
+    private fun negotiate(groupTimestamp: Int, groupLatencyFrames: Int, initialVolumeLevel: Int) {
         val capabilities = receiver.capabilities
 
         val tryAirPlay2 = when (airPlayVersion) {
@@ -225,7 +219,7 @@ class RaopSession(
         openAirPlay1(groupTimestamp, groupLatencyFrames, initialVolumeLevel)
     }
 
-    private fun openAirPlay1(groupTimestamp: Int?, groupLatencyFrames: Int?, initialVolumeLevel: Int) {
+    private fun openAirPlay1(groupTimestamp: Int, groupLatencyFrames: Int, initialVolumeLevel: Int) {
         val capabilities = receiver.capabilities
         encoder = encoderFactory(capabilities.sampleRate)
         rsaAes = if (capabilities.preferredEncryption == EncryptionType.RSA) RaopAes() else null
@@ -266,7 +260,7 @@ class RaopSession(
 
         // Recorded for the UI even for a joiner, whose depth is the group's.
         advertisedLatencyFrames = client.record(sequence, nextTimestamp)
-        settleDepth(groupLatencyFrames)
+        logNegotiated()
         startStreaming(groupTimestamp)
         sendInitialParameters(initialVolumeLevel)
 
@@ -281,7 +275,7 @@ class RaopSession(
      * and AAC-LC, and PCM then stalls stream SETUP. NTP because PTP needs UDP
      * 319/320, which an app can't bind.
      */
-    private fun openAirPlay2(groupTimestamp: Int?, groupLatencyFrames: Int?, initialVolumeLevel: Int) {
+    private fun openAirPlay2(groupTimestamp: Int, groupLatencyFrames: Int, initialVolumeLevel: Int) {
         val capabilities = receiver.capabilities
         if (capabilities.sampleRate != AIRPLAY2_SAMPLE_RATE) {
             throw RaopProtocolException("AirPlay 2 is only spoken at $AIRPLAY2_SAMPLE_RATE Hz")
@@ -345,7 +339,6 @@ class RaopSession(
             eventChannel = AirPlay2EventChannel(receiver.host, port, secret, log.sinkFor(LogCategory.RTSP))
         }
 
-        val depthEstimate = groupLatencyFrames ?: RtpClock.alignDown(bufferDepth.framesFor(capabilities.sampleRate))
         val streamKey = ByteArray(ChaCha20Poly1305.KEY_BYTES).also { SecureRandom().nextBytes(it) }
         val reply = client.setupPlist(
             mapOf(
@@ -356,7 +349,7 @@ class RaopSession(
                         "controlPort" to controlSocket.localPort,
                         "ct" to COMPRESSION_ALAC,
                         "isMedia" to true,
-                        "latencyMax" to maxOf(88200, depthEstimate),
+                        "latencyMax" to maxOf(88200, groupLatencyFrames),
                         "latencyMin" to 11025,
                         "shk" to streamKey,
                         "spf" to RaopPackets.FRAMES_PER_PACKET,
@@ -382,7 +375,7 @@ class RaopSession(
 
         advertisedLatencyFrames = client.recordAirPlay2()
         client.flush(sequence, nextTimestamp)
-        settleDepth(groupLatencyFrames)
+        logNegotiated()
         startStreaming(groupTimestamp)
         sendInitialParameters(initialVolumeLevel)
 
@@ -452,27 +445,17 @@ class RaopSession(
         }
     }
 
-    private fun anchorTimeline(groupTimestamp: Int?, groupLatencyFrames: Int?) {
-        if (groupLatencyFrames != null) {
-            // Before RECORD, which needs the start the depth determines.
-            require(groupLatencyFrames % RaopPackets.FRAMES_PER_PACKET == 0) {
-                "group depth $groupLatencyFrames is not a whole number of packets"
-            }
-            targetLatencyFrames = groupLatencyFrames
-            nextTimestamp = RtpClock.joinStart(groupTimestamp!!, targetLatencyFrames)
-        } else {
-            // From the NTP clock, so a timestamp relates to wall time directly.
-            nextTimestamp = NtpTime.toRtpTimestamp(NtpTime.now(), receiver.capabilities.sampleRate)
+    /** Before RECORD, which needs the start the depth determines. */
+    private fun anchorTimeline(groupTimestamp: Int, groupLatencyFrames: Int) {
+        require(groupLatencyFrames % RaopPackets.FRAMES_PER_PACKET == 0) {
+            "group depth $groupLatencyFrames is not a whole number of packets"
         }
+        targetLatencyFrames = groupLatencyFrames
+        nextTimestamp = RtpClock.joinStart(groupTimestamp, targetLatencyFrames)
     }
 
-    private fun settleDepth(groupLatencyFrames: Int?) {
+    private fun logNegotiated() {
         val capabilities = receiver.capabilities
-        if (groupLatencyFrames == null) {
-            // Whole packets, so a joiner priming from `group - depth` lands on
-            // the group's timestamp exactly.
-            targetLatencyFrames = RtpClock.alignDown(bufferDepth.framesFor(capabilities.sampleRate))
-        }
         log.log(
             LogCategory.RTSP,
             "negotiated ALAC over AirPlay $protocolVersion" +
@@ -482,11 +465,11 @@ class RaopSession(
                     "$it frames (${it * 1000 / capabilities.sampleRate} ms)"
                 } ?: "no latency") +
                 "; holding $targetLatencyFrames frames " +
-                "(${targetLatencyFrames * 1000 / capabilities.sampleRate} ms, ${bufferDepth.label})",
+                "(${targetLatencyFrames * 1000 / capabilities.sampleRate} ms)",
         )
     }
 
-    private fun startStreaming(groupTimestamp: Int?) {
+    private fun startStreaming(groupTimestamp: Int) {
         // As deep as the buffer, plus slack for a request racing slot reuse.
         val ringPackets = targetLatencyFrames / RaopPackets.FRAMES_PER_PACKET + 2
         packetRing = PacketRing(ringPackets, packetBuffer.size)
@@ -494,14 +477,10 @@ class RaopSession(
         RaopPackets.writeRetransmitHeader(retransmitBuffer)
         log.log(LogCategory.RETX, "retransmit ring holds ${packetRing!!.capacity} packets")
 
-        // A joiner primes to the group's counter, `joinStart` having put it one
-        // depth behind.
-        val primed = groupTimestamp ?: (nextTimestamp + targetLatencyFrames)
-
         // Before any audio, and for where priming ends, so it agrees with every
-        // later SYNC.
-        sendSync(primed)
-        primeTo(primed)
+        // later SYNC. `joinStart` put the counter one depth behind the group's.
+        sendSync(groupTimestamp)
+        primeTo(groupTimestamp)
     }
 
     private fun sendInitialParameters(initialVolumeLevel: Int) {

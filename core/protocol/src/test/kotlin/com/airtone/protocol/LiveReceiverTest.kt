@@ -59,7 +59,7 @@ class LiveReceiverTest {
             onLinkFailure = { synchronized(failures) { failures += it } },
         )
         try {
-            session.open(initialVolumeLevel = levels.first())
+            session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = levels.first())
 
             val pcm = ShortArray(RaopPackets.FRAMES_PER_PACKET * 2)
             val packets = seconds * 44_100 / RaopPackets.FRAMES_PER_PACKET
@@ -123,3 +123,9 @@ private class RecordedAlacEncoder(file: File) : PayloadEncoder {
 
     override fun close() = Unit
 }
+
+/** Near the signed wrap, where a widening bug would show. */
+private const val START_TIMESTAMP = Int.MAX_VALUE - 10 * RaopPackets.FRAMES_PER_PACKET
+
+/** Half a second at 44.1 kHz, in whole packets. */
+private val DEPTH_FRAMES = RtpClock.alignDown(22_050)

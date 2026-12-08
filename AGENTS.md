@@ -32,7 +32,7 @@ protocol quirk: check its signal before changing protocol code.
 ## Layout
 
 ```
-app/            Compose UI, StreamingService/Controller, settings
+app/            Compose UI, StreamingService/Controller, SpeakerGroup, settings
 app/src/foss/   Side-loaded build only: volume-key accessibility service, Shizuku
 app/src/play/   Stubs for the foss-only pieces
 core/model/     Pure JVM: domain types, DriftController, ProtocolLog
@@ -135,6 +135,11 @@ releases.
 on loopback**: handshake, priming, resends, link failure and a group join, in
 `./gradlew test`. Extend it before reaching for hardware.
 
+**`SpeakerGroupTest` plays a whole group to fake receivers**: several
+speakers in step, one failing or hanging up while the rest play on,
+reconnecting, giving up after the window, moving, and volume. The fake lives
+in `core/protocol/src/testShared`, shared by both modules' tests.
+
 **`ShairportSyncInteropTest` checks a real decoder plays the tone**: AirPlay 1
 to shairport-sync in Docker, host networking, avahi held to loopback. Opt-in:
 `AIRTONE_SHAIRPORT=1`. Passing it says nothing about stricter receivers.
@@ -155,14 +160,25 @@ dropped.
 
 ## Design rules that are easy to break
 
-- **One frame counter for the whole group**, owned by `AudioStreamer`. A
-  receiver joining mid-stream primes to the group's timestamp instead of
+- **One frame counter for the whole group**, owned by `SinkGroup`. It starts
+  before any speaker and runs with none attached, so every speaker joins the
+  same way, the first included: it primes to the group's timestamp instead of
   starting its own. The group shares one buffer depth, rounded down to whole
-  packets (`RtpClock.alignDown`).
+  packets (`RtpClock.alignDown`), and one sample rate, the first speaker's.
+- **Each speaker's lifecycle is one coroutine** in `SpeakerGroup`: connect,
+  play until the link is lost, reconnect within the window, or fail. All
+  speaker state is touched on one thread; blocking calls run on `IO`.
+  Removing a speaker cancels its coroutine, which closes whatever it holds.
+  Each session gets its own "link lost" signal, so a late report from a
+  replaced session can't touch the new one. Don't reintroduce flags or epoch
+  counters for this.
+- **The controller is the only writer of volume.** Sliders, the group slider
+  and the volume keys all set levels there; each playing speaker follows its
+  level (`SpeakerGroup.applyVolumes`).
 - **Volume is remembered per speaker, never read from it.** The session writes
   the stored level at handshake. The one default is
-  `AirPlayVolume.DEFAULT_LEVEL`, resolved only in
-  `StreamingController.levelFor`. RAOP refuses volume queries before a
+  `AirPlayVolume.DEFAULT_LEVEL`, resolved only in `StreamingController`
+  (`levelFor`, `levelOf`). RAOP refuses volume queries before a
   session exists, so reading isn't possible anyway.
 - **Changing the capture source reuses the projection:** a new `AudioRecord`
   is swapped in, since a new projection would need consent again.
