@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.airtone.ui.preview.ReceiverListSample
 import com.airtone.ui.preview.SpeakerListCase
+import com.airtone.ui.preview.SpeakerSheetSample
 import com.airtone.ui.preview.SwitchPanelSample
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -85,6 +86,12 @@ class ScreenRenderTest {
 
     @Test
     fun panelFailed() = renderPanel("12-panel-failed", SpeakerListCase.FAILED)
+
+    @Test
+    fun speakerSheet() {
+        setScreen { SpeakerSheetSample() }
+        capture("13-speaker-sheet")
+    }
 
     private fun render(name: String, case: SpeakerListCase) {
         setScreen { ReceiverListSample(case) }
