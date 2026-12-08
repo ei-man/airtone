@@ -102,15 +102,12 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
         .collectAsStateWithLifecycle(initialValue = BufferDepth.DEFAULT)
     val reconnectWindow by settings.reconnectWindow
         .collectAsStateWithLifecycle(initialValue = ReconnectWindow.DEFAULT)
-    var editingReconnectWindow by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
     val showTechnicalDetails by settings.showTechnicalDetails
         .collectAsStateWithLifecycle(initialValue = false)
     val theme by settings.theme.collectAsStateWithLifecycle(initialValue = AppTheme.DEFAULT)
     val appearance by settings.appearance.collectAsStateWithLifecycle(initialValue = Appearance.DEFAULT)
     val tileInShade by settings.tileAdded.collectAsStateWithLifecycle(initialValue = true)
-    var tileAdded by remember { mutableStateOf(false) }
-    var addTileByHand by remember { mutableStateOf(false) }
-    var explainingVolumeKeys by remember { mutableStateOf(false) }
 
     // Off the main thread: megabytes of file.
     val exportLauncher = rememberLauncherForActivityResult(
@@ -177,7 +174,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                     title = "Volume buttons",
                     description = "They control the speakers while you stream. Tap if they don't.",
                     tag = "setting_volume_buttons",
-                    onClick = { explainingVolumeKeys = true },
+                    onClick = { dialog = SettingsDialog.VOLUME_KEYS },
                 )
                 if (!tileInShade) {
                     Divider()
@@ -189,8 +186,8 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                         onClick = {
                             SwitchTileService.requestAdd(
                                 context,
-                                onAdded = { tileAdded = true },
-                                onByHand = { addTileByHand = true },
+                                onAdded = { dialog = SettingsDialog.TILE_ADDED },
+                                onByHand = { dialog = SettingsDialog.ADD_TILE_BY_HAND },
                             )
                         },
                     )
@@ -216,7 +213,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                         modifier = Modifier
                             .padding(top = 6.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { editingReconnectWindow = true }
+                            .clickable { dialog = SettingsDialog.RECONNECT_WINDOW }
                             .padding(vertical = 6.dp)
                             .testTag("reconnect_custom"),
                     )
@@ -314,18 +311,20 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 )
             }
 
-            if (explainingVolumeKeys) VolumeKeyHelpSheet(onDismiss = { explainingVolumeKeys = false })
-            if (tileAdded) TileAddedDialog(added = true, onDismiss = { tileAdded = false })
-            if (addTileByHand) TileAddedDialog(added = false, onDismiss = { addTileByHand = false })
-            if (editingReconnectWindow) {
-                ReconnectWindowSheet(
+            val dismiss = { dialog = null }
+            when (dialog) {
+                SettingsDialog.VOLUME_KEYS -> VolumeKeyHelpSheet(onDismiss = dismiss)
+                SettingsDialog.TILE_ADDED -> TileAddedDialog(added = true, onDismiss = dismiss)
+                SettingsDialog.ADD_TILE_BY_HAND -> TileAddedDialog(added = false, onDismiss = dismiss)
+                SettingsDialog.RECONNECT_WINDOW -> ReconnectWindowSheet(
                     current = reconnectWindow,
                     onConfirm = { window ->
-                        editingReconnectWindow = false
+                        dialog = null
                         scope.launch { settings.setReconnectWindow(window) }
                     },
-                    onDismiss = { editingReconnectWindow = false },
+                    onDismiss = dismiss,
                 )
+                null -> Unit
             }
         }
     }
@@ -526,3 +525,5 @@ private fun SwitchRow(
         },
     )
 }
+
+private enum class SettingsDialog { VOLUME_KEYS, TILE_ADDED, ADD_TILE_BY_HAND, RECONNECT_WINDOW }
