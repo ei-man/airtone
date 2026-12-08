@@ -23,18 +23,17 @@ fun CaptureExplanationSheet(
         SheetHeading(R.drawable.ic_line_screen, "Android will ask about your screen")
         SheetLine(
             R.drawable.ic_line_wave,
-            "To play on **$receiverName**, AirTone takes the sound your other apps are playing.",
+            "AirTone plays your apps' sound on **$receiverName**.",
         )
         SheetLine(
             R.drawable.ic_line_screen,
-            "Android only offers that through its **screen recording** permission, so its " +
-                "next window talks about your screen.",
+            "Android hands that over through its **screen recording** prompt, which comes next.",
         )
         SheetLine(
             R.drawable.ic_line_shield,
-            "AirTone uses the audio and nothing else. It **never reads, records or sends** your screen.",
+            "AirTone **never sees** your screen.",
         )
-        SheetNote("Android asks again each time you start playing. That's its rule, not AirTone's.")
+        SheetNote("Android asks each time you start.")
         SheetButtons(
             confirm = "Continue",
             onConfirm = { close(onContinue) },

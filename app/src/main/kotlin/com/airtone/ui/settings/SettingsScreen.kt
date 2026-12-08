@@ -163,8 +163,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 SwitchRow(
                     icon = R.drawable.ic_line_mute,
                     title = "Mute this phone while streaming",
-                    description = "So the sound only comes from the speakers. Your phone's " +
-                        "volume comes back when you stop.",
+                    description = "Your phone's volume comes back when you stop.",
                     tag = "setting_mute_phone",
                     checked = silenceThisPhone,
                     onCheckedChange = { enabled ->
@@ -175,8 +174,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 ActionRow(
                     icon = R.drawable.ic_line_vol,
                     title = "Volume buttons",
-                    description = "Your phone's volume buttons control the speakers while you " +
-                        "stream. Tap here if they don't.",
+                    description = "They control the speakers while you stream. Tap if they don't.",
                     tag = "setting_volume_buttons",
                     onClick = { explainingVolumeKeys = true },
                 )
@@ -201,8 +199,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 SettingRow(
                     icon = R.drawable.ic_line_repeat,
                     title = "Keep trying to reconnect for",
-                    description = "If a speaker drops off, for example when the Wi-Fi goes away, " +
-                        "AirTone keeps trying to reach it for this long.",
+                    description = "When a speaker drops out.",
                 ) {
                     Segments(
                         options = ReconnectWindow.PRESETS,
@@ -237,7 +234,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 ActionRow(
                     icon = R.drawable.ic_line_book,
                     title = "Libraries used",
-                    description = "AirTone is free software under the GPL. These are the open-source projects it is built on.",
+                    description = "Open-source projects AirTone is built on.",
                     tag = "setting_licences",
                     onClick = onLicences,
                 )
@@ -267,8 +264,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 SwitchRow(
                     icon = R.drawable.ic_line_flask,
                     title = "Detailed mode",
-                    description = "Shows audio formats, speaker details, stream stats and " +
-                        "error causes. You don't need any of it to stream.",
+                    description = "Audio formats, speaker details, stream stats and error causes.",
                     tag = "setting_technical_details",
                     checked = showTechnicalDetails,
                     onCheckedChange = { enabled ->
@@ -283,9 +279,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 SettingRow(
                     icon = R.drawable.ic_line_buffer,
                     title = "Buffer depth",
-                    description = "How much audio is sent ahead to the speaker. More is steadier " +
-                        "on a weak Wi-Fi; less makes pausing and skipping respond faster. If a " +
-                        "speaker goes silent after a change, go back to 2 s.",
+                    description = "More rides out weak Wi-Fi. Less makes pause and skip respond sooner.",
                 ) {
                     Segments(
                         options = BufferDepth.entries,
@@ -299,9 +293,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 SettingRow(
                     icon = R.drawable.ic_line_airplay,
                     title = "AirPlay version",
-                    description = "Automatic uses AirPlay 2 when a speaker offers it, and falls " +
-                        "back to AirPlay 1 for a speaker that will not take it. A speaker that " +
-                        "fell back is remembered until this is changed.",
+                    description = "Automatic uses AirPlay 2 where a speaker offers it.",
                 ) {
                     Segments(
                         options = listOf(AirPlayVersion.AUTOMATIC, AirPlayVersion.AIRPLAY_1),
@@ -315,9 +307,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 ActionRow(
                     icon = R.drawable.ic_line_export,
                     title = "Export protocol log",
-                    description = "${protocolLog.sizeBytes / 1024} KB recorded. Handshake, " +
-                        "timing and audio events with millisecond timing, enough to " +
-                        "reconstruct a dropout. Speaker passwords are never recorded.",
+                    description = "${logSize(protocolLog.sizeBytes)}. For bug reports. Never includes passwords.",
                     tag = "setting_export_log",
                     onClick = { exportLauncher.launch(exportFileName()) },
                 )
@@ -339,6 +329,9 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
         }
     }
 }
+
+private fun logSize(bytes: Long): String =
+    if (bytes < 1024 * 1024) "${bytes / 1024} KB" else "%.1f MB".format(bytes / (1024.0 * 1024.0))
 
 /** Distinct per export, so repeated exports do not overwrite each other. */
 private fun exportFileName(): String {

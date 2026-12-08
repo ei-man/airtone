@@ -50,10 +50,9 @@ fun ConsentShortcutRow() {
         icon = R.drawable.ic_line_shortcut,
         title = "Skip Android's permission prompt",
         description = if (active) {
-            "Set up. Android no longer asks each time you start streaming."
+            "Set up. Android no longer asks each time you start."
         } else {
-            "Android asks permission every time you start streaming, and no app " +
-                "is allowed to remember it. Setting it up once stops it asking."
+            "Android asks each time you start. Set this up once to stop it."
         },
         tag = "setting_consent_shortcut",
         onClick = { explaining = true },

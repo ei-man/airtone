@@ -179,9 +179,7 @@ internal fun PermissionScreen(
                     icon = R.drawable.ic_line_mic,
                     title = "Microphone",
                     need = "Needed to stream",
-                    text = "Android considers recording other apps' sound under the microphone " +
-                        "permission. AirTone never turns the microphone on: it only takes the " +
-                        "audio your apps play.",
+                    text = "Android files app audio under the microphone. AirTone never turns the microphone on.",
                     permission = Manifest.permission.RECORD_AUDIO,
                     tag = "allow_microphone",
                     granted = grants.microphone,
