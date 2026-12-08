@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.airtone.capture.CaptureSource
+import com.airtone.model.Fix
 import com.airtone.model.AudioCodec
 import com.airtone.model.Capabilities
 import com.airtone.model.DlnaEndpoint
@@ -185,8 +186,8 @@ private fun sessionFor(case: SpeakerListCase) = when (case) {
     SpeakerListCase.IDLE, SpeakerListCase.EMPTY -> SessionState.Idle
     SpeakerListCase.FAILED -> SessionState.Failed(
         receiver = KITCHEN,
-        message = "Kitchen turned the stream down: a VPN on this phone is routing AirTone's " +
-            "traffic to it. Exclude AirTone from the VPN, or switch the VPN off.",
+        message = "A VPN is blocking Kitchen. Exclude AirTone from it or turn it off.",
+        fix = Fix.VPN,
     )
     SpeakerListCase.PLAYING -> active(streaming(KITCHEN))
     SpeakerListCase.GROUP, SpeakerListCase.TECHNICAL ->

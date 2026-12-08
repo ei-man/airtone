@@ -41,6 +41,7 @@ import com.airtone.dlna.DlnaSession
 import com.airtone.dlna.LiveWavServer
 import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
+import com.airtone.model.Fix
 import com.airtone.model.AirPlayVersion
 import com.airtone.model.BufferDepth
 import com.airtone.model.Protocol
@@ -1011,17 +1012,21 @@ class StreamingService : Service() {
         cause: Throwable,
         busy: Boolean = false,
         needsPassword: Boolean = false,
-    ) = failLink(
-        link = link,
-        message = RaopFailure.describe(
+    ) {
+        val explained = RaopFailure.explain(
             link.receiver.displayName,
             cause,
             throughVpn = vpnRoute.carries(link.receiver.host),
-        ),
-        technicalDetail = cause.toString(),
-        busy = busy,
-        needsPassword = needsPassword,
-    )
+        )
+        failLink(
+            link = link,
+            message = explained.message,
+            technicalDetail = cause.toString(),
+            busy = busy,
+            needsPassword = needsPassword,
+            fix = explained.fix,
+        )
+    }
 
     /**
      * Marks one receiver failed and leaves the rest alone. The row stays so it
@@ -1033,11 +1038,12 @@ class StreamingService : Service() {
         technicalDetail: String? = null,
         busy: Boolean = false,
         needsPassword: Boolean = false,
+        fix: Fix? = null,
     ) {
         var failed = false
         synchronized(this) {
             if (links[link.id] === link) {
-                link.stage = ReceiverStatus.Stage.Failed(message, technicalDetail, busy, needsPassword)
+                link.stage = ReceiverStatus.Stage.Failed(message, technicalDetail, busy, needsPassword, fix)
                 link.reconnecting = false
                 link.session?.let { session ->
                     streamer?.let { runCatching { it.removeSink(session) } }
@@ -1080,17 +1086,21 @@ class StreamingService : Service() {
         cause: Throwable,
         busy: Boolean = false,
         needsPassword: Boolean = false,
-    ) = failSession(
-        receiver = receiver,
-        message = RaopFailure.describe(
+    ) {
+        val explained = RaopFailure.explain(
             receiver?.displayName ?: "the receiver",
             cause,
             throughVpn = receiver?.let { vpnRoute.carries(it.host) } ?: false,
-        ),
-        technicalDetail = cause.toString(),
-        busy = busy,
-        needsPassword = needsPassword,
-    )
+        )
+        failSession(
+            receiver = receiver,
+            message = explained.message,
+            technicalDetail = cause.toString(),
+            busy = busy,
+            needsPassword = needsPassword,
+            fix = explained.fix,
+        )
+    }
 
     private fun failSession(
         receiver: Receiver?,
@@ -1098,6 +1108,7 @@ class StreamingService : Service() {
         technicalDetail: String? = null,
         busy: Boolean = false,
         needsPassword: Boolean = false,
+        fix: Fix? = null,
     ) {
         protocolLog.log(
             LogCategory.NET,
@@ -1110,6 +1121,7 @@ class StreamingService : Service() {
                 technicalDetail = technicalDetail,
                 isBusy = busy,
                 needsPassword = needsPassword,
+                fix = fix,
             ),
         )
     }
@@ -1152,6 +1164,7 @@ class StreamingService : Service() {
             technicalDetail = failure.technicalDetail,
             isBusy = failure.isBusy,
             needsPassword = failure.needsPassword,
+            fix = failure.fix,
         )
     }
 

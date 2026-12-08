@@ -1,6 +1,11 @@
 package com.airtone.ui.speakers
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,28 +17,36 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.airtone.R
+import com.airtone.model.Fix
 import com.airtone.model.SessionState
 import com.airtone.ui.theme.LocalLook
 
-/** Why the last start failed, until dismissed or the next start. Shared by the main screen and the panel. */
+/**
+ * Why the last start failed, until dismissed or the next start, with the phone
+ * setting that fixes it and a retry. Shared by the main screen and the panel.
+ */
 @Composable
-fun SessionErrorCard(session: SessionState, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    val failure = session as? SessionState.Failed ?: return
+fun SessionErrorCard(controls: SpeakerControls, modifier: Modifier = Modifier) {
+    val failure = controls.session as? SessionState.Failed ?: return
+    val context = LocalContext.current
     val look = LocalLook.current
     val scheme = MaterialTheme.colorScheme
     val red = scheme.error
@@ -56,9 +69,46 @@ fun SessionErrorCard(session: SessionState, onDismiss: () -> Unit, modifier: Mod
             Text("Not streaming", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
             Text(failure.message, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            val receiver = failure.receiver
+            val fix = failure.fix
+            if (fix != null || receiver != null) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (fix != null) {
+                        FilledTonalButton(
+                            onClick = { runCatching { context.startActivity(fix.intent(context)) } },
+                            modifier = Modifier.testTag("error_fix"),
+                        ) { Text(fix.label) }
+                    }
+                    if (receiver != null) {
+                        val retry = {
+                            if (failure.needsPassword) controls.onEnterPassword(receiver) else controls.onPlay(receiver)
+                        }
+                        TextButton(onClick = retry, modifier = Modifier.testTag("error_retry")) {
+                            Text(if (failure.needsPassword) "Enter password" else "Try again")
+                        }
+                    }
+                }
+            }
         }
-        IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = controls.onDismissError, modifier = Modifier.size(40.dp)) {
             Icon(Icons.Outlined.Close, contentDescription = "Dismiss", tint = scheme.onSurfaceVariant)
         }
     }
+}
+
+private val Fix.label: String
+    get() = when (this) {
+        Fix.VPN -> "VPN settings"
+        Fix.WIFI -> "Wi-Fi settings"
+        Fix.LOCAL_NETWORK -> "App permissions"
+    }
+
+private fun Fix.intent(context: Context): Intent = when (this) {
+    Fix.VPN -> Intent(Settings.ACTION_VPN_SETTINGS)
+    Fix.WIFI -> Intent(Settings.Panel.ACTION_WIFI)
+    Fix.LOCAL_NETWORK -> Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", context.packageName, null),
+    )
 }

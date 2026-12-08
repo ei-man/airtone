@@ -103,8 +103,7 @@ fun ReceiverListScreen(
 
             if (sessionState is SessionState.Failed) {
                 SessionErrorCard(
-                    session = sessionState,
-                    onDismiss = controls.onDismissError,
+                    controls = controls,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                 )
             } else if (!sessionState.isActive &&

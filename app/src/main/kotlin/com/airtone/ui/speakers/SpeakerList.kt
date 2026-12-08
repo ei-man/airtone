@@ -411,6 +411,7 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
         compatible = compatible,
         showTechnicalDetails = controls.showTechnicalDetails,
     )
+    val failed = status?.stage is ReceiverStatus.Stage.Failed || intent == RowIntent.RETRY
 
     SpeakerListItem(
         itemModifier = Modifier
@@ -438,7 +439,8 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                         status != null && !member || !receiver.isSupported -> scheme.error
                         else -> scheme.onSurfaceVariant
                     },
-                    maxLines = 1,
+                    // A failure says what to do, so it isn't cut short.
+                    maxLines = if (failed) 3 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

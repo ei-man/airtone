@@ -178,8 +178,7 @@ internal fun SwitchPanelContent(
                 CaptureSourceRow(capture, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp))
             }
             SessionErrorCard(
-                session = controls.session,
-                onDismiss = controls.onDismissError,
+                controls = controls,
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
             )
             ScanTrack(scanning = receivers.isEmpty())
