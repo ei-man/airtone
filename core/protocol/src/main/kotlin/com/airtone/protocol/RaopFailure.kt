@@ -51,7 +51,7 @@ object RaopFailure {
             explainIoFailure(receiverName, cause)
         }
 
-        // Every channel went quiet, not just one request.
+        // Several requests in a row went unanswered, not just one.
         is ControlChannelSilentException ->
             Explanation("$receiverName stopped responding. Check it is switched on and on this Wi-Fi.")
 

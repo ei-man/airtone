@@ -176,19 +176,8 @@ fun StatsScreen(onBack: () -> Unit) {
                 )
                 Stat(
                     label = "Round-trip to receiver",
-                    value = link.roundTripMillis?.let { "%.0f ms".format(it) }
-                        ?: if (link.controlChannelDegraded) {
-                            "no reply — control channel is down"
-                        } else {
-                            "waiting for the first keep-alive"
-                        },
+                    value = link.roundTripMillis?.let { "%.0f ms".format(it) } ?: "waiting for the first keep-alive",
                 )
-                if (link.controlChannelDegraded) {
-                    Stat(
-                        label = "Control channel",
-                        value = "unresponsive — audio still sending",
-                    )
-                }
                 Stat("Resend requests received", link.resendRequests.toString())
                 Stat("Packets resent", link.packetsResent.toString())
                 // A served request avoided a dropout; a miss was heard.

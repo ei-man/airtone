@@ -183,7 +183,6 @@ class SessionHealthMonitor(
                     append("buffer=${current.bufferOccupancyMillis}/${current.targetLatencyMillis}ms ")
                     // Worst, not mean, so one struggling link stays visible.
                     append("rtt=${worstRoundTrip(receivers)?.let { "%.0fms".format(it) } ?: "unknown"} ")
-                    appendDegraded(receivers)
                     append("discontinuities=${current.discontinuities} ")
                     append("reconnects=${receivers.sumOf { it.reconnects }} ")
                     // The largest, not the total: two speakers missing the same
@@ -206,17 +205,6 @@ class SessionHealthMonitor(
 
     private fun worstRoundTrip(receivers: List<ReceiverStats>): Double? =
         receivers.mapNotNull { it.roundTripMillis }.maxOrNull()
-
-    /** Reports a wedged control channel, naming receivers only in a group. */
-    private fun StringBuilder.appendDegraded(receivers: List<ReceiverStats>) {
-        val degraded = receivers.filter { it.controlChannelDegraded }
-        if (degraded.isEmpty()) return
-        append("control=unresponsive")
-        if (receivers.size > 1) {
-            append("(${degraded.joinToString(",") { it.receiver.displayName }})")
-        }
-        append(" ")
-    }
 
     private fun sample(elapsedSeconds: Long): SessionHealth {
         val charging = battery.isCharging

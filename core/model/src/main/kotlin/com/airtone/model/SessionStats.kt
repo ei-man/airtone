@@ -22,8 +22,6 @@ data class ReceiverStats(
     val framesDropped: Long,
     /** Measured RTSP round trip, or null before the first keep-alive answered. */
     val roundTripMillis: Double?,
-    /** RTSP has stopped answering while audio flows: volume won't get through. */
-    val controlChannelDegraded: Boolean = false,
 ) {
     /** Advertised latency in milliseconds; the rate is the session's. */
     fun advertisedLatencyMillisAt(sampleRate: Int): Int? =

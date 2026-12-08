@@ -118,7 +118,6 @@ class RaopSession(
     @Volatile private var closed = false
     private var keepAliveThread: Thread? = null
     private var lastSyncNanos = 0L
-    private var lastKeepAliveNanos = 0L
 
     private lateinit var packetBuffer: ByteArray
 
@@ -150,10 +149,6 @@ class RaopSession(
 
     /** Clock queries from the receiver; zero means it never engaged. */
     @Volatile var timingRequests: Long = 0L
-        private set
-
-    /** RTSP has stopped answering but audio still goes out; see [startKeepAlive]. */
-    @Volatile var controlChannelDegraded: Boolean = false
         private set
 
     @Volatile var syncsSent: Long = 0L
@@ -763,20 +758,13 @@ class RaopSession(
     }
 
     /**
-     * Keeps the RTSP session alive, and watches the link.
-     *
-     * A missed keep-alive isn't a dead link: on weak Wi-Fi a receiver can miss
-     * RTSP replies for minutes while playing every packet. Only three things end
-     * a session: a failed send, the receiver closing the control connection, or
-     * total silence (no replies, clock queries or resend requests) for
-     * [LinkTimings.silenceTimeoutMillis]. The last catches a dead RAOP process
-     * on a host that still answers ARP, so sends keep succeeding.
+     * Keeps the RTSP session alive, and watches the link. One missed reply is
+     * routine on Wi-Fi; [KEEP_ALIVE_FAILURES_BEFORE_LOST] in a row, or the
+     * receiver closing the connection, is a lost link, and the caller
+     * reconnects. That also restores volume, which travels on this channel.
      */
     private fun startKeepAlive(intervalMillis: Long, probe: () -> Unit) = thread(name = "raop-keepalive", isDaemon = true) {
         var consecutiveFailures = 0
-        var silentSinceNanos = 0L
-        var trafficAtSilence = 0L
-
         while (running) {
             try {
                 Thread.sleep(intervalMillis)
@@ -788,55 +776,23 @@ class RaopSession(
             val result = synchronized(rtspLock) { runCatching { probe() } }
             result.onSuccess {
                 roundTripMillis = (System.nanoTime() - startNanos) / 1_000_000.0
-                if (consecutiveFailures > 0) {
-                    log.log(LogCategory.RTSP, "keep-alive recovered after $consecutiveFailures failure(s)")
-                }
                 consecutiveFailures = 0
-                silentSinceNanos = 0L
-                controlChannelDegraded = false
             }.onFailure { error ->
                 consecutiveFailures++
-                log.log(
-                    LogCategory.RTSP,
-                    "keep-alive failed ($consecutiveFailures): ${error.message}",
-                )
-
-                // A hang-up, unlike silence, never passes.
-                if (client.closedByReceiver) {
-                    reportLinkFailure(ControlChannelClosedException(receiver.displayName, error))
-                    return@thread
-                }
-
-                if (consecutiveFailures == KEEP_ALIVE_FAILURES_BEFORE_DEGRADED) {
-                    silentSinceNanos = System.nanoTime()
-                    trafficAtSilence = receiverTraffic()
-                    controlChannelDegraded = true
-                    // Measured on the channel that just stopped: worse than none.
-                    roundTripMillis = null
-                    log.log(
-                        LogCategory.NET,
-                        "control channel to ${receiver.displayName} unresponsive; " +
-                            "audio continues",
-                    )
-                }
-
-                if (silentSinceNanos != 0L) {
-                    if (receiverTraffic() != trafficAtSilence) {
-                        // It spoke, so it's alive: count silence afresh.
-                        silentSinceNanos = System.nanoTime()
-                        trafficAtSilence = receiverTraffic()
-                    } else if (System.nanoTime() - silentSinceNanos >= linkTimings.silenceTimeoutMillis * 1_000_000) {
+                log.log(LogCategory.RTSP, "keep-alive failed ($consecutiveFailures): ${error.message}")
+                when {
+                    client.closedByReceiver -> {
+                        reportLinkFailure(ControlChannelClosedException(receiver.displayName, error))
+                        return@thread
+                    }
+                    consecutiveFailures >= KEEP_ALIVE_FAILURES_BEFORE_LOST -> {
                         reportLinkFailure(ControlChannelSilentException(receiver.displayName))
                         return@thread
                     }
                 }
             }
-            lastKeepAliveNanos = System.nanoTime()
         }
     }
-
-    /** Everything the receiver has sent us; only changes matter. */
-    private fun receiverTraffic(): Long = timingRequests + resendRequests
 
     @Volatile private var linkFailureReported = false
 
@@ -891,8 +847,7 @@ class RaopSession(
         }
 
         private val SYNC_INTERVAL_NANOS = 1_000_000_000L
-        /** One missed keep-alive is routine on Wi-Fi. */
-        private const val KEEP_ALIVE_FAILURES_BEFORE_DEGRADED = 2
+        private const val KEEP_ALIVE_FAILURES_BEFORE_LOST = 2
 
         private const val VOLUME_REASSERT_DELAY_MILLIS = 3_000L
 
@@ -928,9 +883,4 @@ class LinkTimings(
     val keepAliveIntervalMillis: Long = 10_000L,
     /** How long one RTSP request waits for its reply. */
     val rtspReadTimeoutMillis: Int = 10_000,
-    /**
-     * How long the receiver may say nothing at all before the link is called
-     * dead. Generous: being wrong tears down a session that was playing fine.
-     */
-    val silenceTimeoutMillis: Long = 120_000L,
 )
