@@ -8,6 +8,7 @@ import com.airtone.model.DriftController
 import com.airtone.protocol.RtpClock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
@@ -22,10 +23,11 @@ import kotlin.math.roundToInt
  * never stops. It also owns the group clock ([groupTimestamp]).
  */
 class AudioStreamer(
-    private val record: AudioRecord,
+    /** Read only by the worker once started; [replaceRecord] swaps it. */
+    private var record: AudioRecord,
     /** Already `open()`ed; its timestamp and depth become the group's. */
     firstSink: AudioSink,
-    private val captureSampleRate: Int,
+    val captureSampleRate: Int,
     val outputSampleRate: Int,
     private val onError: (Throwable) -> Unit = {},
     private val log: (String) -> Unit = {},
@@ -63,6 +65,9 @@ class AudioStreamer(
 
     @Volatile private var running = false
     private var worker: Thread? = null
+
+    /** A capture waiting to take over at the next chunk ([replaceRecord]). */
+    private val nextRecord = AtomicReference<AudioRecord?>(null)
 
     /**
      * Where packets go. An array walked by index, since iterating a `List`
@@ -171,14 +176,40 @@ class AudioStreamer(
         return removedAt
     }
 
+    /**
+     * Moves capture onto [replacement], which must already be recording at
+     * [captureSampleRate], so the receivers hear the new source without a
+     * reconnect. The worker swaps at its next chunk and releases the old one.
+     */
+    fun replaceRecord(replacement: AudioRecord) {
+        nextRecord.getAndSet(replacement)?.let(::release)
+        // Lost the race with stop(): nobody will take it over.
+        if (!running) nextRecord.getAndSet(null)?.let(::release)
+    }
+
+    private fun swapRecordIfAsked() {
+        val replacement = nextRecord.getAndSet(null) ?: return
+        release(record)
+        record = replacement
+        // It has buffered since it started; that audio is older than what the
+        // old capture just delivered, so play on from now.
+        var drained = 0
+        while (true) {
+            val read = record.read(captureBuffer, 0, captureBuffer.size, AudioRecord.READ_NON_BLOCKING)
+            if (read <= 0) break
+            drained += read / channels
+        }
+        log("capture source changed, skipped $drained buffered frames")
+    }
+
     fun stop() {
         running = false
+        nextRecord.getAndSet(null)?.let(::release)
         synchronized(sinkLock) { sinks = emptyArray() }
         // Can be the worker itself, by way of onError.
         worker?.takeIf { it != Thread.currentThread() }?.join(2_000)
         worker = null
-        runCatching { record.stop() }
-        runCatching { record.release() }
+        release(record)
         runCatching { resampler.close() }
     }
 
@@ -186,6 +217,7 @@ class AudioStreamer(
         val floats = inputBuffer.asFloatBuffer()
 
         while (running) {
+            swapRecordIfAsked()
             val read = record.read(
                 captureBuffer, 0, captureBuffer.size, AudioRecord.READ_BLOCKING,
             )
@@ -344,6 +376,11 @@ class AudioStreamer(
     @Volatile
     var lastPeak: Float = 0f
         private set
+
+    private fun release(capture: AudioRecord) {
+        runCatching { capture.stop() }
+        runCatching { capture.release() }
+    }
 
     private fun describeReadError(code: Int): String = when (code) {
         AudioRecord.ERROR_INVALID_OPERATION -> "Capture was not started"
