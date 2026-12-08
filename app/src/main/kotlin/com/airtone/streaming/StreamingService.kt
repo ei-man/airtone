@@ -251,7 +251,7 @@ class StreamingService : Service() {
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val resultData: Intent? = IntentCompat.getParcelableExtra(intent, EXTRA_RESULT_DATA, Intent::class.java)
         if (resultData == null) {
-            failSession(receiver, "Screen capture permission was not granted")
+            failSession(receiver, "Not started: Android's recording prompt was declined.")
             return
         }
 
