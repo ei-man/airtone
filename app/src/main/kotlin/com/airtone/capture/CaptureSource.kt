@@ -1,9 +1,6 @@
 package com.airtone.capture
 
-/**
- * What a session captures: everything the phone plays, or one app. Fixed for
- * the life of a session — the projection grant cannot be re-scoped.
- */
+/** What a session captures: everything the phone plays, or one app. */
 sealed interface CaptureSource {
 
     data object SystemAudio : CaptureSource

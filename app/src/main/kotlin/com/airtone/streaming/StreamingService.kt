@@ -195,6 +195,7 @@ class StreamingService : Service() {
             ACTION_STOP -> stopStreaming(SessionState.Idle)
             ACTION_SET_VOLUME -> applyVolume(receiverId, intent.getIntExtra(EXTRA_VOLUME_LEVEL, -1))
             ACTION_SET_DLNA_OFFSET -> applyDlnaOffset(receiverId, intent.getIntExtra(EXTRA_OFFSET_MILLIS, 0))
+            ACTION_SET_SOURCE -> intent.getStringExtra(EXTRA_CAPTURE_PACKAGE).let { linkExecutor.execute { changeSource(it) } }
             else -> stopSelf()
         }
         // An action for a session that has gone: nothing to do, so don't linger.
@@ -1423,6 +1424,50 @@ class StreamingService : Service() {
             ?: 48_000
     }
 
+    /**
+     * Captures [capturePackage] (null: the whole mix) from now on, under the
+     * same projection, so the receivers keep playing. A new capture that won't
+     * start leaves the old one running.
+     */
+    private fun changeSource(capturePackage: String?) {
+        val (mediaProjection, active) = synchronized(this) { projection to streamer }
+        if (mediaProjection == null || active == null) return
+        val uid = capturePackage?.let { uidOf(it) ?: return }
+        val record = try {
+            SystemAudioCapture.create(mediaProjection, active.captureSampleRate, uid)
+        } catch (e: RuntimeException) {
+            protocolLog.log(LogCategory.AUDIO, "could not change capture source: $e")
+            return
+        }
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            record.release()
+            protocolLog.log(LogCategory.AUDIO, "could not change capture source: not initialised")
+            return
+        }
+        record.startRecording()
+        if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            record.release()
+            protocolLog.log(LogCategory.AUDIO, "could not change capture source: would not record")
+            return
+        }
+        val title = capturePackage?.let { InstalledApps.labelOf(this, it) } ?: ALL_AUDIO
+        val sessions = synchronized(this) {
+            if (streamer !== active) {
+                record.release()
+                return
+            }
+            captureTitle = title
+            active.replaceRecord(record)
+            links.values.mapNotNull { it.session }
+        }
+        protocolLog.log(LogCategory.AUDIO, "capture source is now ${capturePackage ?: "all audio"}")
+        // Outside the monitor: each is a request to the receiver.
+        sessions.forEach { runCatching { it.setSourceName(title) } }
+        mainHandler.post { synchronized(this) { volumeSession }?.updateTitle(title) }
+        publish()
+        updateNotification()
+    }
+
     /** The uid to scope capture to, or null if that app has gone. */
     private fun uidOf(packageName: String): Int? = try {
         packageManager.getApplicationInfo(packageName, 0).uid
@@ -1557,6 +1602,7 @@ class StreamingService : Service() {
         const val ACTION_STOP = "com.airtone.action.STOP"
         const val ACTION_SWITCH = "com.airtone.action.SWITCH"
         const val ACTION_SET_VOLUME = "com.airtone.action.SET_VOLUME"
+        const val ACTION_SET_SOURCE = "com.airtone.action.SET_SOURCE"
         const val EXTRA_RECEIVER_ID = "receiver_id"
         const val EXTRA_VOLUME_LEVEL = "volume_level"
         const val ACTION_SET_DLNA_OFFSET = "com.airtone.action.SET_DLNA_OFFSET"

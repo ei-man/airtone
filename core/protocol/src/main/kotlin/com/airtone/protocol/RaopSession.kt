@@ -41,7 +41,7 @@ class RaopSession(
     /** What the receiver shows as playing, and as the sender: the phone's name. */
     private val senderName: String = "AirTone",
     /** Shown as the album, under [senderName]: what is being captured. */
-    private val sourceName: String? = null,
+    @Volatile private var sourceName: String? = null,
     /** Builds the payload encoder for a sample rate. A seam for JVM tests, where the native ALAC encoder cannot load. */
     private val encoderFactory: (Int) -> PayloadEncoder = { sampleRate -> AlacPayloadEncoder(sampleRate = sampleRate) },
     /** How patient to be with a quiet receiver. A seam for tests; the defaults are the real ones. */
@@ -583,6 +583,11 @@ class RaopSession(
     override var volumeLevel: Int = AirPlayVolume.DEFAULT_LEVEL
         private set
 
+    override fun setSourceName(name: String) {
+        sourceName = name
+        if (running) sendMetadata(title = senderName, artist = "", album = name)
+    }
+
     override fun setVolumeLevel(level: Int) {
         volumeChanges++
         val clamped = level.coerceIn(0, 100)
@@ -594,8 +599,9 @@ class RaopSession(
     }
 
     /**
-     * A fixed title, sent during the handshake. No real track information:
-     * reading it needs notification access, not worth asking for.
+     * The phone and the source, sent at the handshake and when the source
+     * changes. No real track information: reading it needs notification access,
+     * not worth asking for.
      */
     private fun sendMetadata(title: String?, artist: String?, album: String?) {
         if (!receiver.capabilities.metadata.text) return

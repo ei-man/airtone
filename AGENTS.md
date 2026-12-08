@@ -164,8 +164,8 @@ dropped.
   `AirPlayVolume.DEFAULT_LEVEL`, resolved only in
   `StreamingController.levelFor`. RAOP refuses volume queries before a
   session exists, so reading isn't possible anyway.
-- **The capture source is fixed for a session** and travels in the start
-  intent, so a settings write can't race the consent dialog.
+- **Changing the capture source reuses the projection:** a new `AudioRecord`
+  is swapped in, since a new projection would need consent again.
 - **Android's "share one app" consent option doesn't scope the audio.** Only
   AirTone's own picker does, by uid. Don't disable that option in the system
   dialog.

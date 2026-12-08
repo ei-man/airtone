@@ -65,6 +65,23 @@ class RaopSessionTest {
     }
 
     @Test
+    fun `a new source name reaches the speaker without a new handshake`() {
+        val fake = fake()
+        val session = session(fake)
+        session.open(initialVolumeLevel = 30)
+        stream(session, packets = 10)
+
+        session.setSourceName("Radio app")
+
+        eventually { fake.requests.any { it.method == "SET_PARAMETER" && "Radio app" in it.text } }
+        val metadata = fake.requests.last { "Radio app" in it.text }
+        assertEquals("application/x-dmap-tagged", metadata.headers["content-type"])
+        assertEquals(1, fake.methods.count { it == "ANNOUNCE" })
+        stream(session, packets = 10)
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
     fun `a resend request gets the original packet back on the control channel`() {
         val fake = fake()
         val session = session(fake)

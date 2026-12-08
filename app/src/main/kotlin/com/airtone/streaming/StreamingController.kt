@@ -247,6 +247,16 @@ class StreamingController(private val context: Context) {
         return true
     }
 
+    /** Captures [source] from now on, if a session is running; the next start reads it from settings. */
+    fun changeSource(source: CaptureSource) {
+        if (!state.value.isActive) return
+        context.startService(
+            serviceIntent(StreamingService.ACTION_SET_SOURCE).apply {
+                putExtra(StreamingService.EXTRA_CAPTURE_PACKAGE, (source as? CaptureSource.App)?.packageName)
+            },
+        )
+    }
+
     /** Takes a playing or failed receiver out; the session ends with the last. */
     fun remove(receiverId: String) {
         context.startService(

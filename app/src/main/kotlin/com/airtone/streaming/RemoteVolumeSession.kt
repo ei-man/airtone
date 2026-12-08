@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
 class RemoteVolumeSession(
     context: Context,
     /** What is captured: "All audio" or the app's name. */
-    private val title: String,
+    private var title: String,
     label: String,
     initialLevel: Int,
     private val onStopRequested: () -> Unit,
@@ -102,6 +102,14 @@ class RemoteVolumeSession(
         currentLabel = label
         runCatching { session.setMetadata(metadataFor(label)) }
             .onFailure { Log.w(TAG, "could not rename the media session", it) }
+    }
+
+    /** Follows a change of what is captured. */
+    fun updateTitle(title: String) {
+        if (title == this.title) return
+        this.title = title
+        runCatching { session.setMetadata(metadataFor(currentLabel)) }
+            .onFailure { Log.w(TAG, "could not retitle the media session", it) }
     }
 
     /**
