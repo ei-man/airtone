@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.airtone.capture.CaptureSource
 import com.airtone.model.Fix
 import com.airtone.model.AudioCodec
 import com.airtone.model.Capabilities
@@ -168,16 +167,12 @@ private fun sampleControls(case: SpeakerListCase) = SpeakerControls(
     onInspect = {},
 )
 
-/** EMPTY stands in for a first run. */
+/** EMPTY stands in for a first run, which captures all audio. */
 private fun sampleCaptureSource(case: SpeakerListCase) = CaptureSourceControls(
     visible = true,
-    asksConsent = true,
-    selected = if (case == SpeakerListCase.EMPTY) null else CaptureSource.App(MUSIC_APP),
-    lastAppPackage = if (case == SpeakerListCase.EMPTY) null else MUSIC_APP,
-    lastAppLabel = if (case == SpeakerListCase.EMPTY) null else "Music app",
-    locked = sessionFor(case).isActive,
-    onSelect = {},
-    onChooseApp = {},
+    label = if (case == SpeakerListCase.EMPTY) "All audio" else "Music app",
+    isApp = case != SpeakerListCase.EMPTY,
+    onOpen = {},
 )
 
 private fun receiversFor(case: SpeakerListCase) = when (case) {
@@ -270,7 +265,6 @@ private fun active(vararg statuses: ReceiverStatus) = SessionState.Active(
     sampleRate = 44100,
 )
 
-private const val MUSIC_APP = "com.example.music"
 
 private val GYM = receiver("Gym", model = "One", dlna = true)
 private val TV = dlnaReceiver("TV")

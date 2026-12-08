@@ -104,7 +104,7 @@ class SwitchReceiverActivity : ComponentActivity() {
                         },
                     )
 
-                    val capture = captureSourceControls(launch, streaming = controls.session.isActive)
+                    val capture = captureSourceControls(launch)
 
                     if (picking) {
                         SwitchPanel(
@@ -174,9 +174,7 @@ internal fun SwitchPanelContent(
                 )
             }
             Spacer(Modifier.height(16.dp))
-            if (!capture.locked) {
-                CaptureSourceRow(capture, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp))
-            }
+            CaptureSourceRow(capture, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp))
             SessionErrorCard(
                 controls = controls,
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
