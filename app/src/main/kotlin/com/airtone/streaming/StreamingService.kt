@@ -827,6 +827,14 @@ class StreamingService : Service() {
         // From when the link died: closing the dead session can take a TEARDOWN timeout.
         val window = settings.blockingRead(settings.reconnectWindow)
         val deadline = window.seconds?.let { SystemClock.elapsedRealtime() + it * 1_000L }
+        if (deadline != null) {
+            val shown = synchronized(this) {
+                val stage = link.stage as? ReceiverStatus.Stage.Reconnecting
+                if (isCurrent(link) && stage != null) link.stage = stage.copy(givesUpAt = deadline)
+                stage != null
+            }
+            if (shown) publish()
+        }
 
         // Free the dead session's sockets first; its TEARDOWN failing is expected.
         runCatching { link.session?.close() }

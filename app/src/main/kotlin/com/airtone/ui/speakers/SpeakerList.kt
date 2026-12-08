@@ -1,5 +1,6 @@
 package com.airtone.ui.speakers
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -51,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -410,6 +412,7 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
         intent = intent,
         compatible = compatible,
         showTechnicalDetails = controls.showTechnicalDetails,
+        now = rememberClock(ticking = (status?.stage as? ReceiverStatus.Stage.Reconnecting)?.givesUpAt != null),
     )
     val failed = status?.stage is ReceiverStatus.Stage.Failed || intent == RowIntent.RETRY
 
@@ -876,11 +879,12 @@ private fun subtitleFor(
     intent: RowIntent,
     compatible: Boolean,
     showTechnicalDetails: Boolean,
+    now: Long,
 ): String? {
     val caps = receiver.capabilities
     val state = when {
         !receiver.isSupported -> receiver.unsupportedReason
-        status != null -> memberWord(status)
+        status != null -> memberWord(status, now)
         intent == RowIntent.PASSWORD -> "Needs a password"
         intent == RowIntent.RETRY -> "Didn't connect. Turn it on to try again."
         !compatible -> "Cannot play at the same time as the others"
@@ -903,11 +907,35 @@ private fun subtitleFor(
     return if (state == null) format else "$state · $format"
 }
 
-private fun memberWord(status: ReceiverStatus): String? = when (val stage = status.stage) {
+private fun memberWord(status: ReceiverStatus, now: Long): String? = when (val stage = status.stage) {
     is ReceiverStatus.Stage.Streaming -> null
     is ReceiverStatus.Stage.Connecting -> "Connecting…"
-    is ReceiverStatus.Stage.Reconnecting -> "Reconnecting…"
+    is ReceiverStatus.Stage.Reconnecting -> stage.givesUpAt
+        ?.let { "Reconnecting… ${timeLeft(it - now)} left" }
+        ?: "Reconnecting…"
     is ReceiverStatus.Stage.Failed -> stage.message
+}
+
+/** "1:24", rounded up so it never reads 0:00 while still trying. */
+private fun timeLeft(millis: Long): String {
+    val seconds = ((millis + 999) / 1000).coerceAtLeast(1)
+    val hours = seconds / 3600
+    val minutes = seconds % 3600 / 60
+    val rest = seconds % 60
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, rest) else "%d:%02d".format(minutes, rest)
+}
+
+/** The `elapsedRealtime` clock, ticking each second while [ticking]. */
+@Composable
+private fun rememberClock(ticking: Boolean): Long {
+    val now by produceState(SystemClock.elapsedRealtime(), ticking) {
+        value = SystemClock.elapsedRealtime()
+        while (ticking) {
+            delay(1000)
+            value = SystemClock.elapsedRealtime()
+        }
+    }
+    return now
 }
 
 private const val FAILURE_LINGER_SECONDS = 15

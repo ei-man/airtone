@@ -1,5 +1,6 @@
 package com.airtone.ui.preview
 
+import android.os.SystemClock
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -197,7 +198,7 @@ private fun sessionFor(case: SpeakerListCase) = when (case) {
         streaming(KITCHEN),
         ReceiverStatus(
             receiver = GYM,
-            stage = ReceiverStatus.Stage.Reconnecting(attempt = 2),
+            stage = ReceiverStatus.Stage.Reconnecting(attempt = 2, givesUpAt = SystemClock.elapsedRealtime() + 84_000),
         ),
         ReceiverStatus(
             receiver = LIVING_ROOM,
