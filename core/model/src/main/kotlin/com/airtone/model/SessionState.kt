@@ -16,9 +16,10 @@ data class ReceiverStatus(
 
         /**
          * The link died and is being rebuilt. Not [Connecting]: the user didn't
-         * ask for this, and should know it is being handled.
+         * ask for this, and should know it is being handled. [givesUpAt] is on
+         * the `elapsedRealtime` clock; null while unknown or with no limit.
          */
-        data class Reconnecting(val attempt: Int) : Stage
+        data class Reconnecting(val attempt: Int, val givesUpAt: Long? = null) : Stage
 
         /**
          * [isBusy]: another device is streaming to it, which the user can act on.
