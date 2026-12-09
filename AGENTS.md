@@ -67,7 +67,8 @@ adb logcat -s AirTone:V             # everything logs under one tag
   build files. Read it before bumping one: CMake stays on 3.x for
   libsamplerate.
 - **Both flavours share one application id.** Debug installs as
-  `com.airtone.debug`, and installing one flavour replaces the other.
+  `com.airtone.debug`, labelled "AirTone dev", beside the release app;
+  installing one flavour replaces the other.
 - **Robolectric runs at `sdk = 36`**, and the unit tests need
   `--add-exports java.base/jdk.internal.access` (in `app/build.gradle.kts`).
 - **Releases: write `changelogs/<versionCode>.txt`, which the stores and the
