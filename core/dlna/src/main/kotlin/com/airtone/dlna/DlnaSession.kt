@@ -5,6 +5,7 @@ import com.airtone.log.ProtocolLog
 import com.airtone.model.AirPlayVolume
 import com.airtone.model.DlnaEndpoint
 import com.airtone.model.Receiver
+import com.airtone.model.ReceiverHungUpException
 import com.airtone.model.ReceiverSession
 import java.io.IOException
 import java.net.DatagramSocket
@@ -27,7 +28,9 @@ import kotlin.random.Random
  * tuned by ear.
  *
  * A ring buffer hands audio to the fetch's thread, which does the blocking
- * writes. A full ring or the watchdog notices a renderer that stopped.
+ * writes. The watchdog notices a renderer that stopped reading or fetching,
+ * and asks it whether it is still there: one that answers chose to stop
+ * (another controller, or its own stop button), a [ReceiverHungUpException].
  */
 class DlnaSession(
     val receiver: Receiver,
@@ -37,14 +40,16 @@ class DlnaSession(
     /** Trim on the leading silence, for the renderer's own latency. */
     initialOffsetMillis: Int = 0,
     /**
-     * Called at most once, when the renderer is lost; the caller reconnects.
-     * Must not block: it can run on the audio thread.
+     * Called at most once, from the watchdog, when the renderer is lost or
+     * hung up; the caller reconnects only the first. Must not block.
      */
     private val onLinkFailure: (Throwable) -> Unit = {},
     /** What the renderer shows as playing: the phone's name. */
     private val title: String = "AirTone",
     /** Shown as the album: what is being captured. */
     private val album: String? = null,
+    /** How long a closed stream may stay closed before the renderer counts as stopped. */
+    private val fetchGraceMillis: Long = FETCH_GRACE_MILLIS,
 ) : ReceiverSession {
 
     private val endpoint: DlnaEndpoint =
@@ -79,6 +84,8 @@ class DlnaSession(
 
     @Volatile private var running = false
     @Volatile private var fetchLostAtNanos = 0L
+    /** The ring filled while a fetch was open: the renderer stopped reading. */
+    @Volatile private var stalled = false
     private val linkLost = AtomicBoolean()
     private var watchdog: Thread? = null
     private var token: String? = null
@@ -147,9 +154,7 @@ class DlnaSession(
             nextTimestamp = rtpTimestamp + frames
             if (writePos - readPos + bytes > ring.size) {
                 // A renderer that stopped reading: paused, or gone with the socket open.
-                if (activeFetch != 0) {
-                    reportLinkFailure(IOException("${receiver.displayName} stopped reading the stream"))
-                }
+                if (activeFetch != 0) stalled = true
                 return
             }
             var at = (writePos % ring.size).toInt()
@@ -214,6 +219,7 @@ class DlnaSession(
         }
         superseded?.close()
         fetchLostAtNanos = 0L
+        stalled = false
         val fetchedAtNanos = System.nanoTime()
         val range = connection.headers["range"]?.let { ", range $it" }.orEmpty()
         log.log(LogCategory.HTTP, "${receiver.displayName} fetched the stream (#$serial$range)")
@@ -293,7 +299,7 @@ class DlnaSession(
         }
     }
 
-    /** A renderer that closed the stream gets a moment to reopen it before the link counts as lost. */
+    /** A renderer that closed the stream gets a moment to reopen it before it counts as stopped. */
     private fun watch() {
         while (running) {
             try {
@@ -302,12 +308,23 @@ class DlnaSession(
                 return
             }
             val lostAt = fetchLostAtNanos
-            if (lostAt != 0L && System.nanoTime() - lostAt > FETCH_GRACE_MILLIS * 1_000_000L) {
-                reportLinkFailure(IOException("${receiver.displayName} stopped fetching the stream"))
-                return
+            val stopped = when {
+                stalled -> "stopped reading the stream"
+                lostAt != 0L && System.nanoTime() - lostAt > fetchGraceMillis * 1_000_000L -> "stopped fetching the stream"
+                else -> continue
             }
+            reportLinkFailure(whyStopped(IOException("${receiver.displayName} $stopped")))
+            return
         }
     }
+
+    /** Still answering: it chose to stop. Silent: the link is gone, and a reconnect may bring it back. */
+    private fun whyStopped(stopped: IOException): IOException =
+        if (runCatching { transport.transportInfo() }.isSuccess) {
+            ReceiverHungUpException(receiver.displayName, stopped)
+        } else {
+            stopped
+        }
 
     private fun reportLinkFailure(cause: Throwable) {
         if (!running || !linkLost.compareAndSet(false, true)) return

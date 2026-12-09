@@ -192,12 +192,17 @@ dropped.
   refused (`Capabilities.offersAlac`). DLNA's WAV is the only PCM.
 - **RSA (`et=1`):** no known speaker needs it, so after touching the AirPlay 1
   send path run `ShairportSyncInteropTest`.
-- **Link failures:** a hang-up, a failed send, or two keep-alives in a row
-  without a reply reconnects (`RaopSession.watchLink`). One miss is
-  routine on Wi-Fi. Don't add tolerance for a receiver whose control channel
-  stays dead while audio flows: that was a speaker sharing an access point
-  with the phone, fixed on the network, and staying connected left its volume
-  dead.
+- **Link failures:** a failed send, or two keep-alives in a row without a
+  reply, reconnects (`RaopSession.watchLink`). One miss is routine on Wi-Fi.
+  Don't add tolerance for a receiver whose control channel stays dead while
+  audio flows: that was a speaker sharing an access point with the phone,
+  fixed on the network, and staying connected left its volume dead.
+- **A hang-up is not a link failure.** A receiver closing the connection, or a
+  DLNA renderer that stops fetching but still answers, ends that speaker as
+  `ReceiverHungUpException`, and so does a 453 while reconnecting. That is how
+  shairport-sync and a Sonos One drop a sender another device takes over
+  (`ShairportSyncInteropTest`); reconnecting took the speaker straight back.
+  A speaker that loses power goes silent instead, so it still reconnects.
 - **Never shut down a dispatcher a coroutine may still resume on.**
   `NsdRaopDiscovery` once ran its state on an executor that it shut down with
   `DiscardPolicy`. A probe still connecting when discovery stopped had its

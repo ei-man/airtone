@@ -208,6 +208,8 @@ internal fun SpeakerPreview(receiver: Receiver, controls: SpeakerControls) {
 private enum class RowIntent {
     START,
     RETRY,
+    /** Another device has it: playing here would take it back, which is the user's call. */
+    TAKE_BACK,
     PASSWORD,
     NONE,
 }
@@ -224,6 +226,7 @@ private fun intentFor(
         ?: (session as? SessionState.Failed)?.takeIf { it.receiver?.id == receiver.id }?.failure
     return when {
         failure?.needsPassword == true -> RowIntent.PASSWORD
+        failure?.isBusy == true -> RowIntent.TAKE_BACK
         failure != null -> RowIntent.RETRY
         status != null -> RowIntent.NONE
         else -> RowIntent.START
@@ -352,7 +355,8 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
         showTechnicalDetails = controls.showTechnicalDetails,
         now = rememberClock(ticking = (status?.stage as? ReceiverStatus.Stage.Reconnecting)?.givesUpAt != null),
     )
-    val failed = status?.stage is ReceiverStatus.Stage.Failed || intent == RowIntent.RETRY
+    // Taken over isn't an error: another device has it.
+    val failed = (status?.stage as? ReceiverStatus.Stage.Failed)?.isBusy == false || intent == RowIntent.RETRY
 
     SpeakerListItem(
         itemModifier = Modifier
@@ -670,6 +674,7 @@ private fun subtitleFor(
         status != null -> memberWord(status, now)
         intent == RowIntent.PASSWORD -> "Needs a password"
         intent == RowIntent.RETRY -> "Didn't connect. Turn it on to try again."
+        intent == RowIntent.TAKE_BACK -> "Playing from another device. Tap to play here."
         !compatible -> "Cannot play at the same time as the others"
         receiver.requiresPassword -> "Needs a password"
         else -> null

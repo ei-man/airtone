@@ -1,6 +1,7 @@
 package com.airtone.protocol
 
 import com.airtone.log.ProtocolLog
+import com.airtone.model.ReceiverHungUpException
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
@@ -99,7 +100,7 @@ class RaopSessionTest {
     }
 
     @Test
-    fun `the receiver hanging up is a link failure`() {
+    fun `the receiver hanging up ends the session as hung up`() {
         val fake = fake()
         val session = session(fake, quick)
         session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
@@ -107,7 +108,7 @@ class RaopSessionTest {
         fake.hangUp()
 
         eventually { failures.isNotEmpty() }
-        assertTrue(failures.single() is ControlChannelClosedException)
+        assertTrue(failures.single() is ReceiverHungUpException)
     }
 
     @Test

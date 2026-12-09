@@ -4,10 +4,12 @@ import com.airtone.dlna.DlnaSession
 import com.airtone.model.ReceiverStatus.Stage
 import com.airtone.model.ReconnectWindow
 import com.airtone.model.Receiver
+import com.airtone.model.ReceiverHungUpException
 import com.airtone.model.ReceiverSession
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
 import com.airtone.protocol.AuthenticationException
+import com.airtone.protocol.ReceiverBusyException
 import com.airtone.protocol.RtpClock
 import com.airtone.protocol.SinkGroup
 import java.util.concurrent.atomic.AtomicReference
@@ -37,9 +39,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * ```
  * Connecting ─ok─▶ Streaming ─link lost─▶ Reconnecting ─ok─▶ Streaming
- *     │                                        │
- *     └─failed─▶ Failed ◀──window ran out──────┘
+ *     │                  │                     │
+ *     └─failed─▶ Failed ◀┴─hung up   window ran out, or busy
  * ```
+ *
+ * A speaker that hangs up ([ReceiverHungUpException]) or answers busy is let
+ * go: another device took it, and reconnecting would take it back.
  *
  * One coroutine per speaker walks it, so its state is never assembled from
  * flags. Removing a speaker cancels that coroutine, which leaves the group and
@@ -237,11 +242,16 @@ class SpeakerGroup(
         }
         while (true) {
             val cause = lost.await()
+            val dead = session.value
+            session.value = null
+            if (cause is ReceiverHungUpException) {
+                dead?.let { leaveAndClose(it) }
+                fail(explain(receiver, cause))
+                return
+            }
             log("reconnecting to ${receiver.displayName}: ${cause.message}")
             val window = reconnectWindow()
             stage = Stage.Reconnecting(attempt = reconnects + 1, givesUpAt = window.seconds?.let { now() + it * 1_000 })
-            val dead = session.value
-            session.value = null
             publish()
             val leftAt = dead?.let { leaveAndClose(it) }
 
@@ -273,11 +283,12 @@ class SpeakerGroup(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: AuthenticationException) {
-                // Retrying can't fix a password; asking can.
-                fail(explain(receiver, e))
-                return null
             } catch (e: Exception) {
+                // Retrying can't fix a password, nor take back a speaker another device took meanwhile.
+                if (e is AuthenticationException || e is ReceiverBusyException || e is ReceiverHungUpException) {
+                    fail(explain(receiver, e))
+                    return null
+                }
                 log("reconnect attempt $attempt failed: ${e.message}; retrying in ${backoff}ms")
             }
             withTimeoutOrNull(backoff) { networkUp.first { it != seen } }

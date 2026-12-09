@@ -1,6 +1,7 @@
 package com.airtone.protocol
 
 import com.airtone.model.Fix
+import com.airtone.model.ReceiverHungUpException
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -55,8 +56,8 @@ object RaopFailure {
         is ControlChannelSilentException ->
             Explanation("$receiverName stopped responding. Check it is switched on and on this Wi-Fi.")
 
-        is ControlChannelClosedException ->
-            Explanation("$receiverName closed the connection.")
+        is ReceiverHungUpException ->
+            Explanation("Another device took over $receiverName, or it was stopped there.")
 
         is SocketTimeoutException ->
             Explanation("$receiverName did not answer. Check it is switched on and on this Wi-Fi.")

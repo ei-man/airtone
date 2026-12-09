@@ -6,9 +6,11 @@ import com.airtone.model.Capabilities
 import com.airtone.model.DlnaEndpoint
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
+import com.airtone.model.ReceiverHungUpException
 import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -203,5 +205,37 @@ class DlnaSessionTest {
         assertEquals(48000, session.sampleRate)
         session.close()
         assertTrue(renderer.fetchDone.await(2, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `a renderer that stops fetching but still answers has hung up`() {
+        val failures = streamUntilTheRendererLetsGo(answersAfterwards = true)
+        assertTrue(failures.single() is ReceiverHungUpException)
+        assertTrue("asked whether it is still there", "GetTransportInfo" in renderer.actions)
+    }
+
+    @Test
+    fun `a renderer that stops fetching and answering is a lost link`() {
+        val failures = streamUntilTheRendererLetsGo(answersAfterwards = false)
+        assertFalse(failures.single() is ReceiverHungUpException)
+    }
+
+    /** Fetches the leading silence only, then closes the stream, as one told to play something else does. */
+    private fun streamUntilTheRendererLetsGo(answersAfterwards: Boolean): List<Throwable> {
+        val failures = CopyOnWriteArrayList<Throwable>()
+        val session = DlnaSession(receiver(), server, 44_100, log, onLinkFailure = { failures += it }, fetchGraceMillis = 200)
+        renderer.wanted = 1_000
+        session.open(groupTimestamp = 0, groupLatencyFrames = 4_410, initialVolumeLevel = 10)
+        assertTrue(renderer.fetchDone.await(2, TimeUnit.SECONDS))
+        if (!answersAfterwards) renderer.stop()
+
+        val pcm = ShortArray(352 * 2)
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (failures.isEmpty() && System.nanoTime() < deadline) {
+            session.sendFrames(pcm, 352, session.nextTimestamp)
+            Thread.sleep(8)
+        }
+        session.close()
+        return failures
     }
 }
