@@ -43,6 +43,7 @@ import com.airtone.log.LogCategory
 import com.airtone.model.AirPlayVersion
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
+import com.airtone.model.ReceiverHungUpException
 import com.airtone.model.ReceiverSession
 import com.airtone.model.ReceiverStats
 import com.airtone.model.ReceiverStatus.Stage
@@ -530,7 +531,7 @@ class StreamingService : Service() {
         return Stage.Failed(
             message = explained.message,
             technicalDetail = cause.toString(),
-            isBusy = cause is ReceiverBusyException,
+            isBusy = cause is ReceiverBusyException || cause is ReceiverHungUpException,
             needsPassword = cause is AuthenticationException,
             fix = explained.fix,
         )

@@ -15,6 +15,11 @@ class AvTransport(private val soap: SoapClient, private val controlUrl: String) 
         call("Stop")
     }
 
+    /** Whether it answers is all that is read; the state itself varies too much between renderers. */
+    fun transportInfo() {
+        call("GetTransportInfo")
+    }
+
     private fun call(action: String, vararg arguments: Pair<String, String>) =
         soap.call(controlUrl, SERVICE, action, listOf("InstanceID" to "0", *arguments))
 

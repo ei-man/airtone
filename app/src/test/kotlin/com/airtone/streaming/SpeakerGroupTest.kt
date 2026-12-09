@@ -118,18 +118,55 @@ class SpeakerGroupTest {
     }
 
     @Test
-    fun `a speaker that hangs up reconnects by itself`() {
+    fun `a speaker that stops answering reconnects by itself`() {
         val fake = fake()
         speakers.add(fake.receiver)
         eventually { stageOf(fake) == Stage.Streaming }
 
-        fake.hangUp()
+        fake.answersRtsp = false
+        eventually { stageOf(fake) is Stage.Reconnecting }
+        fake.answersRtsp = true
 
         eventually { fake.methods.count { it == "RECORD" } == 2 }
         eventually { stageOf(fake) == Stage.Streaming }
         assertEquals(1, member(fake).reconnects)
         val before = fake.audioPackets.size
         eventually { fake.audioPackets.size > before + 20 }
+    }
+
+    @Test
+    fun `a speaker another device takes over is let go, the other plays on`() {
+        val stays = fake()
+        val taken = fake()
+        speakers.add(stays.receiver)
+        speakers.add(taken.receiver)
+        eventually { stageOf(stays) == Stage.Streaming && stageOf(taken) == Stage.Streaming }
+
+        taken.hangUp()
+
+        eventually { stageOf(taken) is Stage.Failed }
+        Thread.sleep(500)
+        assertEquals("never takes it back", 1, taken.methods.count { it == "ANNOUNCE" })
+        assertEquals(Stage.Streaming, stageOf(stays))
+        assertNull(ended.get())
+    }
+
+    @Test
+    fun `a speaker found busy on reconnecting is let go`() {
+        val fake = fake()
+        speakers.add(fake.receiver)
+        eventually { stageOf(fake) == Stage.Streaming }
+
+        fake.answersRtsp = false
+        eventually { stageOf(fake) is Stage.Reconnecting }
+        fake.busy = true
+        fake.answersRtsp = true
+
+        eventually { stageOf(fake) is Stage.Failed }
+        val attempts = fake.methods.size
+        Thread.sleep(1_000)
+        assertEquals("stops trying", attempts, fake.methods.size)
+        assertTrue(ended.get() is SessionState.Failed)
     }
 
     @Test
@@ -141,7 +178,7 @@ class SpeakerGroupTest {
         speakers.add(goes.receiver)
         eventually { stageOf(stays) == Stage.Streaming && stageOf(goes) == Stage.Streaming }
 
-        goes.close()
+        goes.answersRtsp = false
 
         eventually { stageOf(goes) is Stage.Reconnecting }
         val countdown = stageOf(goes) as Stage.Reconnecting

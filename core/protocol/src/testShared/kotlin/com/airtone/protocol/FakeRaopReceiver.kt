@@ -17,8 +17,8 @@ import kotlin.concurrent.thread
 /**
  * An AirPlay 1 receiver on loopback, for driving a real [RaopSession] in a JVM
  * test. It answers the handshake, records every RTSP request and audio packet,
- * and can misbehave on demand: stop answering RTSP, hang up, ask for a packet
- * again, or query the sender's clock.
+ * and can misbehave on demand: stop answering RTSP, hang up, turn senders away
+ * as busy, ask for a packet again, or query the sender's clock.
  *
  * Packets are decoded here from their byte offsets rather than through
  * [RaopPackets], so a mistake there is not mirrored on both sides.
@@ -47,6 +47,9 @@ class FakeRaopReceiver(private val audioLatency: Int? = null) : AutoCloseable {
 
     /** False to keep reading RTSP requests but never answer them. */
     @Volatile var answersRtsp = true
+
+    /** True to answer every request 453, as a receiver another device holds does. */
+    @Volatile var busy = false
 
     @Volatile private var connection: Socket? = null
     @Volatile private var senderControl: InetSocketAddress? = null
@@ -138,6 +141,11 @@ class FakeRaopReceiver(private val audioLatency: Int? = null) : AutoCloseable {
                 val method = requestLine.substringBefore(' ')
                 requests += Request(method, headers, body)
                 if (!answersRtsp) continue
+                if (busy) {
+                    output.write("RTSP/1.0 453 Not Enough Bandwidth\r\nCSeq: ${headers["cseq"]}\r\n\r\n".toByteArray())
+                    output.flush()
+                    continue
+                }
 
                 val reply = StringBuilder("RTSP/1.0 200 OK\r\nCSeq: ${headers["cseq"]}\r\nServer: AirTunes/366.0\r\n")
                 when (method) {

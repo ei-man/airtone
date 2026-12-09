@@ -2,6 +2,7 @@ package com.airtone.protocol
 
 import com.airtone.log.ProtocolLog
 import com.airtone.model.Receiver
+import com.airtone.model.ReceiverHungUpException
 import com.airtone.model.TxtRecordParser
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -22,6 +23,7 @@ import org.junit.Test
 /**
  * Streams a tone to shairport-sync in Docker and checks the tone comes out of
  * its decoder: the one test that proves a receiver *plays* what AirTone sends.
+ * Also checks how it drops a sender another device takes the speaker from.
  *
  * shairport-sync is lenient, so this says nothing about stricter receivers.
  * AirPlay 1 only: the image's AirPlay 2 needs PTP. The ALAC is escape frames
@@ -43,7 +45,82 @@ class ShairportSyncInteropTest {
     @Test
     fun anRsaEncryptedToneComesOutOfTheDecoder() = assertToneComesOut(SHAIRPORT_TXT + ("et" to "1"))
 
-    private fun assertToneComesOut(txt: Map<String, String>) {
+
+    /**
+     * Another sender taking the speaker over closes our connection, the same
+     * as Sonos does over AirPlay 2: the session ends as hung up, which the
+     * group lets go rather than taking back.
+     */
+    @Test
+    fun aSenderTakingOverEndsTheSessionAsHungUp() = withShairport(SESSION_INTERRUPTIBLE) { receiver, _, log ->
+        val failures = CopyOnWriteArrayList<Throwable>()
+        val ours = session(receiver, log, failures, LinkTimings(keepAliveIntervalMillis = 200, rtspReadTimeoutMillis = 2_000))
+        val theirs = session(receiver, log, CopyOnWriteArrayList())
+        try {
+            ours.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 20)
+            streamTone(ours, seconds = 1)
+            theirs.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 20)
+            val deadline = System.currentTimeMillis() + 5_000
+            while (failures.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(50)
+            assertTrue("ended with $failures", failures.singleOrNull() is ReceiverHungUpException)
+        } finally {
+            theirs.close()
+            ours.close()
+        }
+    }
+
+    private fun assertToneComesOut(txt: Map<String, String>) = withShairport(txt = txt) { receiver, pcm, log ->
+        val failures = CopyOnWriteArrayList<Throwable>()
+        val session = session(receiver, log, failures)
+        try {
+            // Full volume, so the tone comes out at the level it went in.
+            session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 100)
+            streamTone(session, seconds = TONE_SECONDS)
+            // The receiver is still playing the last buffer depth of it.
+            Thread.sleep(session.targetLatencyFrames * 1000L / SAMPLE_RATE + 500)
+        } finally {
+            session.close()
+        }
+        assertTrue("link failed: $failures", failures.isEmpty())
+        assertTrue("the receiver never queried our clock", session.timingRequests > 0)
+
+        val left = leftChannel(pcm())
+        val loud = left.indices.filter { abs(left[it]) > AMPLITUDE / 2 }
+        assertTrue("no tone came out of the decoder", loud.isNotEmpty())
+
+        // The middle second of what played, clear of the fade in and out.
+        val playedSeconds = (loud.last() - loud.first()).toDouble() / SAMPLE_RATE
+        assertTrue("played ${"%.2f".format(playedSeconds)} s of a $TONE_SECONDS s tone", playedSeconds > TONE_SECONDS - 1)
+        val middle = (loud.first() + loud.last()) / 2
+        val second = left.copyOfRange(middle - SAMPLE_RATE / 2, middle + SAMPLE_RATE / 2)
+        val crossings = second.toList().zipWithNext().count { (a, b) -> (a < 0) != (b < 0) }
+        assertEquals("frequency", TONE_HZ.toDouble(), crossings / 2.0, 3.0)
+        val peak = second.maxOf { abs(it) }
+        assertEquals("level", AMPLITUDE, peak.toDouble(), AMPLITUDE * 0.1)
+    }
+
+    private fun session(
+        receiver: Receiver,
+        log: ProtocolLog,
+        failures: MutableList<Throwable>,
+        linkTimings: LinkTimings = LinkTimings(),
+    ) = RaopSession(
+        receiver = receiver,
+        log = log,
+        onLinkFailure = { failures += it },
+        encoderFactory = { _ -> UncompressedAlacEncoder() },
+        linkTimings = linkTimings,
+    )
+
+    /**
+     * Runs [block] against a fresh shairport-sync, configured with [extraConf].
+     * `pcm()` is what its decoder has put out, complete once [block] returns.
+     */
+    private fun withShairport(
+        extraConf: String = "",
+        txt: Map<String, String> = SHAIRPORT_TXT,
+        block: (Receiver, pcm: () -> ByteArray, ProtocolLog) -> Unit,
+    ) {
         assumeTrue("set AIRTONE_SHAIRPORT to run", System.getenv("AIRTONE_SHAIRPORT") != null)
 
         val dir = Files.createTempDirectory("shairport-interop").toFile()
@@ -58,7 +135,7 @@ class ShairportSyncInteropTest {
               udp_port_range = 10;
               output_backend = "stdout";
             };
-            """.trimIndent(),
+            """.trimIndent() + "\n" + extraConf,
         )
 
         val pcm = ByteArrayOutputStream()
@@ -70,50 +147,28 @@ class ShairportSyncInteropTest {
         val reader = thread(isDaemon = true) { container.inputStream.copyTo(pcm) }
 
         val log = ProtocolLog(dir)
-        val failures = CopyOnWriteArrayList<Throwable>()
-        try {
-            awaitAdvertised(receiverLog)
-            val session = RaopSession(
-                receiver = Receiver(
-                    id = "AABBCCDDEEFF@AirTone interop", name = "AirTone interop",
-                    host = "127.0.0.1", port = rtspPort,
-                    capabilities = TxtRecordParser.parse(txt), lastSeenAtMillis = 0,
-                ),
-                log = log,
-                onLinkFailure = { failures += it },
-                encoderFactory = { _ -> UncompressedAlacEncoder() },
-            )
-            try {
-                // Full volume, so the tone comes out at the level it went in.
-                session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 100)
-                streamTone(session, seconds = TONE_SECONDS)
-                // The receiver is still playing the last buffer depth of it.
-                Thread.sleep(session.targetLatencyFrames * 1000L / SAMPLE_RATE + 500)
-            } finally {
-                session.close()
-            }
-            assertTrue("link failed: $failures", failures.isEmpty())
-            assertTrue("the receiver never queried our clock", session.timingRequests > 0)
-        } finally {
+        var stopped = false
+        fun stop() {
+            if (stopped) return
+            stopped = true
             ProcessBuilder("docker", "stop", "-t", "1", name).start().waitFor(20, TimeUnit.SECONDS)
             container.waitFor(20, TimeUnit.SECONDS)
             reader.join(5_000)
+        }
+        try {
+            awaitAdvertised(receiverLog)
+            val receiver = Receiver(
+                id = "AABBCCDDEEFF@AirTone interop", name = "AirTone interop",
+                host = "127.0.0.1", port = rtspPort,
+                capabilities = TxtRecordParser.parse(txt), lastSeenAtMillis = 0,
+            )
+            block(receiver, { stop(); pcm.toByteArray() }, log)
+        } catch (e: AssertionError) {
+            throw AssertionError("${e.message}; see ${receiverLog.path}", e)
+        } finally {
+            stop()
             log.close()
         }
-
-        val left = leftChannel(pcm.toByteArray())
-        val loud = left.indices.filter { abs(left[it]) > AMPLITUDE / 2 }
-        assertTrue("no tone came out of the decoder; see ${receiverLog.path}", loud.isNotEmpty())
-
-        // The middle second of what played, clear of the fade in and out.
-        val playedSeconds = (loud.last() - loud.first()).toDouble() / SAMPLE_RATE
-        assertTrue("played ${"%.2f".format(playedSeconds)} s of a $TONE_SECONDS s tone", playedSeconds > TONE_SECONDS - 1)
-        val middle = (loud.first() + loud.last()) / 2
-        val second = left.copyOfRange(middle - SAMPLE_RATE / 2, middle + SAMPLE_RATE / 2)
-        val crossings = second.toList().zipWithNext().count { (a, b) -> (a < 0) != (b < 0) }
-        assertEquals("frequency", TONE_HZ.toDouble(), crossings / 2.0, 3.0)
-        val peak = second.maxOf { abs(it) }
-        assertEquals("level", AMPLITUDE, peak.toDouble(), AMPLITUDE * 0.1)
     }
 
     private fun streamTone(session: RaopSession, seconds: Int) {
@@ -177,6 +232,9 @@ class ShairportSyncInteropTest {
                 "dbus-uuidgen --ensure; dbus-daemon --system; avahi-daemon --daemonize --no-chroot >&2; " +
                 "while [ ! -f /var/run/avahi-daemon/pid ]; do sleep 0.1; done; " +
                 "exec shairport-sync -c /conf/shairport-sync.conf -vv"
+
+        /** Off by default: a second sender is turned away instead. */
+        const val SESSION_INTERRUPTIBLE = "sessioncontrol = { allow_session_interruption = \"yes\"; };"
 
         /** What shairport-sync advertises for AirPlay 1. */
         val SHAIRPORT_TXT = mapOf(

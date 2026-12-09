@@ -6,6 +6,7 @@ import com.airtone.model.AirPlayVersion
 import com.airtone.model.AirPlayVolume
 import com.airtone.model.EncryptionType
 import com.airtone.model.Receiver
+import com.airtone.model.ReceiverHungUpException
 import com.airtone.model.ReceiverSession
 import java.io.IOException
 import java.net.DatagramSocket
@@ -467,9 +468,10 @@ class RaopSession(
 
     /**
      * Keeps the RTSP session alive, and watches the link. One missed reply is
-     * routine on Wi-Fi; [KEEP_ALIVE_FAILURES_BEFORE_LOST] in a row, or the
-     * receiver closing the connection, is a lost link, and the caller
-     * reconnects. That also restores volume, which travels on this channel.
+     * routine on Wi-Fi; [KEEP_ALIVE_FAILURES_BEFORE_LOST] in a row is a lost
+     * link, and the caller reconnects, which also restores volume. The
+     * receiver closing the connection is a [ReceiverHungUpException]: that is
+     * how shairport-sync and Sonos drop a sender another device took over.
      */
     private fun watchLink(intervalMillis: Long, probe: RtspClient.() -> Unit) {
         var consecutiveFailures = 0
@@ -484,7 +486,7 @@ class RaopSession(
                     consecutiveFailures++
                     log.log(LogCategory.RTSP, "keep-alive failed ($consecutiveFailures): ${error.message}")
                     when {
-                        client.closedByReceiver -> reportLinkLost(ControlChannelClosedException(receiver.displayName, error))
+                        client.closedByReceiver -> reportLinkLost(ReceiverHungUpException(receiver.displayName, error))
                         consecutiveFailures >= KEEP_ALIVE_FAILURES_BEFORE_LOST ->
                             reportLinkLost(ControlChannelSilentException(receiver.displayName))
                     }

@@ -22,7 +22,7 @@ data class ReceiverStatus(
         data class Reconnecting(val attempt: Int, val givesUpAt: Long? = null) : Stage
 
         /**
-         * [isBusy]: another device is streaming to it, which the user can act on.
+         * [isBusy]: another device is streaming to it, or took it over, which the user can act on.
          * [technicalDetail] is the exception text, shown only in Detailed mode.
          */
         data class Failed(

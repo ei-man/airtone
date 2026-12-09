@@ -31,10 +31,6 @@ class ReceiverUnreachableException(receiverName: String, cause: Throwable) :
 class ControlChannelSilentException(receiverName: String) :
     Exception("$receiverName stopped answering")
 
-/** The receiver closed or reset the control connection mid-stream. */
-class ControlChannelClosedException(receiverName: String, cause: Throwable) :
-    Exception("$receiverName closed the control connection", cause)
-
 data class ServerPorts(val audio: Int, val control: Int, val timing: Int)
 
 data class RtspResponse(
