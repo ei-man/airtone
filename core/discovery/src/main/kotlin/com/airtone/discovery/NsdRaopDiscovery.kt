@@ -64,7 +64,7 @@ class NsdRaopDiscovery(
         // back after the flow has closed, and a probe cut off mid-connect must
         // be able to resume here to finish. A shut-down executor that dropped
         // that resumption left the flow unable to complete, so discovery never
-        // restarted while the app ran (2026-11-10).
+        // restarted while the app ran.
         val stateDispatcher = Dispatchers.Default.limitedParallelism(1, "raop-discovery")
         val executor = stateDispatcher.asExecutor()
         // Callbacks the platform delivers after close must not track anything.

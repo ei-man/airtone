@@ -9,6 +9,9 @@
 
   airtone-device holds facts about this phone, such as whether the Quick
   Settings tile is in its shade, which are wrong on another phone.
+
+  logs/ holds up to 50 MB of LAN addresses and session diagnostics specific to
+  this phone, with no place in another phone's backup.
 -->
 <data-extraction-rules>
     <cloud-backup>

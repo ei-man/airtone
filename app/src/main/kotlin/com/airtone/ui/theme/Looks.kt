@@ -329,6 +329,7 @@ private fun scheme(
     muted: Color,
     accent: Color,
     onAccent: Color,
+    // Kept opaque even when chips are text/outlined: maps to secondaryContainer, which paints FilledTonalButton.
     chip: Color,
     onChip: Color,
     track: Color,
