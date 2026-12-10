@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
 /** Bar icons to suit the app's theme, which the settings can set apart from the phone's. */
 @Composable
 private fun SystemBarIcons() {
+    // LocalActivity directly: LocalContext can wrap a ContextWrapper and break the cast, leaving bar icons unstyled.
     val activity = LocalActivity.current as? ComponentActivity ?: return
     val dark = LocalLook.current.dark
     DisposableEffect(dark) {
