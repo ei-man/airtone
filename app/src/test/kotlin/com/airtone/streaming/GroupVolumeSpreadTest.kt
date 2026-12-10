@@ -1,6 +1,7 @@
 package com.airtone.streaming
 
 import androidx.test.core.app.ApplicationProvider
+import com.airtone.model.AirPlayVolume
 import com.airtone.model.AudioCodec
 import com.airtone.model.Capabilities
 import com.airtone.model.EncryptionType
@@ -107,6 +108,41 @@ class GroupVolumeSpreadTest {
 
         assertEquals(emptyMap<String, Int>(), levels())
     }
+
+    @Test
+    fun `untouched speakers count at default level in group level and relative moves`() {
+        controller.update(
+            SessionState.Active(
+                receivers = listOf(
+                    ReceiverStatus(GYM, ReceiverStatus.Stage.Streaming),
+                    ReceiverStatus(KITCHEN, ReceiverStatus.Stage.Streaming),
+                ),
+                bufferFrames = 88_000,
+                sampleRate = 44_100,
+            ),
+        )
+        controller.setVolume(GYM.id, 80)
+        // KITCHEN has never been touched, so it stands at AirPlayVolume.DEFAULT_LEVEL (20).
+        val expectedMean = (80 + AirPlayVolume.DEFAULT_LEVEL) / 2
+        assertEquals(expectedMean, StreamingController.groupLevel(controller.state.value, levels()))
+
+        controller.setGroupVolume(expectedMean - 2, scale = true)
+
+        assertEquals(78, controller.levelFor(GYM.id))
+        assertEquals(AirPlayVolume.DEFAULT_LEVEL - 2, controller.levelFor(KITCHEN.id))
+    }
+
+    @Test
+    fun `dragging one speaker out of same level clears remembered spread`() {
+        playing(GYM to 30, KITCHEN to 50)
+        controller.setGroupVolumeSpread(scale = false) // both at 40; offsets ±10 saved
+        val broke = controller.setVolumeFromSlider(GYM.id, 70, scaleVolume = false)
+
+        assertEquals(true, broke)
+        controller.setGroupVolumeSpread(scale = true)
+        assertEquals(70, levels()[GYM.id])
+        assertEquals(40, levels()[KITCHEN.id])
+    }
 }
 
 private fun receiver(name: String) = Receiver(
@@ -121,7 +157,6 @@ private fun receiver(name: String) = Receiver(
         requiresPassword = false,
         model = "One",
     ),
-    lastSeenAtMillis = 0L,
 )
 
 private val GYM = receiver("Gym")

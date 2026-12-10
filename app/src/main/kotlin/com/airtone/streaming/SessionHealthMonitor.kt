@@ -102,8 +102,12 @@ class SessionHealthMonitor(
     fun stop() {
         if (!running) return
         running = false
-        worker?.interrupt()
+        val thread = worker
         worker = null
+        thread?.interrupt()
+        if (thread != null && thread != Thread.currentThread()) {
+            runCatching { thread.join(1_000) }
+        }
 
         val elapsedSeconds = (SystemClock.elapsedRealtime() - startElapsedMillis) / 1000
         val reading = sample(elapsedSeconds)

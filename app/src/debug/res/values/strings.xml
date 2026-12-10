@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Debug installs beside the release app (com.airtone.debug); the label tells them apart. -->
-    <string name="app_name">AirTone dev</string>
-</resources>

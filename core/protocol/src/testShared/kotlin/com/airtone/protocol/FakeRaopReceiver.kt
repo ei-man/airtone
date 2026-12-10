@@ -68,7 +68,6 @@ class FakeRaopReceiver(private val audioLatency: Int? = null) : AutoCloseable {
             capabilities = TxtRecordParser.parse(
                 mapOf("cn" to "1", "et" to "0", "tp" to "UDP", "md" to "0,1,2", "ch" to "2", "sr" to "44100", "ss" to "16"),
             ),
-            lastSeenAtMillis = 0,
         )
 
     init {
@@ -138,11 +137,18 @@ class FakeRaopReceiver(private val audioLatency: Int? = null) : AutoCloseable {
                 var read = 0
                 while (read < body.size) read += input.read(body, read, body.size - read).also { if (it < 0) return@use }
 
-                val method = requestLine.substringBefore(' ')
+                val parts = requestLine.split(' ')
+                val method = parts[0]
+                val uri = parts.getOrElse(1) { "" }
                 requests += Request(method, headers, body)
                 if (!answersRtsp) continue
                 if (busy) {
                     output.write("RTSP/1.0 453 Not Enough Bandwidth\r\nCSeq: ${headers["cseq"]}\r\n\r\n".toByteArray())
+                    output.flush()
+                    continue
+                }
+                if (method == "GET" && uri == "/info") {
+                    output.write("RTSP/1.0 501 Not Implemented\r\nCSeq: ${headers["cseq"]}\r\n\r\n".toByteArray())
                     output.flush()
                     continue
                 }

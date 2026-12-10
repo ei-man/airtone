@@ -104,7 +104,15 @@ internal object Looks {
             backdrop = listOf(SolidColor(scheme.background)),
             card = panel,
             cardShape = RoundedCornerShape(22.dp),
-            active = scheme.copy(onSecondaryContainer = if (dark) green else Color(0xFF096B33)),
+            active = if (dark) {
+                scheme.copy(onSecondaryContainer = green)
+            } else {
+                scheme.copy(
+                    primary = Color(0xFF096B33),
+                    onPrimary = Color.White,
+                    onSecondaryContainer = Color(0xFF096B33),
+                )
+            },
             activeFill = CornerGlow(
                 0f to green.copy(alpha = if (dark) 0.28f else 0.30f),
                 0.55f to lerp(panel, green, if (dark) 0.06f else 0.08f),
@@ -168,10 +176,15 @@ internal object Looks {
         )
         // The playing card is the other brightness: ink on paper, paper at night.
         val scheme = if (dark) night else light
-        val active = if (dark) light.copy(surfaceVariant = Color(0xFFD9CFBF)) else night.copy(
-            surfaceVariant = Color(0xFF3A342C),
-            onPrimary = Color.White,
-        )
+        val active = if (dark) {
+            light.copy(
+                surfaceContainer = Color(0xFFF1EADF),
+                surfaceVariant = Color(0xFFD9CFBF),
+                onSurfaceVariant = Color(0xFF5C544A),
+            )
+        } else {
+            night.copy(surfaceVariant = Color(0xFF3A342C))
+        }
         return Look(
             dark = dark,
             scheme = scheme,
@@ -354,7 +367,7 @@ private fun scheme(
 /** For content on a strong colour: everything in [onFill], the fill showing through. */
 private fun onFill(dark: Boolean, fill: Color, onFill: Color) = scheme(
     dark, background = fill, panel = fill,
-    text = onFill, muted = onFill.copy(alpha = 0.85f),
+    text = onFill, muted = onFill.copy(alpha = 0.94f),
     accent = onFill, onAccent = fill,
     chip = Color.Black.copy(alpha = 0.2f), onChip = onFill,
     track = Color.Black.copy(alpha = 0.22f), outline = onFill.copy(alpha = 0.6f),
@@ -387,7 +400,7 @@ private fun ColorScheme.onPrimarySurface(): ColorScheme {
 }
 
 /** Light spreading from the top-left corner, sized to whatever it fills. */
-private class CornerGlow(vararg val stops: Pair<Float, Color>) : ShaderBrush() {
+internal class CornerGlow(vararg val stops: Pair<Float, Color>) : ShaderBrush() {
     override fun createShader(size: Size): Shader = RadialGradientShader(
         center = Offset.Zero,
         radius = size.width * 1.2f,

@@ -33,7 +33,7 @@ class MergedDiscovery(
             val byHost = renderers.groupBy { it.host }
             val claimed = HashSet<String>()
             val merged = airplay.map { receiver ->
-                val renderer = byHost[receiver.host]?.firstOrNull() ?: return@map receiver
+                val renderer = byHost[receiver.host]?.firstOrNull { it.id !in claimed } ?: return@map receiver
                 claimed += renderer.id
                 receiver.copy(dlna = renderer.dlna)
             }

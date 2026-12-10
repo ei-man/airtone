@@ -13,6 +13,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -74,39 +75,39 @@ private fun AirToneApp(
     // Screens over the speaker list, the top one showing. Only a receiver's id
     // is kept: the receiver is re-read from the live list, so its details
     // track address changes and close by themselves if it disappears.
-    var stack by rememberSaveable { mutableStateOf(emptyList<Screen>()) }
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    fun open(screen: Screen) {
-        stack = stack + screen
+    var stack by rememberSaveable(stateSaver = DestinationListSaver) {
+        mutableStateOf(emptyList<Destination>())
+    }
+    fun open(destination: Destination) {
+        stack = stack + destination
     }
     fun back() {
         stack = stack.dropLast(1)
     }
 
     StreamingLaunchHost { launch ->
-        val controls = speakerControls(launch, onInspect = {
-            selectedId = it.id
-            open(Screen.DETAILS)
-        })
+        val controls = speakerControls(launch, onInspect = { open(Destination.Details(it.id)) })
         val session = controls.session
         // Above the branches, so the stored choice survives other screens.
         val capture = captureSourceControls(launch)
-        val selected = (discoveryState as? DiscoveryUiState.Receivers)
-            ?.receivers
-            ?.firstOrNull { it.id == selectedId }
-
         val top = stack.lastOrNull()
+        val selected = (top as? Destination.Details)?.let { details ->
+            (discoveryState as? DiscoveryUiState.Receivers)
+                ?.receivers
+                ?.firstOrNull { it.id == details.receiverId }
+        }
+
         if (top != null) BackHandler(onBack = ::back)
         when {
-            top == Screen.STATS && controls.showTechnicalDetails -> StatsScreen(onBack = ::back)
-            top == Screen.LICENCES -> LicencesScreen(onBack = ::back)
-            top == Screen.PRIVACY -> PrivacyPolicyScreen(onBack = ::back)
-            top == Screen.SETTINGS -> SettingsScreen(
+            top == Destination.Stats && controls.showTechnicalDetails -> StatsScreen(onBack = ::back)
+            top == Destination.Licences -> LicencesScreen(onBack = ::back)
+            top == Destination.Privacy -> PrivacyPolicyScreen(onBack = ::back)
+            top == Destination.Settings -> SettingsScreen(
                 onBack = ::back,
-                onLicences = { open(Screen.LICENCES) },
-                onPrivacy = { open(Screen.PRIVACY) },
+                onLicences = { open(Destination.Licences) },
+                onPrivacy = { open(Destination.Privacy) },
             )
-            top == Screen.DETAILS && selected != null && controls.showTechnicalDetails -> {
+            top is Destination.Details && selected != null && controls.showTechnicalDetails -> {
                 val settings = (LocalContext.current.applicationContext as AirToneApplication).container.settings
                 val airPlayVersion by settings.airPlayVersion
                     .collectAsStateWithLifecycle(initialValue = AirPlayVersion.AUTOMATIC)
@@ -116,6 +117,7 @@ private fun AirToneApp(
                     airPlayVersion = airPlayVersion,
                     airPlay1Only = airPlay1Only,
                     receiver = selected,
+                    isStreamingHere = session.statusFor(selected.id)?.isLive == true,
                     canAdd = session.isActive && session.statusFor(selected.id) == null,
                     onBack = ::back,
                     onStream = { launch.play(selected) },
@@ -131,12 +133,42 @@ private fun AirToneApp(
                     capture = capture,
                     refreshing = refreshing,
                     onRefresh = viewModel::refresh,
-                    onSettings = { open(Screen.SETTINGS) },
-                    onShowStats = { open(Screen.STATS) },
+                    onSettings = { open(Destination.Settings) },
+                    onShowStats = { open(Destination.Stats) },
                 )
             }
         }
     }
 }
 
-private enum class Screen { SETTINGS, LICENCES, PRIVACY, STATS, DETAILS }
+private sealed interface Destination {
+    data object Settings : Destination
+    data object Licences : Destination
+    data object Privacy : Destination
+    data object Stats : Destination
+    data class Details(val receiverId: String) : Destination
+
+    fun encode(): String = when (this) {
+        Settings -> "settings"
+        Licences -> "licences"
+        Privacy -> "privacy"
+        Stats -> "stats"
+        is Details -> "details:$receiverId"
+    }
+
+    companion object {
+        fun decode(encoded: String): Destination? = when {
+            encoded == "settings" -> Settings
+            encoded == "licences" -> Licences
+            encoded == "privacy" -> Privacy
+            encoded == "stats" -> Stats
+            encoded.startsWith("details:") -> Details(encoded.removePrefix("details:"))
+            else -> null
+        }
+    }
+}
+
+private val DestinationListSaver = listSaver<List<Destination>, String>(
+    save = { stack -> stack.map(Destination::encode) },
+    restore = { encoded -> encoded.mapNotNull(Destination::decode) },
+)

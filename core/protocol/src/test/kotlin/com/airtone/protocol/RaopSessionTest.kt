@@ -1,12 +1,15 @@
 package com.airtone.protocol
 
 import com.airtone.log.ProtocolLog
+import com.airtone.model.AirPlayVersion
 import com.airtone.model.ReceiverHungUpException
+import com.airtone.model.TxtRecordParser
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -166,6 +169,81 @@ class RaopSessionTest {
         assertEquals(first.audioPackets.takeLast(40).map { it.timestamp }, joiner.audioPackets.takeLast(40).map { it.timestamp })
         eventually { joiner.syncs.isNotEmpty() }
         assertEquals(first.syncs.first().next - first.syncs.first().nowPlaying, joiner.syncs.first().next - joiner.syncs.first().nowPlaying)
+    }
+
+    @Test
+    fun `an AirPlay 2 capable receiver that turns down AirPlay 2 falls back to AirPlay 1`() {
+        val fake = fake()
+        val receiver = fake.receiver.copy(
+            capabilities = TxtRecordParser.parse(
+                mapOf(
+                    "cn" to "1", "et" to "0", "tp" to "UDP", "md" to "0,1,2",
+                    "ch" to "2", "sr" to "44100", "ss" to "16",
+                    "ft" to "0x445F8A00,0x801C340",
+                ),
+            ),
+        )
+        val session = RaopSession.open(
+            receiver = receiver,
+            version = AirPlayVersion.AUTOMATIC,
+            groupTimestamp = START_TIMESTAMP,
+            groupLatencyFrames = DEPTH_FRAMES,
+            initialVolumeLevel = 30,
+            log = log,
+        ) { airPlay2 ->
+            RaopSession(
+                receiver = receiver,
+                log = log,
+                airPlay2 = airPlay2,
+                onLinkFailure = { failures += it },
+                encoderFactory = { _ -> UncompressedAlacEncoder() },
+            )
+        }.also { opened += AutoCloseable(it::close) }
+
+        assertEquals(1, session.protocolVersion)
+        assertNotNull(session.airPlay2FallbackReason)
+        stream(session, packets = 20)
+        val primed = session.targetLatencyFrames / RaopPackets.FRAMES_PER_PACKET
+        eventually { fake.audioPackets.size == primed + 20 }
+        assertContiguous(fake.audioPackets)
+        assertTrue(failures.isEmpty())
+
+        session.close()
+        eventually { fake.methods.last() == "TEARDOWN" }
+    }
+
+    @Test
+    fun `a busy AirPlay 2 receiver fails immediately without trying AirPlay 1`() {
+        val fake = fake().apply { busy = true }
+        val receiver = fake.receiver.copy(
+            capabilities = TxtRecordParser.parse(
+                mapOf(
+                    "cn" to "1", "et" to "0", "tp" to "UDP",
+                    "ft" to "0x445F8A00,0x801C340",
+                ),
+            ),
+        )
+
+        val thrown = runCatching {
+            RaopSession.open(
+                receiver = receiver,
+                version = AirPlayVersion.AUTOMATIC,
+                groupTimestamp = START_TIMESTAMP,
+                groupLatencyFrames = DEPTH_FRAMES,
+                initialVolumeLevel = 30,
+                log = log,
+            ) { airPlay2 ->
+                RaopSession(
+                    receiver = receiver,
+                    log = log,
+                    airPlay2 = airPlay2,
+                    encoderFactory = { _ -> UncompressedAlacEncoder() },
+                )
+            }
+        }.exceptionOrNull()
+
+        assertTrue("expected ReceiverBusyException, got $thrown", thrown is ReceiverBusyException)
+        assertEquals(listOf("GET"), fake.methods)
     }
 
     // -- helpers ---------------------------------------------------------------

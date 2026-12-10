@@ -8,20 +8,20 @@ data class ReceiverStats(
     val airPlayVersion: Int? = null,
     val packetsSent: Long,
     val bytesSent: Long,
-    val syncsSent: Long,
+    val syncsSent: Long = 0L,
     /** Clock queries answered. Zero means the receiver never engaged. */
-    val timingRequests: Long,
-    val resendRequests: Long,
-    val packetsResent: Long,
+    val timingRequests: Long = 0L,
+    val resendRequests: Long = 0L,
+    val packetsResent: Long = 0L,
     /** Requests for packets already evicted from the ring, i.e. asked too late. */
-    val resendMisses: Long,
+    val resendMisses: Long = 0L,
     /** Buffer depth reported at RECORD; null, the usual case, if none. */
-    val advertisedLatencyFrames: Int?,
+    val advertisedLatencyFrames: Int? = null,
     val reconnects: Int,
     /** Audio *this* speaker lost, in frames, from the group clock while it was detached. */
     val framesDropped: Long,
     /** Measured RTSP round trip, or null before the first keep-alive answered. */
-    val roundTripMillis: Double?,
+    val roundTripMillis: Double? = null,
 ) {
     /** Advertised latency in milliseconds; the rate is the session's. */
     fun advertisedLatencyMillisAt(sampleRate: Int): Int? =

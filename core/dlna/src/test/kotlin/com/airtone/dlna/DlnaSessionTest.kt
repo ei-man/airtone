@@ -18,6 +18,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URL
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -30,7 +31,7 @@ class DlnaSessionTest {
     val temp = TemporaryFolder()
 
     /** Enough of a renderer to be told what to play and to go and fetch it. */
-    private class FakeRenderer {
+    private class FakeRenderer(private val slowInitialDrainMillis: Long = 0L) {
         val http: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val actions = CopyOnWriteArrayList<String>()
         val fetched = ByteArrayOutputStream()
@@ -61,13 +62,39 @@ class DlnaSessionTest {
         }
 
         private fun fetch() {
-            val connection = URL(uri!!).openConnection()
-            connection.getInputStream().use { input ->
+            val target = URL(uri!!)
+            val input = if (slowInitialDrainMillis > 0L) {
+                val socket = Socket()
+                // Force small TCP window so large silence backpressures the writer.
+                socket.receiveBufferSize = 4096
+                socket.connect(InetSocketAddress(target.host, target.port))
+                val out = socket.getOutputStream()
+                out.write("GET ${target.file} HTTP/1.1\r\nHost: ${target.host}:${target.port}\r\nConnection: close\r\n\r\n".toByteArray())
+                out.flush()
+                val stream = socket.getInputStream()
+                // Advance past HTTP response headers (\r\n\r\n).
+                var matched = 0
+                while (matched < 4) {
+                    val b = stream.read()
+                    if (b < 0) break
+                    val expected = if (matched % 2 == 0) '\r'.code else '\n'.code
+                    matched = if (b == expected) matched + 1 else if (b == '\r'.code) 1 else 0
+                }
+                stream
+            } else {
+                target.openConnection().getInputStream()
+            }
+            input.use { stream ->
                 val buffer = ByteArray(8192)
+                var slept = false
                 while (fetched.size() < wanted) {
-                    val read = input.read(buffer)
+                    val read = stream.read(buffer)
                     if (read < 0) break
                     synchronized(fetched) { fetched.write(buffer, 0, read) }
+                    if (!slept && slowInitialDrainMillis > 0L) {
+                        slept = true
+                        Thread.sleep(slowInitialDrainMillis)
+                    }
                 }
             }
             fetchDone.countDown()
@@ -109,7 +136,6 @@ class DlnaSessionTest {
         host = "127.0.0.1",
         port = 0,
         capabilities = Capabilities(),
-        lastSeenAtMillis = 0L,
         dlna = renderer.endpoint(),
         preferredProtocol = Protocol.DLNA,
     )
@@ -212,6 +238,56 @@ class DlnaSessionTest {
         val failures = streamUntilTheRendererLetsGo(answersAfterwards = true)
         assertTrue(failures.single() is ReceiverHungUpException)
         assertTrue("asked whether it is still there", "GetTransportInfo" in renderer.actions)
+    }
+
+    @Test
+    fun `slow TCP drain during leading silence does not double-count latency`() {
+        val slowRenderer = FakeRenderer(slowInitialDrainMillis = 350L)
+        try {
+            slowRenderer.wanted = Int.MAX_VALUE
+            val target = Receiver(
+                id = "uuid:slow",
+                name = "Slow",
+                host = "127.0.0.1",
+                port = 0,
+                capabilities = Capabilities(),
+                dlna = slowRenderer.endpoint(),
+                preferredProtocol = Protocol.DLNA,
+            )
+            val session = DlnaSession(target, server, 44_100, log)
+            // 4 s = 705 KB of leading silence, guaranteed to backpressure a small window while sleeping.
+            val depth = 176_400 - 176_400 % AudioSink.FRAMES_PER_PACKET
+            session.open(groupTimestamp = 0, groupLatencyFrames = depth, initialVolumeLevel = 20)
+
+            val packet = ShortArray(AudioSink.FRAMES_PER_PACKET * 2) { 0x0202 }
+            // Send packets immediately while slowRenderer sleeps 350 ms on the initial buffer.
+            for (i in 0 until 60) {
+                session.sendFrames(packet, AudioSink.FRAMES_PER_PACKET, i * AudioSink.FRAMES_PER_PACKET)
+                Thread.sleep(8)
+            }
+
+            var bytes = ByteArray(0)
+            var firstAudio = 44
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (System.nanoTime() < deadline) {
+                bytes = synchronized(slowRenderer.fetched) { slowRenderer.fetched.toByteArray() }
+                firstAudio = 44
+                while (firstAudio < bytes.size && bytes[firstAudio] == 0.toByte()) firstAudio++
+                if (firstAudio < bytes.size) break
+                Thread.sleep(20)
+            }
+            val leadingSilenceBytes = firstAudio - 44
+            val expectedMin = session.primeFrames * 4
+            // Without the fix, the 350 ms block (~61 KB) gets added again on top of depth.
+            val maxSlack = (44_100 / 10) * 4 // 100 ms slack
+            assertTrue(
+                "leadingSilenceBytes=$leadingSilenceBytes out of [$expectedMin, ${expectedMin + maxSlack}]",
+                leadingSilenceBytes in expectedMin..(expectedMin + maxSlack),
+            )
+            session.close()
+        } finally {
+            slowRenderer.stop()
+        }
     }
 
     @Test

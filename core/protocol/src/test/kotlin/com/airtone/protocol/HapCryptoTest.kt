@@ -77,4 +77,13 @@ class HapCryptoTest {
         val m1 = Tlv8.encode(Tlv8.METHOD to byteArrayOf(0), Tlv8.STATE to byteArrayOf(1), Tlv8.FLAGS to byteArrayOf(0x10))
         assertEquals("000100060101130110", m1.hex())
     }
+
+    @Test
+    fun `oversized SRP server public key is rejected cleanly`() {
+        val oversized = ByteArray(400) { 0x42 }
+        val failure = runCatching {
+            SrpClient(password = "3939").process(ByteArray(16) { 1 }, oversized)
+        }.exceptionOrNull()
+        assertTrue("expected IllegalArgumentException, got $failure", failure is IllegalArgumentException)
+    }
 }

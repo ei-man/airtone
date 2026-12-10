@@ -45,17 +45,31 @@ android {
         create("foss") {
             dimension = "distribution"
             versionNameSuffix = "-foss"
+            proguardFile("src/foss/proguard-rules.pro")
         }
     }
 
-    // From the environment (CI secrets, or ~/.secrets/airtone locally); release builds are unsigned without it.
-    val keystore = providers.environmentVariable("AIRTONE_KEYSTORE").orNull
-    if (keystore != null) {
+    // From the environment (CI secrets) or ~/.secrets/airtone/signing.env locally;
+    // without it, release builds are unsigned and debug builds use the debug key.
+    val localSigningEnv = providers.fileContents(
+        layout.file(providers.systemProperty("user.home").map { File(it, ".secrets/airtone/signing.env") }),
+    ).asText.orNull?.lineSequence()
+        ?.map(String::trim)
+        ?.filter { it.isNotEmpty() && !it.startsWith('#') && '=' in it }
+        ?.associate { line ->
+            val (k, v) = line.removePrefix("export ").split('=', limit = 2)
+            k.trim() to v.trim().removeSurrounding("\"").removeSurrounding("'")
+        }
+        .orEmpty()
+    val keystore = providers.environmentVariable("AIRTONE_KEYSTORE").orNull ?: localSigningEnv["AIRTONE_KEYSTORE"]
+    val keystorePassword = providers.environmentVariable("AIRTONE_KEYSTORE_PASSWORD").orNull
+        ?: localSigningEnv["AIRTONE_KEYSTORE_PASSWORD"]
+    if (keystore != null && keystorePassword != null) {
         signingConfigs.create("release") {
             storeFile = file(keystore)
-            storePassword = providers.environmentVariable("AIRTONE_KEYSTORE_PASSWORD").get()
+            storePassword = keystorePassword
             keyAlias = "airtone"
-            keyPassword = providers.environmentVariable("AIRTONE_KEYSTORE_PASSWORD").get()
+            keyPassword = keystorePassword
         }
     }
 
@@ -70,7 +84,7 @@ android {
             )
         }
         debug {
-            applicationIdSuffix = ".debug"
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             // For the emulator.
             ndk {
                 abiFilters += "x86_64"

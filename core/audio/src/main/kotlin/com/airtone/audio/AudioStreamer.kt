@@ -8,6 +8,7 @@ import com.airtone.model.DriftController
 import com.airtone.protocol.SinkGroup
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
@@ -58,9 +59,7 @@ class AudioStreamer(
     private val outputFrameCapacity = (framesPerChunk * nominalRatio).toInt() + 64
     private val outputBuffer: ByteBuffer = directFloats(outputFrameCapacity * channels)
 
-    private val packetSamples = AudioSink.FRAMES_PER_PACKET * channels
-    private val pending = ShortArray(packetSamples * 8)
-    private var pendingCount = 0
+    private val packets = PacketAccumulator(channels, group)
 
     @Volatile private var running = false
     private var worker: Thread? = null
@@ -127,7 +126,8 @@ class AudioStreamer(
     }
 
     private fun loop() {
-        val floats = inputBuffer.asFloatBuffer()
+        val inFloats = inputBuffer.asFloatBuffer()
+        val outFloats = outputBuffer.asFloatBuffer()
 
         while (running) {
             swapRecordIfAsked()
@@ -148,19 +148,24 @@ class AudioStreamer(
             inputFramesTotal += framesRead
             reportLevel(read)
 
-            floats.clear()
-            floats.put(captureBuffer, 0, read)
-
-            val progress = resampler.process(
-                input = inputBuffer,
-                inputFrames = framesRead,
-                output = outputBuffer,
+            outputFramesTotal += processResampledChunk(
+                captureBuffer = captureBuffer,
+                framesRead = framesRead,
+                channels = channels,
+                inFloats = inFloats,
+                outFloats = outFloats,
                 outputFrameCapacity = outputFrameCapacity,
-                ratio = ratio,
+                resample = { remaining, capacity ->
+                    resampler.process(
+                        input = inputBuffer,
+                        inputFrames = remaining,
+                        output = outputBuffer,
+                        outputFrameCapacity = capacity,
+                        ratio = ratio,
+                    )
+                },
+                onOutput = { out, generated -> packets.append(out, generated) },
             )
-            outputFramesTotal += progress.outputFramesGenerated
-
-            appendAndSend(progress.outputFramesGenerated)
             updateDrift()
         }
     }
@@ -202,30 +207,10 @@ class AudioStreamer(
     private var lastDriftNanos = 0L
     private var lastDriftLogNanos = 0L
 
-    /**
-     * Converts resampled floats to 16-bit and emits whole packets, listener or
-     * not. [pendingCount] is never reset from outside: the buffer is shared, so
-     * dropping a partial packet would truncate it for every receiver.
-     */
-    private fun appendAndSend(frames: Int) {
-        if (frames <= 0) return
-        val out = outputBuffer.asFloatBuffer()
-
-        for (i in 0 until frames * channels) {
-            pending[pendingCount++] = toPcm16(out.get(i))
-
-            if (pendingCount == packetSamples) {
-                group.emit(pending)
-                pendingCount = 0
-            }
-        }
-    }
-
-    /** Clamped: the float mix can exceed full scale, and wrapping would click. */
-    private fun toPcm16(sample: Float): Short {
-        val scaled = (sample * 32767f).roundToInt()
-        return scaled.coerceIn(-32768, 32767).toShort()
-    }
+    /** Peak of the current reporting window, for the stats view. */
+    @Volatile
+    var lastPeak: Float = 0f
+        private set
 
     /**
      * Periodic peak of the captured mix. Zero means nothing was captured (or the
@@ -258,11 +243,6 @@ class AudioStreamer(
     private var windowPeak = 0f
     private var lastLevelReportNanos = 0L
 
-    /** Peak of the current reporting window, for the stats view. */
-    @Volatile
-    var lastPeak: Float = 0f
-        private set
-
     private fun release(capture: AudioRecord) {
         runCatching { capture.stop() }
         runCatching { capture.release() }
@@ -279,9 +259,73 @@ class AudioStreamer(
         const val LEVEL_REPORT_INTERVAL_NANOS = 2_000_000_000L
         const val DRIFT_INTERVAL_NANOS = 1_000_000_000L
         const val DRIFT_LOG_INTERVAL_NANOS = 60_000_000_000L
-
     }
 
     private fun directFloats(count: Int): ByteBuffer =
         ByteBuffer.allocateDirect(count * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
+}
+
+/**
+ * Resamples all [framesRead] frames from [captureBuffer] across multiple passes
+ * if output capacity limits one pass, ensuring nothing is truncated or dropped.
+ */
+internal inline fun processResampledChunk(
+    captureBuffer: FloatArray,
+    framesRead: Int,
+    channels: Int,
+    inFloats: FloatBuffer,
+    outFloats: FloatBuffer,
+    outputFrameCapacity: Int,
+    resample: (inputFrames: Int, outputFrameCapacity: Int) -> Resampler.Progress,
+    onOutput: (out: FloatBuffer, generatedFrames: Int) -> Unit,
+): Long {
+    var consumed = 0
+    var generated = 0L
+    while (consumed < framesRead) {
+        val remaining = framesRead - consumed
+        inFloats.clear()
+        inFloats.put(captureBuffer, consumed * channels, remaining * channels)
+        val progress = resample(remaining, outputFrameCapacity)
+        check(progress.inputFramesUsed > 0 || progress.outputFramesGenerated > 0) {
+            "resampler stalled with $remaining input frames left"
+        }
+        consumed += progress.inputFramesUsed
+        generated += progress.outputFramesGenerated
+        if (progress.outputFramesGenerated > 0) {
+            onOutput(outFloats, progress.outputFramesGenerated)
+        }
+    }
+    return generated
+}
+
+/**
+ * Converts resampled floats to 16-bit PCM and emits whole packets, listener or
+ * not. [pendingCount] is never reset from outside: the buffer is shared, so
+ * dropping a partial packet would truncate it for every receiver.
+ */
+internal class PacketAccumulator(
+    private val channels: Int,
+    private val group: SinkGroup,
+) {
+    private val packetSamples = AudioSink.FRAMES_PER_PACKET * channels
+    private val pending = ShortArray(packetSamples)
+    private var pendingCount = 0
+
+    fun append(out: FloatBuffer, frames: Int) {
+        if (frames <= 0) return
+        for (i in 0 until frames * channels) {
+            pending[pendingCount++] = toPcm16(out.get(i))
+
+            if (pendingCount == packetSamples) {
+                group.emit(pending)
+                pendingCount = 0
+            }
+        }
+    }
+
+    /** Clamped: the float mix can exceed full scale, and wrapping would click. */
+    private fun toPcm16(sample: Float): Short {
+        val scaled = (sample * 32767f).roundToInt()
+        return scaled.coerceIn(-32768, 32767).toShort()
+    }
 }

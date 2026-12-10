@@ -54,6 +54,5 @@ class TcpReachabilityProbeTest {
         host = host,
         port = port,
         capabilities = Capabilities(),
-        lastSeenAtMillis = 0L,
     )
 }

@@ -14,16 +14,20 @@ import com.airtone.log.ProtocolLog
 import com.airtone.model.Receiver
 import com.airtone.settings.AirToneSettings
 import com.airtone.settings.PasswordVault
-import com.airtone.streaming.LocalPlaybackSilencer
 import com.airtone.streaming.StreamingController
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Manual dependency container: a handful of singletons doesn't justify Hilt. */
@@ -79,14 +83,29 @@ class AppContainer(context: Context) {
     /** For work that outlives a screen; never cancelled. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val pendingVolumeWrites = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    @OptIn(FlowPreview::class)
     val streaming: StreamingController by lazy {
         StreamingController(appContext).also { controller ->
             controller.persistVolume = { id, level ->
-                scope.launch { settings.setReceiverVolume(id, level) }
+                pendingVolumeWrites.update { it + (id to level) }
+            }
+            scope.launch {
+                pendingVolumeWrites
+                    .debounce(VOLUME_SAVE_DEBOUNCE_MILLIS)
+                    .collect {
+                        val batch = pendingVolumeWrites.getAndUpdate { emptyMap() }
+                        if (batch.isNotEmpty()) settings.setReceiverVolumes(batch)
+                    }
             }
             // Merged under what's there, so a slider moved meanwhile wins.
             scope.launch { controller.seedVolumes(settings.receiverVolumes.first()) }
         }
+    }
+
+    private companion object {
+        const val VOLUME_SAVE_DEBOUNCE_MILLIS = 300L
     }
 
     val settings: AirToneSettings by lazy { AirToneSettings(appContext) }
@@ -96,6 +115,4 @@ class AppContainer(context: Context) {
     }
 
     val passwords: PasswordVault by lazy { PasswordVault(appContext) }
-
-    val silencer: LocalPlaybackSilencer by lazy { LocalPlaybackSilencer(appContext) }
 }

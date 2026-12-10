@@ -83,6 +83,7 @@ import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
+import com.airtone.streaming.StreamingController
 import com.airtone.ui.Segments
 import com.airtone.ui.iconRes
 import kotlin.math.roundToInt
@@ -133,7 +134,7 @@ fun SpeakerList(
                 PlayingPanel(
                     playing = playing,
                     controls = controls,
-                    groupLevel = groupLevel(session, controls.volumeLevels)
+                    groupLevel = StreamingController.groupLevel(session, controls.volumeLevels)
                         .takeIf { playing.size > 1 },
                     row = row,
                 )
@@ -301,15 +302,6 @@ private fun PlayingPanel(
 @Composable
 private fun Separator() {
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-}
-
-/**
- * The mean of the live levels; [com.airtone.streaming.StreamingController.setGroupVolume]
- * moves them by the delta.
- */
-private fun groupLevel(session: SessionState, levels: Map<String, Int>): Int {
-    val live = session.activeReceivers.mapNotNull { levels[it.receiver.id] }
-    return if (live.isEmpty()) 0 else live.average().roundToInt()
 }
 
 @Composable

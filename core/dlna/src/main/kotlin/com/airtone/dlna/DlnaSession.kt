@@ -14,6 +14,7 @@ import java.net.URI
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.random.Random
 
@@ -52,6 +53,12 @@ class DlnaSession(
     private val fetchGraceMillis: Long = FETCH_GRACE_MILLIS,
 ) : ReceiverSession {
 
+    private enum class Phase { NEW, OPENING, OPEN, CLOSED }
+
+    private val phase = AtomicReference(Phase.NEW)
+    private val isActive: Boolean
+        get() = phase.get().let { it == Phase.OPENING || it == Phase.OPEN }
+
     private val endpoint: DlnaEndpoint =
         requireNotNull(receiver.dlna) { "${receiver.displayName} has no renderer" }
     private val soap = SoapClient(log.sinkFor(LogCategory.UPNP))
@@ -73,6 +80,7 @@ class DlnaSession(
     lateinit var streamUrl: String
         private set
 
+    // All ring and fetch fields below are guarded by ringLock.
     private val ring = ByteArray(RING_SECONDS * sampleRate * BYTES_PER_FRAME)
     private val ringLock = Object()
     private var writePos = 0L
@@ -80,13 +88,15 @@ class DlnaSession(
     private var fetchSerial = 0
     private var activeFetch = 0
     private var activeConnection: StreamConnection? = null
-    private val firstFetch = CountDownLatch(1)
-
-    @Volatile private var running = false
-    @Volatile private var fetchLostAtNanos = 0L
+    private var fetchedAtNanos = 0L
+    private var firstAudioAtNanos = 0L
+    private var fetchLostAtNanos = 0L
     /** The ring filled while a fetch was open: the renderer stopped reading. */
-    @Volatile private var stalled = false
+    private var stalled = false
+
+    private val firstFetch = CountDownLatch(1)
     private val linkLost = AtomicBoolean()
+    @Volatile private var toldToPlay = false
     private var watchdog: Thread? = null
     private var token: String? = null
 
@@ -108,29 +118,28 @@ class DlnaSession(
      * depth from the group's clock.
      */
     fun open(groupTimestamp: Int, groupLatencyFrames: Int, initialVolumeLevel: Int) {
-        check(!running) { "already open" }
+        check(phase.compareAndSet(Phase.NEW, Phase.OPENING)) { "already open" }
         targetLatencyFrames = groupLatencyFrames
         nextTimestamp = groupTimestamp
 
-        val token = Random.nextLong().toULong().toString(16)
-        this.token = token
-        streamUrl = server.urlFor(localAddressTowards(endpoint), token)
-        server.register(token, ::serve)
-        running = true
-        var told = false
+        val generatedToken = Random.nextLong().toULong().toString(16)
+        token = generatedToken
+        streamUrl = server.urlFor(localAddressTowards(endpoint), generatedToken)
+        server.register(generatedToken, ::serve)
         try {
             transport.setUri(streamUrl, Didl.audioItem(title, streamUrl, album = album))
             setVolumeLevel(initialVolumeLevel)
             transport.play()
-            told = true
+            toldToPlay = true
             log.log(LogCategory.UPNP, "${receiver.displayName}: told to play $streamUrl")
             if (!firstFetch.await(FIRST_FETCH_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
                 throw IOException("${receiver.displayName} did not fetch the stream")
             }
+            if (!phase.compareAndSet(Phase.OPENING, Phase.OPEN)) {
+                throw IOException("${receiver.displayName} closed while opening")
+            }
         } catch (e: Exception) {
-            running = false
-            server.unregister(token)
-            if (told) runCatching { transport.stop() }
+            close()
             throw e
         }
         watchdog = thread(name = "dlna-watchdog", isDaemon = true) { watch() }
@@ -148,7 +157,7 @@ class DlnaSession(
     }
 
     override fun sendFrames(pcm: ShortArray, frames: Int, rtpTimestamp: Int) {
-        if (!running) return
+        if (!isActive) return
         val bytes = frames * BYTES_PER_FRAME
         synchronized(ringLock) {
             nextTimestamp = rtpTimestamp + frames
@@ -156,6 +165,9 @@ class DlnaSession(
                 // A renderer that stopped reading: paused, or gone with the socket open.
                 if (activeFetch != 0) stalled = true
                 return
+            }
+            if (activeFetch != 0 && firstAudioAtNanos == 0L) {
+                firstAudioAtNanos = System.nanoTime()
             }
             var at = (writePos % ring.size).toInt()
             for (i in 0 until frames * CHANNELS) {
@@ -181,10 +193,11 @@ class DlnaSession(
     }
 
     override fun close() {
-        val wasRunning = running
-        running = false
-        watchdog?.interrupt()
+        val was = phase.getAndSet(Phase.CLOSED)
+        if (was == Phase.CLOSED) return
+        val watcher = watchdog
         watchdog = null
+        watcher?.interrupt()
         val fetch: StreamConnection?
         synchronized(ringLock) {
             fetch = activeConnection
@@ -194,9 +207,12 @@ class DlnaSession(
         }
         fetch?.close()
         token?.let(server::unregister)
-        if (wasRunning) {
+        if (toldToPlay) {
             runCatching { transport.stop() }
                 .onFailure { log.log(LogCategory.UPNP, "${receiver.displayName}: stop rejected: ${it.message}") }
+        }
+        if (watcher != null && Thread.currentThread() != watcher) {
+            watcher.join(1_000)
         }
     }
 
@@ -214,13 +230,14 @@ class DlnaSession(
             superseded = activeConnection
             activeConnection = connection
             readPos = writePos
+            fetchedAtNanos = System.nanoTime()
+            firstAudioAtNanos = 0L
+            fetchLostAtNanos = 0L
+            stalled = false
             fetches++
             ringLock.notifyAll()
         }
         superseded?.close()
-        fetchLostAtNanos = 0L
-        stalled = false
-        val fetchedAtNanos = System.nanoTime()
         val range = connection.headers["range"]?.let { ", range $it" }.orEmpty()
         log.log(LogCategory.HTTP, "${receiver.displayName} fetched the stream (#$serial$range)")
         firstFetch.countDown()
@@ -236,9 +253,10 @@ class DlnaSession(
             while (true) {
                 val count: Int
                 val wanted: Int
+                var initialGapNanos = 0L
                 synchronized(ringLock) {
-                    while (running && activeFetch == serial && readPos == writePos) ringLock.wait()
-                    if (!running || activeFetch != serial) return
+                    while (isActive && activeFetch == serial && readPos == writePos) ringLock.wait()
+                    if (!isActive || activeFetch != serial) return
                     wanted = trimFrames()
                     if (wanted < trim) {
                         val skip = minOf((trim - wanted).toLong() * BYTES_PER_FRAME, writePos - readPos)
@@ -251,6 +269,14 @@ class DlnaSession(
                     System.arraycopy(ring, start, chunk, 0, head)
                     if (head < count) System.arraycopy(ring, 0, chunk, head, count - head)
                     readPos += count
+                    if (first && count > 0) {
+                        // Measured when audio arrived in the ring rather than after
+                        // writeSilence returns, so TCP backpressure isn't double-counted.
+                        val arrival = firstAudioAtNanos
+                        if (arrival > fetchedAtNanos) {
+                            initialGapNanos = arrival - fetchedAtNanos
+                        }
+                    }
                 }
                 if (wanted > trim) {
                     writeSilence(out, zeros, (wanted - trim).toLong() * BYTES_PER_FRAME)
@@ -259,12 +285,13 @@ class DlnaSession(
                 if (count == 0) continue
                 if (first) {
                     first = false
-                    val waitedFrames = (System.nanoTime() - fetchedAtNanos) / 1_000_000_000.0 * sampleRate
-                    val padding = ByteArray(waitedFrames.toLong().toInt() * BYTES_PER_FRAME)
-                    out.write(padding)
+                    val waitedFrames = (initialGapNanos / 1_000_000_000.0 * sampleRate).toLong()
+                    if (waitedFrames > 0) {
+                        writeSilence(out, zeros, waitedFrames * BYTES_PER_FRAME)
+                    }
                     log.log(
                         LogCategory.HTTP,
-                        "${receiver.displayName}: audio begins ${padding.size / BYTES_PER_FRAME * 1000L / sampleRate} ms " +
+                        "${receiver.displayName}: audio begins ${waitedFrames * 1000L / sampleRate} ms " +
                             "after the fetch (#$serial)",
                     )
                 }
@@ -280,7 +307,7 @@ class DlnaSession(
                     lost = true
                 }
             }
-            if (lost && running) {
+            if (lost && isActive) {
                 log.log(LogCategory.HTTP, "${receiver.displayName} closed the stream (#$serial): ${e.message}")
             }
         } catch (e: InterruptedException) {
@@ -292,7 +319,7 @@ class DlnaSession(
 
     private fun writeSilence(out: java.io.OutputStream, zeros: ByteArray, bytes: Long) {
         var remaining = bytes
-        while (remaining > 0 && running) {
+        while (remaining > 0 && isActive) {
             val count = minOf(remaining, zeros.size.toLong()).toInt()
             out.write(zeros, 0, count)
             remaining -= count
@@ -301,15 +328,15 @@ class DlnaSession(
 
     /** A renderer that closed the stream gets a moment to reopen it before it counts as stopped. */
     private fun watch() {
-        while (running) {
+        while (phase.get() == Phase.OPEN) {
             try {
                 Thread.sleep(WATCH_INTERVAL_MILLIS)
             } catch (e: InterruptedException) {
                 return
             }
-            val lostAt = fetchLostAtNanos
+            val (nowStalled, lostAt) = synchronized(ringLock) { stalled to fetchLostAtNanos }
             val stopped = when {
-                stalled -> "stopped reading the stream"
+                nowStalled -> "stopped reading the stream"
                 lostAt != 0L && System.nanoTime() - lostAt > fetchGraceMillis * 1_000_000L -> "stopped fetching the stream"
                 else -> continue
             }
@@ -327,7 +354,7 @@ class DlnaSession(
         }
 
     private fun reportLinkFailure(cause: Throwable) {
-        if (!running || !linkLost.compareAndSet(false, true)) return
+        if (phase.get() != Phase.OPEN || !linkLost.compareAndSet(false, true)) return
         log.log(LogCategory.NET, "link to ${receiver.displayName} lost: ${cause.message}")
         onLinkFailure(cause)
     }

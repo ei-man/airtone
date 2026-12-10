@@ -66,9 +66,10 @@ adb logcat -s AirTone:V             # everything logs under one tag
 - **Version pins carry their reason** in `gradle/libs.versions.toml` and the
   build files. Read it before bumping one: CMake stays on 3.x for
   libsamplerate.
-- **Both flavours share one application id.** Debug installs as
-  `com.airtone.debug`, labelled "AirTone dev", beside the release app;
-  installing one flavour replaces the other.
+- **Every variant shares one application id (`com.airtone`, labelled
+  "AirTone").** Both `release` and `debug` sign with the release key when
+  `AIRTONE_KEYSTORE` or `~/.secrets/airtone/signing.env` is present, so
+  every `adb install -r` updates the single installed app in place.
 - **Robolectric runs at `sdk = 36`**, and the unit tests need
   `--add-exports java.base/jdk.internal.access` (in `app/build.gradle.kts`).
 - **Releases: write `changelogs/<versionCode>.txt`, which the stores and the
@@ -113,9 +114,9 @@ releases.
   The TLS port changes whenever adbd restarts.
 - **Grant local network access first** (Android 17). Without it, discovery
   still works but every LAN socket fails, which looks like a network fault:
-  `adb shell pm grant com.airtone.debug android.permission.ACCESS_LOCAL_NETWORK`.
+  `adb shell pm grant com.airtone android.permission.ACCESS_LOCAL_NETWORK`.
 - **No capture-consent dialog means the `PROJECT_MEDIA` op is set.** Reset it
-  with `adb shell cmd appops set com.airtone.debug PROJECT_MEDIA default`.
+  with `adb shell cmd appops set com.airtone PROJECT_MEDIA default`.
 - **A VPN that routes the LAN** (Tailscale subnet router, exit node) breaks
   streaming but not discovery, and the app can't route around it. `VpnRoute`
   detects it; the fix is excluding AirTone from the VPN.
@@ -125,7 +126,7 @@ releases.
 - **`cmd statusbar set-tiles` replaces the whole Quick Settings shade** and
   can't be undone. On a phone someone uses, use `add-tile`/`remove-tile`.
 - **Try the older Android speaker search on a new phone:** on a debug build,
-  `adb shell run-as com.airtone.debug touch files/force_own_lookup`, then
+  `adb shell run-as com.airtone touch files/force_own_lookup`, then
   restart the app. `MdnsRaopDiscoveryLiveTest` compares it with the platform's
   on the real network: `./gradlew :core:discovery:connectedDebugAndroidTest`.
 - **Look at the UI without deploying:** `ScreenSamples.kt` (debug source set)
@@ -175,7 +176,10 @@ dropped.
   counters for this.
 - **The controller is the only writer of volume.** Sliders, the group slider
   and the volume keys all set levels there; each playing speaker follows its
-  level (`SpeakerGroup.applyVolumes`).
+  level (`SpeakerGroup.applyVolumes`). `StreamingController.groupLevel` is the
+  single calculation of the group mean (counting untouched speakers at
+  `AirPlayVolume.DEFAULT_LEVEL`), shared by the list, the group slider and the
+  media session.
 - **Volume is remembered per speaker, never read from it.** The session writes
   the stored level at handshake. The one default is
   `AirPlayVolume.DEFAULT_LEVEL`, resolved only in `StreamingController`

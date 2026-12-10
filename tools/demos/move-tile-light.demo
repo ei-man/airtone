@@ -57,11 +57,11 @@ shell    am broadcast -a com.android.systemui.demo -e command battery -e level 1
 shell    am broadcast -a com.android.systemui.demo -e command notifications -e visible false
 wait     900
 
-shell    cmd statusbar remove-tile com.airtone.debug/com.airtone.ui.switcher.SwitchTileService
+shell    cmd statusbar remove-tile com.airtone/com.airtone.ui.switcher.SwitchTileService
 wait     1200
-shell    am force-stop com.airtone.debug
+shell    am force-stop com.airtone
 wait     500
-shell    am start -n com.airtone.debug/com.airtone.MainActivity
+shell    am start -n com.airtone/com.airtone.MainActivity
 wait     3000
 locate   GEAR Settings
 tap      $GEAR
@@ -80,7 +80,7 @@ wait     1200
 
 # A fixed tile list, Speakers last as Android adds it; dropped on Modes, it
 # lands fourth. The carrier name stays: hiding the radio greys out Mobile data.
-shell    cmd statusbar set-tiles 'wifi,bt,cell,dnd,flashlight,battery,alarm,cast,custom(com.airtone.debug/com.airtone.ui.switcher.SwitchTileService)'
+shell    cmd statusbar set-tiles 'wifi,bt,cell,dnd,flashlight,battery,alarm,cast,custom(com.airtone/com.airtone.ui.switcher.SwitchTileService)'
 wait     3000
 
 # Every position the recording needs. `AFTER` is Modes now: where the tile lands.

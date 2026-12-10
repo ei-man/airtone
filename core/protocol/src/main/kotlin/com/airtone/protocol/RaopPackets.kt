@@ -50,17 +50,17 @@ object RaopPackets {
     }
 
     /**
-     * Builds a SYNC packet, tying our RTP clock to NTP: at [ntpNow] the receiver
-     * should play `timestamp - latencyFrames`, where [timestamp] is the next
-     * packet's. [isFirst] sets 0x10.
+     * Writes a SYNC packet into [out], tying our RTP clock to NTP: at [ntpNow]
+     * the receiver should play `timestamp - latencyFrames`, where [timestamp] is
+     * the next packet's. [isFirst] sets 0x10.
      */
-    fun sync(
+    fun writeSync(
+        out: ByteArray,
         timestamp: Int,
         latencyFrames: Int,
         ntpNow: Long,
         isFirst: Boolean,
-    ): ByteArray {
-        val out = ByteArray(SYNC_BYTES)
+    ) {
         out[0] = (0x80 or if (isFirst) 0x10 else 0x00).toByte()
         out[1] = (PAYLOAD_SYNC or MARKER).toByte()
         // Sequence is fixed at 7 for sync packets.
@@ -68,7 +68,15 @@ object RaopPackets {
         writeInt(out, 4, timestamp - latencyFrames)
         writeLong(out, 8, ntpNow)
         writeInt(out, 16, timestamp)
-        return out
+    }
+
+    fun sync(
+        timestamp: Int,
+        latencyFrames: Int,
+        ntpNow: Long,
+        isFirst: Boolean,
+    ): ByteArray = ByteArray(SYNC_BYTES).also {
+        writeSync(it, timestamp, latencyFrames, ntpNow, isFirst)
     }
 
     fun isTimingRequest(packet: ByteArray, length: Int): Boolean =
@@ -97,23 +105,31 @@ object RaopPackets {
     }
 
     /**
-     * The reply to a timing request: [receiveNtp] sampled on arrival,
-     * [transmitNtp] just before sending, and the request's transmit time echoed.
+     * Writes the reply to a timing request into [out]: [receiveNtp] sampled on
+     * arrival, [transmitNtp] just before sending, and the request's transmit
+     * time echoed.
      */
+    fun writeTimingResponse(
+        out: ByteArray,
+        request: ByteArray,
+        receiveNtp: Long,
+        transmitNtp: Long,
+    ) {
+        out[0] = 0x80.toByte()
+        out[1] = (PAYLOAD_TIMING_RESPONSE or MARKER).toByte()
+        writeShort(out, 2, 7)
+        writeInt(out, 4, 0)
+        System.arraycopy(request, 24, out, 8, 8)
+        writeLong(out, 16, receiveNtp)
+        writeLong(out, 24, transmitNtp)
+    }
+
     fun timingResponse(
         request: ByteArray,
         receiveNtp: Long,
         transmitNtp: Long,
-    ): ByteArray {
-        val out = ByteArray(TIMING_BYTES)
-        out[0] = 0x80.toByte()
-        out[1] = (PAYLOAD_TIMING_RESPONSE or MARKER).toByte()
-        writeShort(out, 2, 7)
-        // out[4..7] stays zero.
-        System.arraycopy(request, 24, out, 8, 8)
-        writeLong(out, 16, receiveNtp)
-        writeLong(out, 24, transmitNtp)
-        return out
+    ): ByteArray = ByteArray(TIMING_BYTES).also {
+        writeTimingResponse(it, request, receiveNtp, transmitNtp)
     }
 
     private fun readShort(packet: ByteArray, offset: Int): Int =

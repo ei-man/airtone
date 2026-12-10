@@ -12,7 +12,6 @@ class SessionStatsTest {
         host = "192.168.1.2",
         port = 7000,
         capabilities = Capabilities(),
-        lastSeenAtMillis = 0L,
     )
 
     private fun receiverStats(id: String, bytesSent: Long) = ReceiverStats(

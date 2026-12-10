@@ -17,9 +17,15 @@ import com.airtone.model.Protocol
 import com.airtone.model.ReconnectWindow
 import com.airtone.ui.theme.AppTheme
 import com.airtone.ui.theme.Appearance
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.runBlocking
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "airtone")
@@ -27,11 +33,17 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 // Left out of backups: it describes this phone, not the user's choices.
 private val Context.deviceStore: DataStore<Preferences> by preferencesDataStore(name = "airtone-device")
 
-/** Persisted user settings: [Flow]s for the UI, [blockingRead] for the streaming threads. */
+/** Persisted user settings: [Flow]s for the UI, in-memory snapshot readers for the service. */
 class AirToneSettings(context: Context) {
 
     private val store = context.applicationContext.dataStore
     private val deviceStore = context.applicationContext.deviceStore
+    private val snapshotScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cached: StateFlow<Preferences?> =
+        store.data.stateIn(snapshotScope, SharingStarted.Eagerly, null)
+
+    private fun currentPreferences(): Preferences =
+        cached.value ?: runBlocking(Dispatchers.IO) { store.data.first() }
 
     /** Mutes the phone while streaming; on by default, as the speaker lags it. */
     val silenceThisPhone: Flow<Boolean> = store.data.map { it[SILENCE] ?: true }
@@ -176,6 +188,15 @@ class AirToneSettings(context: Context) {
         store.edit { it[intPreferencesKey(VOLUME_PREFIX + receiverId)] = level }
     }
 
+    suspend fun setReceiverVolumes(volumes: Map<String, Int>) {
+        if (volumes.isEmpty()) return
+        store.edit { preferences ->
+            volumes.forEach { (receiverId, level) ->
+                preferences[intPreferencesKey(VOLUME_PREFIX + receiverId)] = level
+            }
+        }
+    }
+
     /** The protocol chosen per receiver, for those that speak more than one; absent means AirPlay. */
     val receiverProtocols: Flow<Map<String, Protocol>> = store.data.map { preferences ->
         buildMap {
@@ -228,8 +249,18 @@ class AirToneSettings(context: Context) {
         store.edit { it[intPreferencesKey(DLNA_OFFSET_PREFIX + receiverId)] = millis }
     }
 
-    /** For the streaming threads. Never on the main thread: the first read touches disk. */
-    fun <T> blockingRead(setting: Flow<T>): T = runBlocking { setting.first() }
+    fun currentSilenceThisPhone(): Boolean = currentPreferences()[SILENCE] ?: true
+
+    fun currentBufferDepth(): BufferDepth = BufferDepth.fromName(currentPreferences()[BUFFER_DEPTH])
+
+    fun currentAirPlayVersion(): AirPlayVersion =
+        AirPlayVersion.fromName(currentPreferences()[AIRPLAY_VERSION])
+
+    fun isAirPlay1Only(receiverId: String): Boolean =
+        currentPreferences()[booleanPreferencesKey(AIRPLAY1_ONLY_PREFIX + receiverId)] ?: false
+
+    fun currentDlnaOffset(receiverId: String): Int =
+        currentPreferences()[intPreferencesKey(DLNA_OFFSET_PREFIX + receiverId)] ?: 0
 
     private companion object {
         val SILENCE = booleanPreferencesKey("silence_this_phone")

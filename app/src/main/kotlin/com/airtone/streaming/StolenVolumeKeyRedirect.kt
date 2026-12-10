@@ -10,24 +10,25 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 
 /**
- * Catches volume-key presses that reached the phone instead of the speakers,
- * undoes them, and sends them on.
+ * Holds this phone's music output muted when asked, and catches volume-key
+ * presses that reached the phone instead of the speakers, undoes them, and
+ * sends them on. Owned by one class because muting and rail-parking emit the
+ * same volume/mute broadcasts that stolen-key detection listens to.
+ *
+ * Muting doesn't quieten the capture, which sits upstream of stream volume.
+ * `ADJUST_MUTE` keeps the level for `ADJUST_UNMUTE`.
  *
  * A music app can climb back over our session at every song change, and
  * nothing reports that; only the stolen press is announced, as a media volume
- * change. It also unmutes a silenced phone, so it is undone either way.
+ * or mute change. With the screen on it redirects only when [screenOnToo] (no
+ * key filter running) and the phone is held muted, when the phone's own level
+ * means nothing.
  *
- * With the screen on it acts only when [screenOnToo] (no key filter running)
- * and the phone is held muted, when the phone's own level means nothing.
- *
- * `VOLUME_CHANGED_ACTION` and its extras are hidden constants, spelled out.
+ * `VOLUME_CHANGED_ACTION`, `STREAM_MUTE_CHANGED_ACTION` and their extras are
+ * hidden constants, spelled out.
  */
 class StolenVolumeKeyRedirect(
     private val context: Context,
-    /** Whether the phone's own output is being held muted for this session. */
-    private val silencing: () -> Boolean,
-    /** The media index before muting: `getStreamVolume` reads 0 once muted. */
-    indexBeforeMuting: Int,
     /** Also redirect with the screen on; see the class comment. */
     private val screenOnToo: () -> Boolean,
     /** One key step, -1 or +1, applied to the speakers. */
@@ -39,11 +40,14 @@ class StolenVolumeKeyRedirect(
     private val audio = context.getSystemService(AudioManager::class.java)
     private val power = context.getSystemService(PowerManager::class.java)
 
+    private var silencing = false
+    private var startedAlreadySilent = false
+
     /**
      * The media index as we last left it. Not the broadcast's "previous": the
      * broadcasts coalesce, so a held key would move the speakers only one step.
      */
-    private var held: Int = indexBeforeMuting
+    private var held: Int = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
 
     /** The index before [parkOffRails] moved it, to put back when redirecting stops. */
     private var parkedFrom: Int? = null
@@ -52,6 +56,7 @@ class StolenVolumeKeyRedirect(
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 VOLUME_CHANGED_ACTION -> onVolumeChanged(intent)
+                STREAM_MUTE_CHANGED_ACTION -> onMuteChanged(intent)
                 Intent.ACTION_SCREEN_OFF -> parkOffRails()
                 Intent.ACTION_SCREEN_ON -> if (!activeWithScreenOn()) unpark()
             }
@@ -62,11 +67,13 @@ class StolenVolumeKeyRedirect(
 
     fun start() {
         if (registered) return
+        held = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         ContextCompat.registerReceiver(
             context,
             receiver,
             IntentFilter().apply {
                 addAction(VOLUME_CHANGED_ACTION)
+                addAction(STREAM_MUTE_CHANGED_ACTION)
                 addAction(Intent.ACTION_SCREEN_OFF)
                 addAction(Intent.ACTION_SCREEN_ON)
             },
@@ -76,11 +83,39 @@ class StolenVolumeKeyRedirect(
         if (!power.isInteractive || activeWithScreenOn()) parkOffRails()
     }
 
+    /** Mutes or restores the phone immediately, parking off 0/max while held muted. */
+    fun setSilencing(enabled: Boolean) {
+        if (enabled == silencing) return
+        if (enabled) {
+            // Read before muting: a muted stream reports its index as 0.
+            val alreadyMuted = audio.isStreamMute(AudioManager.STREAM_MUSIC)
+            val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            startedAlreadySilent = alreadyMuted || current == 0
+            held = current
+            silencing = true
+            mute()
+            if (registered && (!power.isInteractive || activeWithScreenOn())) {
+                parkOffRails()
+            }
+        } else {
+            val keepMuted = startedAlreadySilent
+            silencing = false
+            startedAlreadySilent = false
+            unpark()
+            if (keepMuted) mute() else unmute()
+        }
+    }
+
     fun stop() {
-        if (!registered) return
-        runCatching { context.unregisterReceiver(receiver) }
-        registered = false
-        unpark()
+        if (registered) {
+            runCatching { context.unregisterReceiver(receiver) }
+            registered = false
+        }
+        if (silencing) {
+            setSilencing(false)
+        } else {
+            unpark()
+        }
     }
 
     private fun onVolumeChanged(intent: Intent) {
@@ -88,9 +123,18 @@ class StolenVolumeKeyRedirect(
         // The broadcast's value: getStreamVolume reads 0 when muted.
         val now = intent.getIntExtra(EXTRA_VALUE, -1)
         val from = held
-        if (from < 0 || now == from) return
+        if (from < 0) return
         if (power.isInteractive && !activeWithScreenOn()) {
             held = now // the user's own change, which later presses start from
+            return
+        }
+        if (now == from) {
+            if (silencing && !audio.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                mute()
+                forward(1)
+                reassert()
+                log("volume key unmuted the phone at media $from; muted again and sent to the speakers")
+            }
             return
         }
 
@@ -101,14 +145,30 @@ class StolenVolumeKeyRedirect(
         log("volume key reached the phone (media $from -> $now); sent to the speakers instead")
     }
 
-    private fun activeWithScreenOn(): Boolean = silencing() && screenOnToo()
+    private fun onMuteChanged(intent: Intent) {
+        if (intent.getIntExtra(EXTRA_STREAM_TYPE, -1) != AudioManager.STREAM_MUSIC) return
+        if (intent.getBooleanExtra(EXTRA_MUTED, true)) return
+        if (!silencing || (power.isInteractive && !activeWithScreenOn())) return
+        // If the index also moved, VOLUME_CHANGED_ACTION restores and forwards it.
+        if (audio.isStreamMute(AudioManager.STREAM_MUSIC) ||
+            audio.getStreamVolume(AudioManager.STREAM_MUSIC) != held
+        ) {
+            return
+        }
+        mute()
+        forward(1)
+        reassert()
+        log("volume key unmuted the phone at media $held; muted again and sent to the speakers")
+    }
+
+    private fun activeWithScreenOn(): Boolean = silencing && screenOnToo()
 
     /**
      * A press at either end of the range changes nothing and goes unannounced,
      * so a muted phone's index is kept one step in from the ends.
      */
     private fun parkOffRails() {
-        if (!silencing() || parkedFrom != null) return
+        if (!silencing || parkedFrom != null) return
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val index = held
         val parked = index.coerceIn(1, max - 1)
@@ -128,14 +188,26 @@ class StolenVolumeKeyRedirect(
         runCatching {
             held = index
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
-            if (silencing()) audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+            if (silencing) audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
         }.onFailure { Log.w(TAG, "could not restore the phone's media volume", it) }
+    }
+
+    private fun mute() {
+        runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0) }
+            .onFailure { Log.w(TAG, "could not mute local playback", it) }
+    }
+
+    private fun unmute() {
+        runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
+            .onFailure { Log.w(TAG, "could not unmute local playback", it) }
     }
 
     private companion object {
         const val TAG = "AirTone/volume"
         const val VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION"
+        const val STREAM_MUTE_CHANGED_ACTION = "android.media.STREAM_MUTE_CHANGED_ACTION"
         const val EXTRA_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
         const val EXTRA_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
+        const val EXTRA_MUTED = "android.media.EXTRA_STREAM_VOLUME_MUTED"
     }
 }

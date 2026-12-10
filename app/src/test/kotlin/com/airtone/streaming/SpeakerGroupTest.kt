@@ -1,6 +1,11 @@
 package com.airtone.streaming
 
+import com.airtone.dlna.DlnaSession
+import com.airtone.dlna.LiveWavServer
 import com.airtone.log.ProtocolLog
+import com.airtone.model.Capabilities
+import com.airtone.model.DlnaEndpoint
+import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus.Stage
 import com.airtone.model.ReconnectWindow
@@ -11,8 +16,13 @@ import com.airtone.protocol.RaopSession
 import com.airtone.protocol.RtpClock
 import com.airtone.protocol.SinkGroup
 import com.airtone.protocol.UncompressedAlacEncoder
+import com.sun.net.httpserver.HttpServer
+import java.io.ByteArrayOutputStream
+import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.URL
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,17 +65,30 @@ class SpeakerGroupTest {
     private val ended = AtomicReference<SessionState?>(null)
     private var window = ReconnectWindow(60)
 
+    private var wavServer: LiveWavServer? = null
+
     private val speakers by lazy {
         SpeakerGroup(
             group = group,
             open = { receiver, handshake ->
-                RaopSession(
-                    receiver = receiver,
-                    log = log,
-                    onLinkFailure = handshake.onLinkLost,
-                    encoderFactory = { UncompressedAlacEncoder() },
-                    linkTimings = LinkTimings(keepAliveIntervalMillis = 100, rtspReadTimeoutMillis = 300),
-                ).also { it.open(handshake.groupTimestamp, handshake.groupLatencyFrames, handshake.volumeLevel) }
+                if (receiver.protocol == Protocol.DLNA) {
+                    val server = wavServer ?: LiveWavServer().also { wavServer = it }
+                    DlnaSession(
+                        receiver = receiver,
+                        server = server,
+                        sampleRate = group.sampleRate,
+                        log = log,
+                        onLinkFailure = handshake.onLinkLost,
+                    ).also { it.open(handshake.groupTimestamp, handshake.groupLatencyFrames, handshake.volumeLevel) }
+                } else {
+                    RaopSession(
+                        receiver = receiver,
+                        log = log,
+                        onLinkFailure = handshake.onLinkLost,
+                        encoderFactory = { UncompressedAlacEncoder() },
+                        linkTimings = LinkTimings(keepAliveIntervalMillis = 100, rtspReadTimeoutMillis = 300),
+                    ).also { it.open(handshake.groupTimestamp, handshake.groupLatencyFrames, handshake.volumeLevel) }
+                }
             },
             resolve = { it },
             explain = { receiver, cause -> Stage.Failed("${receiver.displayName} failed", cause.toString()) },
@@ -79,7 +102,7 @@ class SpeakerGroupTest {
 
     @After
     fun tearDown() {
-        speakers.close()
+        speakers.close { wavServer?.close() }
         pumping = false
         pump.join()
         fakes.forEach { it.close() }
@@ -247,6 +270,106 @@ class SpeakerGroupTest {
         eventually { volumes(fake).lastOrNull() == "volume: 0.000000" }
     }
 
+    @Test
+    fun `an AirPlay speaker and a DLNA speaker play together in the same group`() {
+        val airplay = fake()
+        val renderer = FakeDlnaRenderer()
+        try {
+            speakers.add(airplay.receiver)
+            speakers.add(renderer.receiver)
+            eventually(timeoutMillis = 5_000) {
+                stageOf(airplay) == Stage.Streaming && stageOf(renderer.receiver) == Stage.Streaming
+            }
+
+            // Both receive live audio past the silence depth simultaneously.
+            eventually(timeoutMillis = 5_000) {
+                airplay.audioPackets.size > DEPTH_FRAMES / 352 + 20 &&
+                    renderer.nonZeroAudioBytes() > 352 * 4 * 10
+            }
+
+            // AirPlay hanging up drops only AirPlay; DLNA keeps receiving audio.
+            airplay.hangUp()
+            eventually { stageOf(airplay) is Stage.Failed }
+            assertEquals(Stage.Streaming, stageOf(renderer.receiver))
+            val before = renderer.fetchedSize()
+            eventually { renderer.fetchedSize() > before + 352 * 4 * 10 }
+        } finally {
+            speakers.remove(renderer.receiver.id)
+            renderer.close()
+        }
+    }
+
+    private class FakeDlnaRenderer : AutoCloseable {
+        private val http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        private val fetched = ByteArrayOutputStream()
+        @Volatile private var uri: String? = null
+        @Volatile private var closed = false
+
+        val receiver = Receiver(
+            id = "uuid:fake-dlna",
+            name = "DLNA Speaker",
+            host = "127.0.0.1",
+            port = 0,
+            capabilities = Capabilities(),
+            dlna = DlnaEndpoint(
+                udn = "uuid:fake-dlna",
+                descriptionUrl = "http://127.0.0.1:${http.address.port}/desc.xml",
+                avTransportUrl = "http://127.0.0.1:${http.address.port}/AVTransport",
+                renderingControlUrl = "http://127.0.0.1:${http.address.port}/RenderingControl",
+                model = "FakeDLNA",
+                manufacturer = null,
+            ),
+            preferredProtocol = Protocol.DLNA,
+        )
+
+        init {
+            http.createContext("/AVTransport") { exchange ->
+                val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+                val action = exchange.requestHeaders.getFirst("SOAPACTION").substringAfter('#').trim('"')
+                if (action == "SetAVTransportURI") {
+                    uri = Regex("<CurrentURI>(.*?)</CurrentURI>").find(body)!!.groupValues[1]
+                        .replace("&amp;", "&")
+                }
+                if (action == "Play") thread(isDaemon = true) { fetch() }
+                val response = "<s:Envelope><s:Body><u:${action}Response/></s:Body></s:Envelope>".toByteArray()
+                exchange.sendResponseHeaders(200, response.size.toLong())
+                exchange.responseBody.use { it.write(response) }
+            }
+            http.createContext("/RenderingControl") { exchange ->
+                exchange.requestBody.readBytes()
+                exchange.sendResponseHeaders(200, 0)
+                exchange.responseBody.close()
+            }
+            http.start()
+        }
+
+        private fun fetch() {
+            runCatching {
+                URL(uri!!).openConnection().getInputStream().use { input ->
+                    val buffer = ByteArray(8192)
+                    while (!closed) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        synchronized(fetched) { fetched.write(buffer, 0, read) }
+                    }
+                }
+            }
+        }
+
+        fun fetchedSize(): Int = synchronized(fetched) { fetched.size() }
+
+        fun nonZeroAudioBytes(): Int = synchronized(fetched) {
+            val bytes = fetched.toByteArray()
+            if (bytes.size <= 44) return 0
+            (44 until bytes.size).count { bytes[it] != 0.toByte() }
+        }
+
+        override fun close() {
+            closed = true
+            http.stop(0)
+        }
+    }
+
     // -- helpers ---------------------------------------------------------------
 
     private fun fake() = FakeRaopReceiver().also { fakes += it }
@@ -259,8 +382,10 @@ class SpeakerGroupTest {
 
     private fun member(fake: FakeRaopReceiver) = speakers.members.value.first { it.receiver.id == fake.receiver.id }
 
-    private fun stageOf(fake: FakeRaopReceiver): Stage? =
-        speakers.members.value.firstOrNull { it.receiver.id == fake.receiver.id }?.stage
+    private fun stageOf(fake: FakeRaopReceiver): Stage? = stageOf(fake.receiver)
+
+    private fun stageOf(receiver: Receiver): Stage? =
+        speakers.members.value.firstOrNull { it.receiver.id == receiver.id }?.stage
 
     private fun volumes(fake: FakeRaopReceiver): List<String> =
         fake.requests.filter { it.method == "SET_PARAMETER" && it.text.startsWith("volume:") }.map { it.text.trim() }

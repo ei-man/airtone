@@ -32,7 +32,8 @@ class AlacPayloadEncoder(
         channels = channels,
     )
 
-    private val inputBuffer: ByteBuffer = encoder.allocateInputBuffer()
+    private val inputBuffer: ByteBuffer = encoder.allocateInputBuffer().order(ByteOrder.nativeOrder())
+    private val inputShorts = inputBuffer.asShortBuffer()
     private val outputBuffer: ByteBuffer = encoder.allocateOutputBuffer()
 
     override val maxPayloadBytes: Int = encoder.maxOutputBytes
@@ -45,9 +46,8 @@ class AlacPayloadEncoder(
     override fun encode(input: ShortArray, frames: Int, output: ByteArray): Int {
         // The native encoder reads native-order 16-bit samples from a direct
         // buffer; it emits the big-endian ALAC bitstream itself.
-        val shorts = inputBuffer.order(ByteOrder.nativeOrder()).asShortBuffer()
-        shorts.clear()
-        shorts.put(input, 0, frames * channels)
+        inputShorts.clear()
+        inputShorts.put(input, 0, frames * channels)
 
         val written = encoder.encode(inputBuffer, frames * channels * Short.SIZE_BYTES, outputBuffer)
         outputBuffer.position(0)

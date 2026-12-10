@@ -142,11 +142,47 @@ class StreamingService : Service() {
         session?.release()
         session = null
 
+        val firstReceiver = request.receivers.firstOrNull() ?: run {
+            stop(SessionState.Idle)
+            return
+        }
+        var projection: MediaProjection? = null
+        var initialRecord: AudioRecord? = null
+        var created: Session? = null
         session = try {
-            Session(request)
+            val app = request.source as? CaptureSource.App
+            if (app != null && uidOf(app.packageName) == null) {
+                throw CannotStart("The app you chose to stream is no longer installed")
+            }
+            projection = getSystemService(MediaProjectionManager::class.java)
+                .getMediaProjection(request.resultCode, request.resultData)
+                ?: throw CannotStart("Not started: Android's recording prompt was declined.")
+            // Required before creating AudioRecord, and how a revoke is heard.
+            projection.registerCallback(
+                object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        val owner = created ?: return
+                        whileCurrent(owner) {
+                            Log.i(TAG, "media projection revoked")
+                            stop(SessionState.Idle)
+                        }
+                    }
+                },
+                main,
+            )
+
+            val captureRate = deviceMixSampleRate()
+            initialRecord = newRecord(projection, request.source, captureRate)
+                ?: throw CannotStart("Could not start audio capture")
+
+            Session(request, projection, initialRecord, captureRate).also { created = it }
         } catch (e: Exception) {
+            if (created == null) {
+                initialRecord?.let { runCatching { it.stop() }; runCatching { it.release() } }
+                projection?.let { runCatching { it.stop() } }
+            }
             Log.e(TAG, "could not start", e)
-            stop(failure(request.receiver, e))
+            stop(failure(firstReceiver, e))
             return
         }
     }
@@ -165,15 +201,17 @@ class StreamingService : Service() {
     }
 
     /** Everything one session owns. Built and released on the main thread. */
-    private inner class Session(request: StreamingController.StartRequest) : StreamingController.LiveSession {
+    private inner class Session(
+        request: StreamingController.StartRequest,
+        private val projection: MediaProjection,
+        initialRecord: AudioRecord,
+        captureRate: Int,
+    ) : StreamingController.LiveSession {
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        private lateinit var projection: MediaProjection
-        private lateinit var streamer: AudioStreamer
-        private lateinit var speakers: SpeakerGroup
         private val startedAtNanos = System.nanoTime()
 
-        /** "All phone audio" or the captured app's name. */
+        /** "All audio" or the captured app's name. */
         @Volatile private var captureTitle: String = titleOf(request.source)
 
         /** One HTTP server for every DLNA renderer in the session; built on the first. */
@@ -189,87 +227,91 @@ class StreamingService : Service() {
             .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, WIFI_LOCK_TAG)
             .apply { setReferenceCounted(false); acquire() }
 
-        private val health = SessionHealthMonitor(this@StreamingService, protocolLog, ::stats).apply { start() }
+        // The first speaker sets the sample rate for the whole group.
+        private val first = request.receivers.first()
+        private val group: SinkGroup
+        private val streamer: AudioStreamer
+        private val speakers: SpeakerGroup
+        private val health = SessionHealthMonitor(this@StreamingService, protocolLog, ::stats)
+        private val volumeSession: RemoteVolumeSession
+        private val stolenKeys: StolenVolumeKeyRedirect
+        private val screenReceiver: BroadcastReceiver
 
-        private var volumeSession: RemoteVolumeSession? = null
-        private var stolenKeys: StolenVolumeKeyRedirect? = null
-        private var silenced = false
         private var networkCallback: ConnectivityManager.NetworkCallback? = null
-        private var releaseActions = ArrayList<() -> Unit>()
 
         init {
+            val rate = first.preferredSampleRate
+            val depth = settings.currentBufferDepth()
+            group = SinkGroup(
+                sampleRate = rate,
+                latencyFrames = RtpClock.alignDown(depth.framesFor(rate)),
+                // From the NTP clock, so a timestamp relates to wall time directly.
+                startTimestamp = NtpTime.toRtpTimestamp(NtpTime.now(), rate),
+                log = protocolLog.sinkFor(LogCategory.AUDIO),
+            )
+            streamer = AudioStreamer(
+                record = initialRecord,
+                group = group,
+                captureSampleRate = captureRate,
+                onError = { error ->
+                    whileCurrent(this) {
+                        Log.e(TAG, "capture failed", error)
+                        stop(failedState(null, "Audio capture stopped unexpectedly.", error.toString()))
+                    }
+                },
+                log = protocolLog.sinkFor(LogCategory.AUDIO),
+            )
+            speakers = SpeakerGroup(
+                group = group,
+                open = ::openSession,
+                resolve = ::resolveReceiver,
+                explain = ::explain,
+                reconnectWindow = { settings.reconnectWindow.first() },
+                levelOf = controller::levelOf,
+                onEmpty = { state -> whileCurrent(this) { stop(state) } },
+                log = protocolLog.sinkFor(LogCategory.NET),
+                now = SystemClock::elapsedRealtime,
+            )
+
+            volumeSession = RemoteVolumeSession(
+                context = this@StreamingService,
+                title = captureTitle,
+                label = "AirTone",
+                initialLevel = controller.levelFor(first.id),
+                onStopRequested = { whileCurrent(this) { stop(SessionState.Idle) } },
+                onGroupDelta = controller::moveGroup,
+            )
+            screenReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) = volumeSession.reassert()
+            }
+            stolenKeys = StolenVolumeKeyRedirect(
+                context = this@StreamingService,
+                // Read per press, so a grant given mid-session takes over at once.
+                screenOnToo = { !VolumeKeyInterception.isEnabled(this@StreamingService) },
+                forward = volumeSession::adjustFromKey,
+                reassert = volumeSession::reassert,
+                log = protocolLog.sinkFor(LogCategory.NET),
+            )
+
             try {
-                val receiver = request.receiver
-                val app = request.source as? CaptureSource.App
-                if (app != null && uidOf(app.packageName) == null) {
-                    throw CannotStart("The app you chose to stream is no longer installed")
-                }
-                projection = getSystemService(MediaProjectionManager::class.java)
-                    .getMediaProjection(request.resultCode, request.resultData)
-                    ?: throw CannotStart("Not started: Android's recording prompt was declined.")
-                // Required before use, and how a revoke is heard.
-                val owner = this
-                projection.registerCallback(
-                    object : MediaProjection.Callback() {
-                        override fun onStop() = whileCurrent(owner) {
-                            Log.i(TAG, "media projection revoked")
-                            stop(SessionState.Idle)
-                        }
+                registerReceiver(
+                    screenReceiver,
+                    IntentFilter().apply {
+                        addAction(Intent.ACTION_SCREEN_OFF)
+                        addAction(Intent.ACTION_SCREEN_ON)
+                        addAction(Intent.ACTION_USER_PRESENT)
                     },
-                    main,
                 )
-
-                val captureRate = deviceMixSampleRate()
-                val record = newRecord(request.source, captureRate)
-                    ?: throw CannotStart("Could not start audio capture")
-
-                // The first speaker sets the rate; DataStore is warm, the UI read it to get here.
-                val rate = receiver.preferredSampleRate
-                val depth = settings.blockingRead(settings.bufferDepth)
-                val group = SinkGroup(
-                    sampleRate = rate,
-                    latencyFrames = RtpClock.alignDown(depth.framesFor(rate)),
-                    // From the NTP clock, so a timestamp relates to wall time directly.
-                    startTimestamp = NtpTime.toRtpTimestamp(NtpTime.now(), rate),
-                    log = protocolLog.sinkFor(LogCategory.AUDIO),
-                )
-                streamer = AudioStreamer(
-                    record = record,
-                    group = group,
-                    captureSampleRate = captureRate,
-                    onError = { error ->
-                        whileCurrent(owner) {
-                            Log.e(TAG, "capture failed", error)
-                            stop(failedState(null, "Audio capture stopped unexpectedly.", error.toString()))
-                        }
-                    },
-                    log = protocolLog.sinkFor(LogCategory.AUDIO),
-                ).apply { start() }
-
-                speakers = SpeakerGroup(
-                    group = group,
-                    open = ::openSession,
-                    resolve = ::resolveReceiver,
-                    explain = ::explain,
-                    reconnectWindow = { settings.reconnectWindow.first() },
-                    levelOf = controller::levelOf,
-                    onEmpty = { state -> whileCurrent(owner) { stop(state) } },
-                    log = protocolLog.sinkFor(LogCategory.NET),
-                    now = SystemClock::elapsedRealtime,
-                )
-                speakers.add(receiver)
-
+                streamer.start()
+                health.start()
+                stolenKeys.start()
+                stolenKeys.setSilencing(settings.currentSilenceThisPhone())
+                scope.launch { settings.silenceThisPhone.collect(stolenKeys::setSilencing) }
+                request.receivers.forEach(speakers::add)
                 publishWhileRunning()
                 watchNetwork()
-                takeVolumeKeys(receiver)
-                scope.launch {
-                    if (settings.silenceThisPhone.first()) {
-                        container.silencer.silence()
-                        silenced = true
-                    }
-                }
                 controller.live = this
-                Log.i(TAG, "streaming to ${receiver.displayName} at ${captureRate}Hz")
+                Log.i(TAG, "streaming to ${first.displayName} at ${captureRate}Hz")
             } catch (e: Exception) {
                 release()
                 throw e
@@ -286,9 +328,7 @@ class StreamingService : Service() {
 
         override fun setDlnaOffset(id: String, millis: Int) = speakers.setDlnaOffset(id, millis)
 
-        override fun adjustFromKey(direction: Int) {
-            volumeSession?.adjustFromKey(direction)
-        }
+        override fun adjustFromKey(direction: Int) = volumeSession.adjustFromKey(direction)
 
         override fun health(): SessionHealth? = health.latest
 
@@ -298,7 +338,7 @@ class StreamingService : Service() {
          * capture that won't start leaves the old one running.
          */
         override fun changeSource(source: CaptureSource) {
-            val record = newRecord(source, streamer.captureSampleRate) ?: run {
+            val record = newRecord(projection, source, streamer.captureSampleRate) ?: run {
                 protocolLog.log(LogCategory.AUDIO, "could not change capture source to $source")
                 return
             }
@@ -312,7 +352,7 @@ class StreamingService : Service() {
             captureTitle = titleOf(source)
             protocolLog.log(LogCategory.AUDIO, "capture source is now $captureTitle")
             speakers.setSourceName(captureTitle)
-            volumeSession?.updateTitle(captureTitle)
+            volumeSession.updateTitle(captureTitle)
         }
 
         override fun stats(): SessionStats {
@@ -341,12 +381,15 @@ class StreamingService : Service() {
                 combine(speakers.members, controller.volumeLevels) { members, levels -> members to levels }
                     .collect { (members, levels) ->
                         if (members.isEmpty()) return@collect
-                        controller.update(
-                            SessionState.Active(members.map { it.status }, speakers.latencyFrames, speakers.sampleRate),
+                        val activeState = SessionState.Active(
+                            members.map { it.status },
+                            speakers.latencyFrames,
+                            speakers.sampleRate,
                         )
+                        controller.update(activeState)
                         val alive = members.filter { it.stage !is Stage.Failed }
-                        volumeSession?.updateLabel(groupLabel(alive))
-                        volumeSession?.updateLevel(alive.map { levels[it.receiver.id] ?: controller.levelFor(it.receiver.id) }.average().toInt())
+                        volumeSession.updateLabel(groupLabel(alive))
+                        volumeSession.updateLevel(StreamingController.groupLevel(activeState, levels))
                         notify(buildNotification(alive))
                     }
             }
@@ -399,47 +442,6 @@ class StreamingService : Service() {
             }.onFailure { Log.w(TAG, "could not watch the network", it) }
         }
 
-        /** The volume keys and the system volume bar move the whole group. */
-        private fun takeVolumeKeys(first: Receiver) {
-            // Read before muting: a muted stream reports its volume as 0.
-            val phoneMediaIndex = getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_MUSIC)
-            val volume = RemoteVolumeSession(
-                context = this@StreamingService,
-                title = captureTitle,
-                label = "AirTone",
-                initialLevel = controller.levelFor(first.id),
-                onStopRequested = { whileCurrent(this) { stop(SessionState.Idle) } },
-                onGroupDelta = controller::moveGroup,
-            )
-            volumeSession = volume
-
-            // Keeps our media session in front for the keys: with the screen
-            // off, keys go by session priority alone.
-            val screen = object : BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) = volume.reassert()
-            }
-            registerReceiver(
-                screen,
-                IntentFilter().apply {
-                    addAction(Intent.ACTION_SCREEN_OFF)
-                    addAction(Intent.ACTION_SCREEN_ON)
-                    addAction(Intent.ACTION_USER_PRESENT)
-                },
-            )
-            releaseActions += { runCatching { unregisterReceiver(screen) } }
-
-            stolenKeys = StolenVolumeKeyRedirect(
-                context = this@StreamingService,
-                silencing = { silenced },
-                indexBeforeMuting = phoneMediaIndex,
-                // Read per press, so a grant given mid-session takes over at once.
-                screenOnToo = { !VolumeKeyInterception.isEnabled(this@StreamingService) },
-                forward = volume::adjustFromKey,
-                reassert = volume::reassert,
-                log = protocolLog.sinkFor(LogCategory.NET),
-            ).also { it.start() }
-        }
-
         /** Builds and opens one session; blocks for the handshake. */
         private fun openSession(target: Receiver, handshake: SpeakerGroup.Handshake): ReceiverSession {
             if (vpnRoute.carries(target.host)) {
@@ -451,14 +453,14 @@ class StreamingService : Service() {
                     server = wavServer,
                     sampleRate = speakers.sampleRate,
                     log = protocolLog,
-                    initialOffsetMillis = settings.blockingRead(settings.dlnaOffsetFor(target.id)),
+                    initialOffsetMillis = settings.currentDlnaOffset(target.id),
                     onLinkFailure = handshake.onLinkLost,
                     title = phoneName,
                     album = captureTitle,
                 ).also { it.open(handshake.groupTimestamp, handshake.groupLatencyFrames, handshake.volumeLevel) }
             }
-            val preference = settings.blockingRead(settings.airPlayVersion)
-            val version = if (preference == AirPlayVersion.AUTOMATIC && settings.blockingRead(settings.airPlay1OnlyFor(target.id))) {
+            val preference = settings.currentAirPlayVersion()
+            val version = if (preference == AirPlayVersion.AUTOMATIC && settings.isAirPlay1Only(target.id)) {
                 AirPlayVersion.AIRPLAY_1
             } else {
                 preference
@@ -491,40 +493,40 @@ class StreamingService : Service() {
         fun release() {
             controller.live = null
             scope.cancel()
-            releaseActions.forEach { it() }
+            runCatching { unregisterReceiver(screenReceiver) }
             networkCallback?.let { callback ->
                 runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback) }
             }
-            // Restores the media index it may have moved; order against the unmute doesn't matter.
-            stolenKeys?.stop()
-            volumeSession?.release()
-            if (silenced) container.silencer.restore()
+            // Restores any rail-parked index while muted, then unmutes cleanly.
+            stolenKeys.stop()
+            volumeSession.release()
             // Before the speakers close, so the summary still has counters.
             health.stop()
             // The DLNA sessions stop their renderers before the stream goes.
             val server = if (wavServerOnce.isInitialized()) wavServer else null
-            if (::speakers.isInitialized) speakers.close { server?.close() } else server?.close()
-            if (::streamer.isInitialized) streamer.stop()
-            if (::projection.isInitialized) runCatching { projection.stop() }
+            speakers.close { server?.close() }
+            streamer.stop()
+            runCatching { projection.stop() }
             if (wifiLock.isHeld) runCatching { wifiLock.release() }
             if (wakeLock.isHeld) runCatching { wakeLock.release() }
         }
+    }
 
-        private fun newRecord(source: CaptureSource, rate: Int): AudioRecord? {
-            val uid = (source as? CaptureSource.App)?.let { uidOf(it.packageName) ?: return null }
-            val record = runCatching { SystemAudioCapture.create(projection, rate, uid) }.getOrNull() ?: return null
-            if (record.state != AudioRecord.STATE_INITIALIZED) {
-                record.release()
-                return null
-            }
-            return record
+    private fun newRecord(projection: MediaProjection, source: CaptureSource, rate: Int): AudioRecord? {
+        val uid = (source as? CaptureSource.App)?.let { uidOf(it.packageName) ?: return null }
+        val record = runCatching { SystemAudioCapture.create(projection, rate, uid) }.getOrNull() ?: return null
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            record.release()
+            return null
         }
+        return record
     }
 
     // -- helpers ----------------------------------------------------------------
 
     private fun titleOf(source: CaptureSource): String =
-        (source as? CaptureSource.App)?.let { InstalledApps.labelOf(this, it.packageName) } ?: ALL_AUDIO
+        (source as? CaptureSource.App)?.let { InstalledApps.labelOf(this, it.packageName) }
+            ?: CaptureSource.ALL_AUDIO_LABEL
 
     private fun explain(receiver: Receiver, cause: Throwable): Stage.Failed {
         val explained = RaopFailure.explain(receiver.displayName, cause, throughVpn = vpnRoute.carries(receiver.host))
@@ -566,26 +568,15 @@ class StreamingService : Service() {
                 .withProtocol(previous.preferredProtocol)
         } ?: previous.also { protocolLog.log(LogCategory.MDNS, "re-resolve timed out; reusing ${it.host}") }
 
-    private fun receiverStats(member: SpeakerGroup.Member): ReceiverStats {
-        val any = member.session
-        val raop = any as? RaopSession
-        return ReceiverStats(
+    private fun receiverStats(member: SpeakerGroup.Member): ReceiverStats =
+        member.session?.stats(member.receiver, member.reconnects, member.framesMissed) ?: ReceiverStats(
             receiver = member.receiver,
             codec = member.receiver.defaultCodec,
-            airPlayVersion = raop?.protocolVersion,
-            packetsSent = any?.packetsSent ?: 0L,
-            bytesSent = any?.bytesSent ?: 0L,
-            syncsSent = raop?.syncsSent ?: 0L,
-            timingRequests = raop?.timingRequests ?: 0L,
-            resendRequests = raop?.resendRequests ?: 0L,
-            packetsResent = raop?.packetsResent ?: 0L,
-            resendMisses = raop?.resendMisses ?: 0L,
-            advertisedLatencyFrames = raop?.advertisedLatencyFrames,
+            packetsSent = 0L,
+            bytesSent = 0L,
             reconnects = member.reconnects,
             framesDropped = member.framesMissed,
-            roundTripMillis = raop?.roundTripMillis,
         )
-    }
 
     /**
      * The mix rate the device actually runs at. Capturing at this rate keeps
@@ -657,8 +648,6 @@ class StreamingService : Service() {
     }
 
     companion object {
-        private const val ALL_AUDIO = "All phone audio"
-
         const val ACTION_START = "com.airtone.action.START"
         const val ACTION_STOP = "com.airtone.action.STOP"
 

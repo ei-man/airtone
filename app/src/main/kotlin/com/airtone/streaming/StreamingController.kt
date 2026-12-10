@@ -41,11 +41,13 @@ class StreamingController(private val context: Context) {
 
     /** A start waiting for the service to take it: Intent extras would drag Android types into `:core:model`. */
     internal class StartRequest(
-        val receiver: Receiver,
+        receivers: List<Receiver>,
         val resultCode: Int,
         val resultData: Intent,
-        val source: CaptureSource,
-    )
+        var source: CaptureSource,
+    ) {
+        var receivers: List<Receiver> = receivers
+    }
 
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
     val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -96,6 +98,18 @@ class StreamingController(private val context: Context) {
         persistVolume?.invoke(receiverId, clamped)
     }
 
+    /**
+     * Moves one speaker from its slider. Dragging a live speaker out of "Same
+     * level" drops the remembered spread and returns true so the toggle flips to
+     * "Keep balance".
+     */
+    fun setVolumeFromSlider(receiverId: String, level: Int, scaleVolume: Boolean): Boolean {
+        setVolume(receiverId, level)
+        val brokeSameMode = !scaleVolume && liveIds.size > 1 && receiverId in liveIds
+        if (brokeSameMode) flattenedSpread = null
+        return brokeSameMode
+    }
+
     private val liveIds: List<String> get() = _state.value.activeReceivers.map { it.receiver.id }
 
     /**
@@ -111,7 +125,7 @@ class StreamingController(private val context: Context) {
             live.forEach { setVolume(it, target) }
             return
         }
-        moveGroup(target - live.map(::levelFor).average().roundToInt())
+        moveGroup(target - groupLevel(_state.value, _volumeLevels.value))
     }
 
     /**
@@ -134,7 +148,7 @@ class StreamingController(private val context: Context) {
     fun setGroupVolumeSpread(scale: Boolean) {
         val live = liveIds
         if (live.isEmpty()) return
-        val mean = live.map(::levelFor).average().roundToInt()
+        val mean = groupLevel(_state.value, _volumeLevels.value)
         if (!scale) {
             flattenedSpread = live.associateWith { levelFor(it) - mean }
             live.forEach { setVolume(it, mean) }
@@ -167,12 +181,9 @@ class StreamingController(private val context: Context) {
      * rides along, so a settings write can't race the consent dialog.
      */
     fun start(receiver: Receiver, projectionResultCode: Int, projectionData: Intent, source: CaptureSource) {
-        pendingStart = StartRequest(receiver, projectionResultCode, projectionData, source)
-        _state.value = SessionState.Active(
-            receivers = listOf(ReceiverStatus(receiver, ReceiverStatus.Stage.Connecting)),
-            bufferFrames = null,
-            sampleRate = receiver.preferredSampleRate,
-        )
+        val request = StartRequest(listOf(receiver), projectionResultCode, projectionData, source)
+        pendingStart = request
+        publishPending(request)
         context.startForegroundService(serviceIntent(StreamingService.ACTION_START))
     }
 
@@ -181,30 +192,53 @@ class StreamingController(private val context: Context) {
 
     /** Plays to [receiver] too. False when there is no session, so the caller must [start]. */
     fun addReceiver(receiver: Receiver): Boolean {
-        val session = live ?: return false
-        session.add(receiver)
+        live?.let {
+            it.add(receiver)
+            return true
+        }
+        val pending = pendingStart ?: return false
+        if (pending.receivers.none { it.id == receiver.id }) {
+            pending.receivers = pending.receivers + receiver
+            publishPending(pending)
+        }
         return true
     }
 
     /** Moves the whole session to [receiver] without a consent dialog. False when nothing is live. */
     fun moveTo(receiver: Receiver): Boolean {
-        val session = live ?: return false
-        session.moveTo(receiver)
+        live?.let {
+            it.moveTo(receiver)
+            return true
+        }
+        val pending = pendingStart ?: return false
+        pending.receivers = listOf(receiver)
+        publishPending(pending)
         return true
     }
 
     /** Captures [source] from now on, if a session is running; the next start reads it from settings. */
     fun changeSource(source: CaptureSource) {
-        live?.changeSource(source)
+        live?.changeSource(source) ?: run { pendingStart?.source = source }
     }
 
     /** Takes a playing or failed speaker out; the session ends with the last. */
     fun remove(receiverId: String) {
-        live?.remove(receiverId)
+        live?.let {
+            it.remove(receiverId)
+            return
+        }
+        val pending = pendingStart ?: return
+        pending.receivers = pending.receivers.filterNot { it.id == receiverId }
+        if (pending.receivers.isEmpty()) stop() else publishPending(pending)
     }
 
     fun stop() {
-        if (live == null && _state.value !is SessionState.Active) return
+        pendingStart = null
+        val session = live
+        if (session == null) {
+            if (_state.value !is SessionState.Active) return
+            _state.value = SessionState.Idle
+        }
         context.startService(serviceIntent(StreamingService.ACTION_STOP))
     }
 
@@ -217,6 +251,24 @@ class StreamingController(private val context: Context) {
         _state.value = state
     }
 
+    private fun publishPending(pending: StartRequest) {
+        val first = pending.receivers.firstOrNull() ?: return
+        _state.value = SessionState.Active(
+            receivers = pending.receivers.map { ReceiverStatus(it, ReceiverStatus.Stage.Connecting) },
+            bufferFrames = null,
+            sampleRate = first.preferredSampleRate,
+        )
+    }
+
     private fun serviceIntent(action: String): Intent =
         Intent(context, StreamingService::class.java).setAction(action)
+
+    companion object {
+        /** Mean level of live speakers, counting untouched ones at [AirPlayVolume.DEFAULT_LEVEL]. */
+        fun groupLevel(session: SessionState, levels: Map<String, Int>): Int {
+            val live = session.activeReceivers
+            if (live.isEmpty()) return AirPlayVolume.DEFAULT_LEVEL
+            return live.map { levels[it.receiver.id] ?: AirPlayVolume.DEFAULT_LEVEL }.average().roundToInt()
+        }
+    }
 }

@@ -100,7 +100,6 @@ class ReceiverListRefreshTest {
         host = "10.0.0.2",
         port = 7000,
         capabilities = Capabilities(),
-        lastSeenAtMillis = 0L,
     )
 
     private val controls = SpeakerControls(

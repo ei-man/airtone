@@ -16,7 +16,7 @@ package com.airtone.model
  *
  * PI, as only an integral term holds the constant trim a clock difference
  * needs, applied through libsamplerate's variable ratio so nothing clicks.
- * Not thread-safe.
+ * Updated on one thread; the telemetry fields are readable from others.
  */
 class DriftController(
     private val outputSampleRate: Int,
@@ -43,18 +43,22 @@ class DriftController(
     private var smoothedErrorSeconds = 0.0
 
     /** How far ahead (+) or behind (-) the wall clock the output stream is. */
+    @Volatile
     var errorFrames: Double = 0.0
         private set
 
     /** The trim currently applied, in parts per million of the nominal ratio. */
+    @Volatile
     var correctionPpm: Double = 0.0
         private set
 
     /** Frames added or removed against [nominalRatio], from the running totals. */
+    @Volatile
     var accumulatedCorrectionFrames: Double = 0.0
         private set
 
     /** Error jumps too big to be drift: each one an audible fault upstream. */
+    @Volatile
     var discontinuities: Int = 0
         private set
 
@@ -93,6 +97,8 @@ class DriftController(
             anchorNanos = nowNanos
             anchorOutputFrames = outputFrames
             errorFrames = 0.0
+            // Clear the low-pass state so pre-stall error stops pulling the proportional term.
+            smoothedErrorSeconds = 0.0
             return ratioFor(integral * integralGain)
         }
 
