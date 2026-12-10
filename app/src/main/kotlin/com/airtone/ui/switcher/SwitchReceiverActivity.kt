@@ -26,9 +26,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,27 +83,13 @@ class SwitchReceiverActivity : ComponentActivity() {
                 val receivers by container.discovery.receivers
                     .collectAsStateWithLifecycle(initialValue = emptyList())
 
-                // Hidden, not finished, during a cold start: the consent flow
-                // needs this activity for its dialogs.
-                var picking by remember { mutableStateOf(true) }
-
-                // With one speaker on the network, switching it on ends the visit.
-                fun settled() {
-                    if (receivers.size <= 1) finish() else picking = true
-                }
-
-                StreamingLaunchHost(onStarted = ::settled, onCancelled = ::settled) { launch ->
-                    val controls = speakerControls(
-                        launch = launch,
-                        onPlay = { receiver ->
-                            picking = false
-                            launch.play(receiver)
-                        },
-                    )
-
+                StreamingLaunchHost(onStarted = { if (receivers.size <= 1) finish() }) { launch ->
+                    val controls = speakerControls(launch = launch)
                     val capture = captureSourceControls(launch)
 
-                    if (picking) {
+                    // Hidden (not finished) while launch sheets or the source picker
+                    // are up so dialogs don't stack and backing out returns here.
+                    if (!launch.overlayOpen) {
                         SwitchPanel(
                             receivers = receivers,
                             controls = controls,
@@ -174,7 +157,10 @@ internal fun SwitchPanelContent(
                 )
             }
             Spacer(Modifier.height(16.dp))
-            CaptureSourceRow(capture, Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp))
+            CaptureSourceRow(
+                controls = capture,
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp),
+            )
             SessionErrorCard(
                 controls = controls,
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),

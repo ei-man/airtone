@@ -49,7 +49,7 @@ class SsdpDiscoveryTest {
             describe = { location -> described++; description(location, "Gym") },
         )
 
-        val lists = discovery.receivers.take(4).toList()
+        val lists = discovery.receivers.take(3).toList()
 
         assertEquals(emptyList<Any>(), lists[0])
         val gym = lists[1].single()
@@ -63,9 +63,26 @@ class SsdpDiscoveryTest {
         assertEquals("http://10.0.0.2:1400/xml/AVTransport/Control", gym.dlna!!.avTransportUrl)
         // Round 2 answered too, and the description was not fetched again.
         assertEquals(1, described)
-        // Round 3 missed once: still listed. Round 4 missed twice: gone.
-        assertEquals(1, lists[2].size)
-        assertEquals(0, lists[3].size)
+        // Round 3 missed once (kept silently); round 4 missed twice (dropped).
+        assertEquals(4, round)
+        assertEquals(0, lists[2].size)
+    }
+
+    @Test
+    fun `an unchanged renderer publishes nothing new`() = runBlocking {
+        val round = AtomicInteger()
+        val discovery = SsdpDiscovery(
+            searchIntervalMillis = 1,
+            search = { round.incrementAndGet(); listOf(reply("10.0.0.2")) },
+            describe = { location -> description(location, "Gym") },
+        )
+
+        val collected = mutableListOf<List<com.airtone.model.Receiver>>()
+        val job = launch(Dispatchers.Default) { discovery.receivers.collect { collected += it } }
+        withTimeout(5_000) { while (round.get() < 4) delay(5) }
+        job.cancel()
+
+        assertEquals(listOf(0, 1), collected.map { it.size })
     }
 
     @Test

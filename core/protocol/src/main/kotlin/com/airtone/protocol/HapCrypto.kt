@@ -115,7 +115,10 @@ class SrpClient(
 
     fun process(salt: ByteArray, serverPublic: ByteArray) {
         val bigB = BigInteger(1, serverPublic)
-        require(bigB.mod(N) != BigInteger.ZERO) { "receiver sent an invalid SRP public key" }
+        // RFC 5054 §2.5.4: B mod N == 0 collapses the shared secret to zero; > PAD bytes would underflow pad().
+        require(minimal(bigB).size <= PAD && bigB.mod(N) != BigInteger.ZERO) {
+            "receiver sent an invalid SRP public key"
+        }
         val bigA = BigInteger(1, publicKey)
         val s = BigInteger(1, salt)
 

@@ -70,11 +70,7 @@ fun speakerControls(
         scaleVolume = scaleVolume,
         showTechnicalDetails = showTechnicalDetails,
         onVolumeChange = { id, level ->
-            controller.setVolume(id, level)
-            // Moving one playing speaker means Relative. Only the setting:
-            // setGroupVolumeSpread would undo the drag.
-            val playing = session.activeReceivers
-            if (!scaleVolume && playing.size > 1 && playing.any { it.receiver.id == id }) {
+            if (controller.setVolumeFromSlider(id, level, scaleVolume)) {
                 scope.launch { settings.setScaleGroupVolume(true) }
             }
         },

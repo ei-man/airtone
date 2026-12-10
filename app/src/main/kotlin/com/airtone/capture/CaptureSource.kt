@@ -6,6 +6,10 @@ sealed interface CaptureSource {
     data object SystemAudio : CaptureSource
 
     data class App(val packageName: String) : CaptureSource
+
+    companion object {
+        const val ALL_AUDIO_LABEL = "All audio"
+    }
 }
 
 /**

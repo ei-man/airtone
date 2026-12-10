@@ -15,7 +15,6 @@ data class Receiver(
     val host: String,
     val port: Int,
     val capabilities: Capabilities,
-    val lastSeenAtMillis: Long,
     val dlna: DlnaEndpoint? = null,
     val preferredProtocol: Protocol = Protocol.AIRPLAY,
     val nickname: String? = null,

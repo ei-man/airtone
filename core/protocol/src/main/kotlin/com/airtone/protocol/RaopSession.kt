@@ -8,6 +8,7 @@ import com.airtone.model.EncryptionType
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverHungUpException
 import com.airtone.model.ReceiverSession
+import com.airtone.model.ReceiverStats
 import java.io.IOException
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -122,6 +123,23 @@ class RaopSession(
 
     /** Requests for packets already evicted: each one is an audible dropout. */
     val resendMisses: Long get() = stream?.resendMisses ?: 0L
+
+    override fun stats(receiver: Receiver, reconnects: Int, framesDropped: Long): ReceiverStats = ReceiverStats(
+        receiver = receiver,
+        codec = receiver.defaultCodec,
+        airPlayVersion = protocolVersion,
+        packetsSent = packetsSent,
+        bytesSent = bytesSent,
+        syncsSent = syncsSent,
+        timingRequests = timingRequests,
+        resendRequests = resendRequests,
+        packetsResent = packetsResent,
+        resendMisses = resendMisses,
+        advertisedLatencyFrames = advertisedLatencyFrames,
+        reconnects = reconnects,
+        framesDropped = framesDropped,
+        roundTripMillis = roundTripMillis,
+    )
 
     /** Clock queries from the receiver; zero means it never engaged. */
     val timingRequests: Long get() = timing.requests
@@ -457,9 +475,9 @@ class RaopSession(
     private fun sdp(seal: PayloadSeal): String = buildString {
         append("v=0\r\n")
         // Receiver in o=, sender in c=, as iTunes does. Backwards, but expected.
-        append("o=iTunes ${Random.nextInt(Int.MAX_VALUE)} 0 IN IP4 ${receiver.host}\r\n")
+        append("o=iTunes ${Random.nextInt(Int.MAX_VALUE)} 0 ${formatSdpAddress(receiver.host)}\r\n")
         append("s=iTunes\r\n")
-        append("c=IN IP4 ${client.localAddress}\r\n")
+        append("c=${formatSdpAddress(client.localAddress)}\r\n")
         append("t=0 0\r\n")
         append("m=audio 0 RTP/AVP 96\r\n")
         encoder.sdpAttributes.forEach { append("a=$it\r\n") }

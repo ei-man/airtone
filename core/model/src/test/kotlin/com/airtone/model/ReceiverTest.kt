@@ -23,7 +23,6 @@ class ReceiverTest {
         host = "10.0.0.2",
         port = 7000,
         capabilities = Capabilities(codecs = setOf(AudioCodec.ALAC), sampleRate = 48000, requiresPassword = true),
-        lastSeenAtMillis = 0L,
         dlna = dlna,
         preferredProtocol = preferred,
     )
@@ -52,7 +51,7 @@ class ReceiverTest {
     @Test
     fun `a choice the receiver cannot honour falls back`() {
         assertEquals(Protocol.AIRPLAY, airplay(preferred = Protocol.DLNA).protocol)
-        val only = Receiver("uuid:1", "Gym", "10.0.0.2", 0, Capabilities(), 0L, renderer, Protocol.AIRPLAY)
+        val only = Receiver("uuid:1", "Gym", "10.0.0.2", 0, Capabilities(), renderer, Protocol.AIRPLAY)
         assertEquals(setOf(Protocol.DLNA), only.protocols)
         assertEquals(Protocol.DLNA, only.protocol)
         assertEquals("One", only.model)

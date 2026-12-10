@@ -77,8 +77,7 @@ private fun ConsentShortcutDialog(active: Boolean, onDismiss: () -> Unit) {
         onDispose { runCatching { Shizuku.removeRequestPermissionResultListener(listener) } }
     }
 
-    var working by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableStateOf(GrantAttempt.IDLE) }
 
     val command = if (active) {
         ConsentShortcut.undoCommand(context)
@@ -118,9 +117,9 @@ private fun ConsentShortcutDialog(active: Boolean, onDismiss: () -> Unit) {
                 )
                 if (!active) {
                     Text(
-                        text = shizukuAdvice(shizuku, working, failed),
+                        text = shizukuAdvice(shizuku, attempt),
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (failed) {
+                        color = if (attempt == GrantAttempt.FAILED) {
                             MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -134,9 +133,9 @@ private fun ConsentShortcutDialog(active: Boolean, onDismiss: () -> Unit) {
                 CopyButton(command)
             } else {
                 TextButton(
-                    enabled = !working,
+                    enabled = attempt != GrantAttempt.WORKING,
                     onClick = {
-                        failed = false
+                        attempt = GrantAttempt.IDLE
                         when (shizuku) {
                             ShizukuGrant.State.ABSENT ->
                                 context.startActivity(ShizukuGrant.installIntent())
@@ -147,18 +146,21 @@ private fun ConsentShortcutDialog(active: Boolean, onDismiss: () -> Unit) {
                             ShizukuGrant.State.UNPERMITTED -> ShizukuGrant.requestPermission()
 
                             ShizukuGrant.State.READY -> {
-                                working = true
+                                attempt = GrantAttempt.WORKING
                                 scope.launch {
                                     ShizukuGrant.allowCaptureConsent(context)
                                     // The op is the answer, not what the shell process claimed.
                                     ConsentShortcutState.refresh(context)
-                                    working = false
-                                    failed = !ConsentShortcutState.allowed.value
+                                    attempt = if (ConsentShortcutState.allowed.value) {
+                                        GrantAttempt.IDLE
+                                    } else {
+                                        GrantAttempt.FAILED
+                                    }
                                 }
                             }
                         }
                     },
-                ) { Text(shizukuAction(shizuku, working)) }
+                ) { Text(shizukuAction(shizuku, attempt)) }
             }
         },
         dismissButton = {
@@ -170,8 +172,10 @@ private fun ConsentShortcutDialog(active: Boolean, onDismiss: () -> Unit) {
     )
 }
 
-private fun shizukuAction(state: ShizukuGrant.State, working: Boolean): String = when {
-    working -> "Working…"
+private enum class GrantAttempt { IDLE, WORKING, FAILED }
+
+private fun shizukuAction(state: ShizukuGrant.State, attempt: GrantAttempt): String = when {
+    attempt == GrantAttempt.WORKING -> "Working…"
     state == ShizukuGrant.State.ABSENT -> "Get Shizuku"
     state == ShizukuGrant.State.STOPPED -> "Open Shizuku"
     state == ShizukuGrant.State.UNPERMITTED -> "Allow Shizuku"
@@ -180,11 +184,11 @@ private fun shizukuAction(state: ShizukuGrant.State, working: Boolean): String =
 
 private fun shizukuAdvice(
     state: ShizukuGrant.State,
-    working: Boolean,
-    failed: Boolean,
+    attempt: GrantAttempt,
 ): String = when {
-    failed -> "Shizuku could not set it. Check it is still running and try again."
-    working -> ""
+    attempt == GrantAttempt.FAILED ->
+        "Shizuku could not set it. Check it is still running and try again."
+    attempt == GrantAttempt.WORKING -> ""
     state == ShizukuGrant.State.ABSENT ->
         "Shizuku is a separate free app that does this without a computer. " +
             "It needs setting up once, over your phone's wireless debugging."

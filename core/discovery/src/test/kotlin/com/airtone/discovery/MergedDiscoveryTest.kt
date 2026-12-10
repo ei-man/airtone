@@ -19,7 +19,6 @@ class MergedDiscoveryTest {
         host = host,
         port = 7000,
         capabilities = Capabilities(),
-        lastSeenAtMillis = 0L,
     )
 
     private fun renderer(name: String, host: String) = Receiver(
@@ -28,7 +27,6 @@ class MergedDiscoveryTest {
         host = host,
         port = 0,
         capabilities = Capabilities(),
-        lastSeenAtMillis = 0L,
         dlna = DlnaEndpoint("uuid:$name", "http://$host/d.xml", "http://$host/av", null, "Sonos One", null),
         preferredProtocol = Protocol.DLNA,
     )
@@ -55,6 +53,17 @@ class MergedDiscoveryTest {
         assertEquals("uuid:TV", tv.id)
         assertEquals(Protocol.DLNA, tv.protocol)
         assertEquals(Protocol.DLNA, tv.withProtocol(Protocol.AIRPLAY).protocol)
+    }
+
+    @Test
+    fun `only one AirPlay receiver claims a DLNA renderer at a shared host`() {
+        val merged = MergedDiscovery.merge(
+            airplay = listOf(airplay("Kitchen", "10.0.0.2"), airplay("Kitchen Sub", "10.0.0.2")),
+            renderers = listOf(renderer("Kitchen", "10.0.0.2")),
+        )
+
+        assertEquals(setOf(Protocol.AIRPLAY, Protocol.DLNA), merged[0].protocols)
+        assertEquals(setOf(Protocol.AIRPLAY), merged[1].protocols)
     }
 
     @Test

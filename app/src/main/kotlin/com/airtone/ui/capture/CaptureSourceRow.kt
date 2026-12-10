@@ -2,6 +2,7 @@ package com.airtone.ui.capture
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -71,14 +72,18 @@ fun captureSourceControls(launch: StreamingLaunch): CaptureSourceControls {
 
     return CaptureSourceControls(
         visible = choice != null && (app == null || appLabel != null),
-        label = if (app != null) appLabel.orEmpty() else ALL_AUDIO,
+        label = if (app != null) appLabel.orEmpty() else CaptureSource.ALL_AUDIO_LABEL,
         isApp = app != null,
         onOpen = launch::chooseCaptureSource,
     )
 }
 
 @Composable
-fun CaptureSourceRow(controls: CaptureSourceControls, modifier: Modifier = Modifier) {
+fun CaptureSourceRow(
+    controls: CaptureSourceControls,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+) {
     if (!controls.visible) return
     val look = LocalLook.current
     val scheme = MaterialTheme.colorScheme
@@ -90,7 +95,7 @@ fun CaptureSourceRow(controls: CaptureSourceControls, modifier: Modifier = Modif
         border = look.cardEdge?.let { BorderStroke(1.dp, it) },
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(contentPadding)
             .testTag("capture_source")
             .semantics {
                 role = Role.DropdownList
@@ -119,5 +124,3 @@ fun CaptureSourceRow(controls: CaptureSourceControls, modifier: Modifier = Modif
         }
     }
 }
-
-internal const val ALL_AUDIO = "All audio"

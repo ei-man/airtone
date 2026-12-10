@@ -18,6 +18,15 @@ interface ReceiverSession : AudioSink, Closeable {
     val packetsSent: Long
 
     val bytesSent: Long
+
+    fun stats(receiver: Receiver, reconnects: Int, framesDropped: Long): ReceiverStats = ReceiverStats(
+        receiver = receiver,
+        codec = receiver.defaultCodec,
+        packetsSent = packetsSent,
+        bytesSent = bytesSent,
+        reconnects = reconnects,
+        framesDropped = framesDropped,
+    )
 }
 
 /**

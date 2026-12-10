@@ -39,7 +39,13 @@ class LooksTest {
     private fun ColorScheme.checkOn(what: String, look: Look) {
         val fill = surfaceContainer.compositeOver(look.scheme.surfaceDim)
         check(what, "playing name", onSurface, fill, 4.5)
+        check(what, "playing subtitle", onSurfaceVariant, fill, 4.5)
         check(what, "playing chip", onSecondaryContainer, secondaryContainer.compositeOver(fill), 4.5)
+        check(what, "playing primary", primary, fill, 3.0)
+        check(what, "playing switch", onPrimary, primary, 4.5)
+        (look.activeFill as? CornerGlow)?.stops?.firstOrNull()?.second?.let { glow ->
+            check(what, "playing primary on corner glow", primary, glow.compositeOver(look.scheme.surfaceDim), 3.0)
+        }
     }
 
     private fun check(what: String, pair: String, a: Color, b: Color, min: Double) {

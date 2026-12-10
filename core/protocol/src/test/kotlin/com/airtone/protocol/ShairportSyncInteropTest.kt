@@ -160,7 +160,7 @@ class ShairportSyncInteropTest {
             val receiver = Receiver(
                 id = "AABBCCDDEEFF@AirTone interop", name = "AirTone interop",
                 host = "127.0.0.1", port = rtspPort,
-                capabilities = TxtRecordParser.parse(txt), lastSeenAtMillis = 0,
+                capabilities = TxtRecordParser.parse(txt),
             )
             block(receiver, { stop(); pcm.toByteArray() }, log)
         } catch (e: AssertionError) {

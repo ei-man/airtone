@@ -7,19 +7,8 @@ import com.airtone.dlna.SsdpReply
 import com.airtone.model.Capabilities
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
@@ -31,86 +20,39 @@ import java.net.URL
  * rounds drop a renderer, as Wi-Fi loses multicast.
  */
 class SsdpDiscovery(
-    private val searchIntervalMillis: Long = SEARCH_INTERVAL_MILLIS,
-    private val searchWindowMillis: Long = SEARCH_WINDOW_MILLIS,
-    private val missesBeforeRemoval: Int = MISSES_BEFORE_REMOVAL,
-    private val search: suspend (Long) -> List<SsdpReply> = { window ->
+    searchIntervalMillis: Long = SEARCH_INTERVAL_MILLIS,
+    searchWindowMillis: Long = SEARCH_WINDOW_MILLIS,
+    missesBeforeRemoval: Int = MISSES_BEFORE_REMOVAL,
+    search: suspend (Long) -> List<SsdpReply> = { window ->
         withContext(Dispatchers.IO) { Ssdp.search(window) }
     },
-    private val log: (String) -> Unit = {},
-    private val describe: suspend (String) -> RendererDescription? = { location ->
+    log: (String) -> Unit = {},
+    describe: suspend (String) -> RendererDescription? = { location ->
         withContext(Dispatchers.IO) { fetchDescription(location, log) }
     },
-) : ReceiverDiscovery {
-
-    private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    /** Cuts the wait between rounds short. */
-    private val searchNow = Channel<Unit>(Channel.CONFLATED)
-
-    /** Counted up after every round, which is how [refresh] knows one ran. */
-    private val rounds = MutableStateFlow(0L)
-
-    override val receivers: Flow<List<Receiver>> = flow {
-        val known = LinkedHashMap<String, Receiver>()
-        val liveness = LivenessTracker(missesBeforeRemoval)
-        emit(emptyList())
-        while (true) {
-            val replies = runCatching { search(searchWindowMillis) }
-                .onFailure { log("search failed: ${it.message}") }
-                .getOrDefault(emptyList())
-
-            val seen = HashSet<String>()
-            for (reply in replies) {
-                val host = runCatching { URI(reply.location).host }.getOrNull() ?: continue
-                val cached = known.values.firstOrNull { it.dlna?.descriptionUrl == reply.location }
-                val receiver = cached?.copy(lastSeenAtMillis = System.currentTimeMillis())
-                    ?: describe(reply.location)?.let { description ->
-                        log("found ${description.displayName} at ${reply.location}")
-                        Receiver(
-                            id = description.endpoint.udn,
-                            name = description.displayName,
-                            host = host,
-                            port = 0,
-                            capabilities = Capabilities(),
-                            lastSeenAtMillis = System.currentTimeMillis(),
-                            dlna = description.endpoint,
-                            preferredProtocol = Protocol.DLNA,
-                        )
-                    }
-                    ?: continue
-                known[receiver.id] = receiver
-                seen += receiver.id
-            }
-
-            for (id in known.keys.toList()) {
-                if (id in seen) {
-                    liveness.forget(id)
-                } else if (liveness.record(id, false)) {
-                    log("$id missed $missesBeforeRemoval searches, dropping")
-                    known.remove(id)
-                    liveness.forget(id)
+) : ReceiverDiscovery by PollingDiscovery(
+    searchIntervalMillis = searchIntervalMillis,
+    missesBeforeRemoval = missesBeforeRemoval,
+    log = log,
+    poll = { known ->
+        search(searchWindowMillis).distinctBy { it.location }.mapNotNull { reply ->
+            val host = runCatching { URI(reply.location).host }.getOrNull() ?: return@mapNotNull null
+            known.values.firstOrNull { it.dlna?.descriptionUrl == reply.location }
+                ?: describe(reply.location)?.let { description ->
+                    log("found ${description.displayName} at ${reply.location}")
+                    Receiver(
+                        id = description.endpoint.udn,
+                        name = description.displayName,
+                        host = host,
+                        port = 0,
+                        capabilities = Capabilities(),
+                        dlna = description.endpoint,
+                        preferredProtocol = Protocol.DLNA,
+                    )
                 }
-            }
-            emit(known.values.sortedBy { it.displayName.lowercase() })
-            rounds.value++
-            withTimeoutOrNull(searchIntervalMillis) { searchNow.receive() }
         }
-    }
-        .distinctUntilChanged()
-        .shareIn(
-            scope = sharingScope,
-            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
-            replay = 1,
-        )
-
-    override suspend fun refresh() {
-        val before = rounds.value
-        searchNow.trySend(Unit)
-        withTimeoutOrNull(ReceiverDiscovery.REFRESH_TIMEOUT_MILLIS) {
-            rounds.first { it != before }
-        }
-    }
+    },
+) {
 
     companion object {
         const val SEARCH_INTERVAL_MILLIS = 10_000L

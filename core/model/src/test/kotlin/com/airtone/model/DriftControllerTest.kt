@@ -240,6 +240,39 @@ class DriftControllerTest {
     }
 
     @Test
+    fun `a discontinuity clears smoothed error so stale lag does not pull pitch`() {
+        val controller = DriftController(outputRate, nominal, integralGain = 0.0, errorSmoothing = 0.1)
+        var inputFrames = 0L
+        var outputFrames = 0L
+        var nanos = 0L
+
+        // Warm up at nominal rate.
+        controller.update(inputFrames, outputFrames, nanos)
+        // Build up a +50 ms smoothed error.
+        repeat(10) {
+            nanos += 1_000_000_000L
+            inputFrames += nominalInputRate.toLong()
+            outputFrames += outputRate.toLong() + (if (it == 0) outputRate / 20 else 0)
+            controller.update(inputFrames, outputFrames, nanos)
+        }
+        assertTrue("expected non-zero correction before jump", kotlin.math.abs(controller.correctionPpm) > 1.0)
+
+        // Trigger a >100 ms discontinuity jump.
+        nanos += 1_000_000_000L
+        inputFrames += nominalInputRate.toLong() / 2
+        outputFrames += outputRate.toLong() / 2
+        controller.update(inputFrames, outputFrames, nanos)
+        assertEquals(1, controller.discontinuities)
+
+        // Next nominal 1 s tick should see zero stale proportional pull.
+        nanos += 1_000_000_000L
+        inputFrames += nominalInputRate.toLong()
+        outputFrames += outputRate.toLong()
+        controller.update(inputFrames, outputFrames, nanos)
+        assertEquals(0.0, controller.correctionPpm, 1e-6)
+    }
+
+    @Test
     fun `accumulated correction is the gap between output and nominal`() {
         val controller = DriftController(outputRate, nominal)
         // One second of input, but a hundred extra output frames.

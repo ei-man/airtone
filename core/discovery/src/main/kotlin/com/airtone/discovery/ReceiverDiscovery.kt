@@ -10,8 +10,8 @@ interface ReceiverDiscovery {
     val receivers: Flow<List<Receiver>>
 
     /**
-     * Runs the SSDP search and liveness probe now, returning when done or after
-     * [REFRESH_TIMEOUT_MILLIS]. mDNS already pushes arrivals.
+     * Rescans for speakers and probes known AirPlay receivers now, returning
+     * when done or after [REFRESH_TIMEOUT_MILLIS].
      */
     suspend fun refresh()
 

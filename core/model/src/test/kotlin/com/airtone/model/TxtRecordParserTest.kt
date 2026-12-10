@@ -73,6 +73,7 @@ class TxtRecordParserTest {
     fun detectsPasswordRequirement() {
         assertTrue(TxtRecordParser.parse(mapOf("pw" to "true")).requiresPassword)
         assertTrue(TxtRecordParser.parse(mapOf("pw" to "1")).requiresPassword)
+        assertTrue(TxtRecordParser.parse(mapOf("pw" to "")).requiresPassword)
         assertFalse(TxtRecordParser.parse(mapOf("pw" to "false")).requiresPassword)
         assertFalse(TxtRecordParser.parse(emptyMap()).requiresPassword)
     }
@@ -163,6 +164,7 @@ class TxtRecordParserTest {
         // Keys we do not interpret must still reach the diagnostics view.
         assertEquals("0x4", caps.unknownKeys["sf"])
         assertEquals("true", caps.unknownKeys["da"])
+        assertFalse("ft" in caps.unknownKeys)
     }
 
     @Test

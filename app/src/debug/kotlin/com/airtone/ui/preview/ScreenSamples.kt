@@ -229,7 +229,6 @@ private fun receiver(
         requiresPassword = requiresPassword,
         model = model,
     ),
-    lastSeenAtMillis = 0L,
     dlna = if (dlna) renderer(name, model) else null,
     preferredProtocol = preferredProtocol,
 )
@@ -241,7 +240,6 @@ private fun dlnaReceiver(name: String, model: String? = null) = Receiver(
     host = "192.168.2.%d".format(40 + name.length),
     port = 0,
     capabilities = Capabilities(),
-    lastSeenAtMillis = 0L,
     dlna = renderer(name, model),
     preferredProtocol = Protocol.DLNA,
 )

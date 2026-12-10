@@ -94,5 +94,5 @@ class RememberedVolumeTest {
 
 private const val GYM = "000E58A1B2C3@Gym"
 
-private val gym = Receiver(GYM, "Gym", "192.168.1.20", 7000, Capabilities(), lastSeenAtMillis = 0L)
+private val gym = Receiver(GYM, "Gym", "192.168.1.20", 7000, Capabilities())
 private const val KITCHEN = "020000000001@Kitchen"

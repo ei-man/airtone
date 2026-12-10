@@ -29,7 +29,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -146,7 +148,7 @@ class SpeakerGroup(
 
     /** What the speakers show as playing. Each is a request to the receiver. */
     fun setSourceName(name: String) = onSerial {
-        speakers.values.mapNotNull { it.session.value }.forEach { session ->
+        speakers.values.mapNotNull { it.session }.forEach { session ->
             blocking { runCatching { session.setSourceName(name) } }
         }
     }
@@ -172,16 +174,38 @@ class SpeakerGroup(
 
     // -- lifecycle ------------------------------------------------------------
 
+    private sealed interface State {
+        val stage: Stage
+        val session: ReceiverSession? get() = null
+        val lost: CompletableDeferred<Throwable>? get() = null
+
+        data object Connecting : State {
+            override val stage = Stage.Connecting
+        }
+
+        class Playing(
+            override val session: ReceiverSession,
+            override val lost: CompletableDeferred<Throwable>,
+        ) : State {
+            override val stage = Stage.Streaming
+        }
+
+        class Reconnecting(override val stage: Stage.Reconnecting) : State
+
+        class Failed(override val stage: Stage.Failed) : State
+    }
+
     private inner class Speaker(var receiver: Receiver) {
-        var stage: Stage = Stage.Connecting
-        val session = MutableStateFlow<ReceiverSession?>(null)
-        /** Completed when the current session's link is lost. */
-        var lost: CompletableDeferred<Throwable>? = null
+        val state = MutableStateFlow<State>(State.Connecting)
         var reconnects = 0
         var framesMissed = 0L
-        lateinit var job: Job
+        var job: Job = Job().apply { complete() }
 
-        fun member() = Member(receiver, stage, session.value, reconnects, framesMissed)
+        val stage: Stage get() = state.value.stage
+        val session: ReceiverSession? get() = state.value.session
+        val lost: CompletableDeferred<Throwable>? get() = state.value.lost
+
+        fun member() = Member(receiver, stage, session, reconnects, framesMissed)
     }
 
     /**
@@ -205,11 +229,12 @@ class SpeakerGroup(
         // Same key: a retried speaker keeps its place in the list.
         speakers[receiver.id] = speaker
         if (!receiver.canStreamAt(group.sampleRate)) {
-            speaker.stage = Stage.Failed(
-                "Cannot play at the same time as the others",
-                "receiver wants ${receiver.preferredSampleRate}Hz; the group streams at ${group.sampleRate}Hz",
+            speaker.state.value = State.Failed(
+                Stage.Failed(
+                    "Cannot play at the same time as the others",
+                    "receiver wants ${receiver.preferredSampleRate}Hz; the group streams at ${group.sampleRate}Hz",
+                ),
             )
-            speaker.job = Job().apply { complete() }
             log("${receiver.displayName} cannot join: ${(speaker.stage as Stage.Failed).technicalDetail}")
             publish()
             endIfNoneAlive()
@@ -222,9 +247,9 @@ class SpeakerGroup(
                 speaker.live()
             } finally {
                 volume.cancel()
-                speaker.session.value?.let { session ->
-                    speaker.session.value = null
-                    withContext(NonCancellable) { leaveAndClose(session) }
+                speaker.session?.let { activeSession ->
+                    speaker.state.value = State.Connecting
+                    withContext(NonCancellable) { leaveAndClose(activeSession) }
                 }
             }
         }
@@ -242,16 +267,21 @@ class SpeakerGroup(
         }
         while (true) {
             val cause = lost.await()
-            val dead = session.value
-            session.value = null
+            val dead = session
             if (cause is ReceiverHungUpException) {
+                val failure = explain(receiver, cause)
+                state.value = State.Failed(failure)
                 dead?.let { leaveAndClose(it) }
-                fail(explain(receiver, cause))
+                fail(failure)
                 return
             }
             log("reconnecting to ${receiver.displayName}: ${cause.message}")
             val window = reconnectWindow()
-            stage = Stage.Reconnecting(attempt = reconnects + 1, givesUpAt = window.seconds?.let { now() + it * 1_000 })
+            val reconnecting = Stage.Reconnecting(
+                attempt = reconnects + 1,
+                givesUpAt = window.seconds?.let { now() + it * 1_000 },
+            )
+            state.value = State.Reconnecting(reconnecting)
             publish()
             val leftAt = dead?.let { leaveAndClose(it) }
 
@@ -319,21 +349,21 @@ class SpeakerGroup(
             }
         }
         receiver = target
-        session.value = fresh
-        this.lost = lost
         if (stage is Stage.Reconnecting) reconnects++
-        stage = Stage.Streaming
         if (leftAt != null) {
             val missed = RtpClock.framesBetween(leftAt, joinedAt)
             if (missed > 0) framesMissed += missed
         }
+        state.value = State.Playing(fresh, lost)
         publish()
         return lost
     }
 
     /** Sends the remembered level whenever it or the session changes; the newest wins. */
     private suspend fun Speaker.applyVolumes() {
-        combine(levelOf(receiver.id), session) { level, session -> level to session }
+        combine(levelOf(receiver.id), state.map { it.session }.distinctUntilChanged()) { level, session ->
+            level to session
+        }
             .conflate()
             .collect { (level, session) ->
                 if (session != null && session.volumeLevel != level) {
@@ -343,7 +373,7 @@ class SpeakerGroup(
     }
 
     private fun Speaker.fail(failure: Stage.Failed) {
-        stage = failure
+        state.value = State.Failed(failure)
         log("${receiver.displayName} failed: ${failure.message}" + (failure.technicalDetail?.let { " ($it)" } ?: ""))
         publish()
         endIfNoneAlive()

@@ -6,7 +6,6 @@ import android.media.MediaPlayer
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +29,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.airtone.R
+import com.airtone.ui.theme.LocalLook
 
 /**
  * Shown once the tile is added. Apps can't place a tile or open the editor, so
@@ -92,7 +92,8 @@ fun TileAddedDialog(added: Boolean, onDismiss: () -> Unit) {
 /** The gesture, looping; light and dark recordings by `tools/uidemo.py`. */
 @Composable
 private fun MoveTileVideo(modifier: Modifier = Modifier) {
-    val video = if (isSystemInDarkTheme()) R.raw.move_tile_dark else R.raw.move_tile_light
+    // Follow AirTone's own appearance setting, which can differ from the phone's system theme.
+    val video = if (LocalLook.current.dark) R.raw.move_tile_dark else R.raw.move_tile_light
     AndroidView(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
@@ -108,6 +109,7 @@ private class LoopingVideoView(context: Context) :
     TextureView(context), TextureView.SurfaceTextureListener {
 
     private var player: MediaPlayer? = null
+    private var videoSurface: Surface? = null
     private var pending = 0
 
     init {
@@ -123,17 +125,22 @@ private class LoopingVideoView(context: Context) :
     fun release() {
         player?.release()
         player = null
+        // Surface(SurfaceTexture) owns a native BufferQueue producer/consumer separate from MediaPlayer.
+        videoSurface?.release()
+        videoSurface = null
     }
 
     private fun start() {
         release()
         val texture = surfaceTexture ?: return
         if (pending == 0) return
+        val surface = Surface(texture)
+        videoSurface = surface
         player = MediaPlayer().apply {
             context.resources.openRawResourceFd(pending).use {
                 setDataSource(it.fileDescriptor, it.startOffset, it.length)
             }
-            setSurface(Surface(texture))
+            setSurface(surface)
             isLooping = true
             setVolume(0f, 0f)
             setOnPreparedListener { it.start() }

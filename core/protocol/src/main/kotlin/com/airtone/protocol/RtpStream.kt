@@ -44,6 +44,10 @@ internal class RtpStream(
     private val ring = PacketRing(latencyFrames / RaopPackets.FRAMES_PER_PACKET + 2, packet.size)
     private val resend = ByteArray(RaopPackets.RETRANSMIT_HEADER_BYTES + packet.size)
         .also(RaopPackets::writeRetransmitHeader)
+    private val audioDatagram = DatagramPacket(packet, packet.size, address, ports.audio)
+    private val syncBuffer = ByteArray(RaopPackets.SYNC_BYTES)
+    private val syncDatagram = DatagramPacket(syncBuffer, syncBuffer.size, address, ports.control)
+    private val resendDatagram = DatagramPacket(resend, resend.size, address, ports.control)
 
     private var lastSyncNanos = 0L
 
@@ -112,14 +116,15 @@ internal class RtpStream(
     }
 
     /** Tells the receiver which frame plays now; the first also opens playback. */
-    fun sync(timestamp: Int = nextTimestamp) {
-        val sync = RaopPackets.sync(
+    fun sync(timestamp: Int = nextTimestamp) = synchronized(sendLock) {
+        RaopPackets.writeSync(
+            out = syncBuffer,
             timestamp = timestamp,
             latencyFrames = latencyFrames,
             ntpNow = NtpTime.now(),
             isFirst = syncsSent == 0L,
         )
-        runCatching { controlSocket.send(DatagramPacket(sync, sync.size, address, ports.control)) }
+        runCatching { controlSocket.send(syncDatagram) }
         syncsSent++
         lastSyncNanos = System.nanoTime()
     }
@@ -142,7 +147,8 @@ internal class RtpStream(
         nextTimestamp = rtpTimestamp + frames
         sequence = (sequence + 1) and 0xFFFF
 
-        audioSocket.send(DatagramPacket(packet, total, address, ports.audio))
+        audioDatagram.length = total
+        audioSocket.send(audioDatagram)
         packetsSent++
         bytesSent += total
 
@@ -156,9 +162,10 @@ internal class RtpStream(
      */
     private fun answerResends() {
         val buffer = ByteArray(1024)
+        val request = DatagramPacket(buffer, buffer.size)
         while (!controlSocket.isClosed) {
             try {
-                val request = DatagramPacket(buffer, buffer.size)
+                request.length = buffer.size
                 controlSocket.receive(request)
                 if (!RaopPackets.isResendRequest(buffer, request.length)) continue
 
@@ -194,8 +201,9 @@ internal class RtpStream(
             resend[3] = sequence.toByte()
         }
         val total = RaopPackets.RETRANSMIT_HEADER_BYTES + length
+        resendDatagram.length = total
         return runCatching {
-            controlSocket.send(DatagramPacket(resend, total, address, ports.control))
+            controlSocket.send(resendDatagram)
             bytesSent += total
         }.isSuccess
     }
@@ -289,9 +297,12 @@ internal class TimingResponder(private val socket: DatagramSocket, private val l
 
     private fun answer() {
         val buffer = ByteArray(RaopPackets.TIMING_BYTES)
+        val query = DatagramPacket(buffer, buffer.size)
+        val reply = ByteArray(RaopPackets.TIMING_BYTES)
+        val replyPacket = DatagramPacket(reply, reply.size)
         while (!socket.isClosed) {
             try {
-                val query = DatagramPacket(buffer, buffer.size)
+                query.length = buffer.size
                 socket.receive(query)
                 val receivedAt = NtpTime.now()
                 if (!RaopPackets.isTimingRequest(buffer, query.length)) continue
@@ -299,8 +310,11 @@ internal class TimingResponder(private val socket: DatagramSocket, private val l
                 requests++
                 if (requests <= 3) log.log(LogCategory.SYNC, "timing request #$requests from ${query.address}")
 
-                val reply = RaopPackets.timingResponse(buffer, receivedAt, NtpTime.now())
-                socket.send(DatagramPacket(reply, reply.size, query.address, query.port))
+                RaopPackets.writeTimingResponse(reply, buffer, receivedAt, NtpTime.now())
+                replyPacket.address = query.address
+                replyPacket.port = query.port
+                replyPacket.length = reply.size
+                socket.send(replyPacket)
             } catch (e: Exception) {
                 if (!socket.isClosed) log.log(LogCategory.SYNC, "timing responder: ${e.message}")
             }

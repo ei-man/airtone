@@ -9,10 +9,14 @@ import com.airtone.model.Receiver
 import com.airtone.model.TxtRecordParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -123,6 +127,7 @@ class NsdRaopDiscovery(
 
         // Replaced on every start: a listener that failed to start is done with.
         var discoveryListener: NsdManager.DiscoveryListener? = null
+        var retryJob: Job? = null
 
         fun startDiscovery() {
             val listener = object : NsdManager.DiscoveryListener {
@@ -148,10 +153,12 @@ class NsdRaopDiscovery(
                  */
                 override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                     log("could not start discovery (error $errorCode); retrying")
+                    if (closed || discoveryListener !== this) return
                     discoveryListener = null
-                    launch(stateDispatcher) {
+                    retryJob?.cancel()
+                    retryJob = launch(stateDispatcher) {
                         delay(START_RETRY_MILLIS)
-                        startDiscovery()
+                        if (!closed) startDiscovery()
                     }
                 }
 
@@ -171,6 +178,17 @@ class NsdRaopDiscovery(
             )
         }
 
+        fun restartDiscovery() {
+            if (closed) return
+            retryJob?.cancel()
+            retryJob = null
+            discoveryListener?.let { listener ->
+                discoveryListener = null
+                runCatching { nsdManager.stopServiceDiscovery(listener) }
+            }
+            startDiscovery()
+        }
+
         publish()
 
         // A receiver that loses power sends no goodbye, and mDNS caches it for
@@ -179,12 +197,21 @@ class NsdRaopDiscovery(
         // disturbed. Runs only while the flow is collected.
         launch(stateDispatcher) {
             while (coroutineContext.isActive) {
-                withTimeoutOrNull(probeIntervalMillis) { probeNow.receive() }
+                val manual = withTimeoutOrNull(probeIntervalMillis) {
+                    probeNow.receive()
+                    true
+                } ?: false
+
+                if (manual) restartDiscovery()
 
                 val candidates = found.values.toList()
                 if (candidates.isNotEmpty()) {
-                    // Results land back on the state dispatcher.
-                    val results = candidates.map { it.id to probe.isReachable(it) }
+                    // Probed concurrently so several offline speakers fit well inside REFRESH_TIMEOUT_MILLIS.
+                    val results = coroutineScope {
+                        candidates.map { candidate ->
+                            async { candidate.id to probe.isReachable(candidate) }
+                        }.awaitAll()
+                    }
 
                     var unreachableCount = 0
                     for ((id, reachable) in results) {
@@ -195,6 +222,8 @@ class NsdRaopDiscovery(
                         }
                     }
                     log("probed ${results.size}, unreachable $unreachableCount")
+                } else if (manual) {
+                    delay(RESCAN_SETTLE_MILLIS)
                 }
                 // Even with nothing to probe, so a refresh doesn't wait out its timeout.
                 rounds.value++
@@ -207,7 +236,10 @@ class NsdRaopDiscovery(
             // On the state dispatcher, after anything already queued there.
             executor.execute {
                 closed = true
+                retryJob?.cancel()
+                retryJob = null
                 discoveryListener?.let { runCatching { nsdManager.stopServiceDiscovery(it) } }
+                discoveryListener = null
                 serviceCallbacks.values.forEach { callback ->
                     runCatching { nsdManager.unregisterServiceInfoCallback(callback) }
                 }
@@ -227,8 +259,8 @@ class NsdRaopDiscovery(
         )
 
     /**
-     * Probes every known receiver now. Arrivals already show within a second;
-     * departures need a probe.
+     * Restarts mDNS browsing and probes every known receiver now, so missed
+     * arrivals and departed speakers both catch up right away.
      */
     override suspend fun refresh() {
         val before = rounds.value
@@ -244,6 +276,8 @@ class NsdRaopDiscovery(
         const val PROBE_INTERVAL_MILLIS = 10_000L
 
         const val START_RETRY_MILLIS = 3_000L
+
+        private const val RESCAN_SETTLE_MILLIS = 500L
     }
 }
 
@@ -270,6 +304,5 @@ private fun NsdServiceInfo.toReceiver(): Receiver? {
         host = address.hostAddress ?: return null,
         port = port,
         capabilities = TxtRecordParser.parse(txt),
-        lastSeenAtMillis = System.currentTimeMillis(),
     )
 }

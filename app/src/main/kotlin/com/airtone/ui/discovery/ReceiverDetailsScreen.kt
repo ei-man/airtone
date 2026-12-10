@@ -37,6 +37,8 @@ import com.airtone.model.Receiver
 @Composable
 fun ReceiverDetailsScreen(
     receiver: Receiver,
+    /** True while this receiver is currently live in the session. */
+    isStreamingHere: Boolean = false,
     /** True while a session is running that this receiver is not already part of. */
     canAdd: Boolean,
     onBack: () -> Unit,
@@ -68,9 +70,11 @@ fun ReceiverDetailsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (receiver.isSupported) {
-                item {
-                    Button(onClick = onStream, modifier = Modifier.fillMaxWidth()) {
-                        Text("Stream system audio here")
+                if (!isStreamingHere) {
+                    item {
+                        Button(onClick = onStream, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (canAdd) "Play here instead" else "Play here")
+                        }
                     }
                 }
                 // Only while there is a session to join. The filled button above

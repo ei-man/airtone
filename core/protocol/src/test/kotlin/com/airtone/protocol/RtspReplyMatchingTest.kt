@@ -136,4 +136,14 @@ class RtspReplyMatchingTest {
             }
         }
     }
+
+    @Test
+    fun `IPv6 addresses format cleanly for RTSP URIs and SDP lines`() {
+        assertEquals("[fe80::1]", formatUriHost("fe80::1%wlan0"))
+        assertEquals("[2001:db8::2]", formatUriHost("[2001:db8::2]"))
+        assertEquals("192.168.1.5", formatUriHost("192.168.1.5"))
+
+        assertEquals("IN IP6 fe80::1", formatSdpAddress("fe80::1%wlan0"))
+        assertEquals("IN IP4 192.168.1.5", formatSdpAddress("192.168.1.5"))
+    }
 }

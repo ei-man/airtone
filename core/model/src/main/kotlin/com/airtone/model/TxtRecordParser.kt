@@ -4,7 +4,7 @@ package com.airtone.model
 object TxtRecordParser {
 
     private val KNOWN_KEYS = setOf(
-        "cn", "et", "sr", "ss", "ch", "pw", "md", "tp", "vs", "am", "pk", "txtvers",
+        "cn", "et", "sr", "ss", "ch", "pw", "md", "tp", "vs", "am", "pk", "txtvers", "ft", "features",
     )
 
     fun parse(txt: Map<String, String>): Capabilities {
@@ -30,6 +30,7 @@ object TxtRecordParser {
             serverVersion = map["vs"],
             model = map["am"],
             hasPublicKey = !map["pk"].isNullOrBlank(),
+            // Some AirPlay 2 receivers advertise the feature mask under `features` instead of `ft`.
             features = parseFeatures(map["ft"] ?: map["features"]),
             unknownKeys = map.filterKeys { it !in KNOWN_KEYS },
             advertisedKeys = map.keys,
@@ -50,7 +51,7 @@ object TxtRecordParser {
      */
     private fun parseBoolean(value: String?): Boolean = when (value?.trim()?.lowercase()) {
         null -> false
-        "true", "1", "yes" -> true
+        "", "true", "1", "yes" -> true
         else -> false
     }
 

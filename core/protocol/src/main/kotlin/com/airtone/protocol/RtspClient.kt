@@ -82,7 +82,7 @@ class RtspClient(
      * but silently ignore SETUP when the URL names the sender.
      */
     private val announceUrl: String
-        get() = "rtsp://${if (addressSessionBySender) localAddress else host}/$sessionId"
+        get() = "rtsp://${formatUriHost(if (addressSessionBySender) localAddress else host)}/$sessionId"
 
     fun connect(connectTimeoutMillis: Int = 5_000, readTimeoutMillis: Int = 10_000) {
         // Not `Socket().apply { ... }`: in there `port` is Socket.getPort(), 0.
@@ -521,3 +521,18 @@ private fun randomHex(length: Int): String =
 
 // java.util rather than android.util, so the handshake also runs in JVM tests.
 private fun base64(bytes: ByteArray): String = java.util.Base64.getEncoder().encodeToString(bytes)
+
+private fun bareAddress(address: String): String =
+    address.removePrefix("[").removeSuffix("]").substringBefore('%')
+
+/** Brackets IPv6 literals and drops interface scope IDs for valid RTSP URIs. */
+internal fun formatUriHost(address: String): String {
+    val bare = bareAddress(address)
+    return if (':' in bare) "[$bare]" else bare
+}
+
+/** Formats an IPv4 or IPv6 address field for SDP `o=` and `c=` lines. */
+internal fun formatSdpAddress(address: String): String {
+    val bare = bareAddress(address)
+    return if (':' in bare) "IN IP6 $bare" else "IN IP4 $bare"
+}

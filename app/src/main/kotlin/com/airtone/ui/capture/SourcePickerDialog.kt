@@ -126,7 +126,7 @@ fun SourcePickerDialog(
                             SourceRow(
                                 icon = painterResource(R.drawable.ic_line_wave),
                                 tinted = true,
-                                title = ALL_AUDIO,
+                                title = CaptureSource.ALL_AUDIO_LABEL,
                                 subtitle = "Everything your phone plays",
                                 chosen = selected is CaptureSource.SystemAudio,
                                 onClick = { onPick(CaptureSource.SystemAudio) },

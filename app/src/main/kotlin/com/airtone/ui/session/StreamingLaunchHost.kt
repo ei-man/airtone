@@ -42,6 +42,8 @@ class StreamingLaunch internal constructor(
     private val onAdd: (Receiver) -> Unit,
     private val onPasswordRetry: (Receiver, Boolean) -> Unit,
     private val onChooseSource: () -> Unit,
+    /** True while a permission, password, explanation, or source sheet is shown. */
+    val overlayOpen: Boolean,
 ) {
     /** Plays to this receiver, moving a live session there without a consent dialog. */
     fun play(receiver: Receiver) = onPlay(receiver)
@@ -211,6 +213,7 @@ fun StreamingLaunchHost(
                 step = LaunchStep.Password(receiver, wasRejected = true, add = join)
             },
             onChooseSource = { launch.pickingSource = true },
+            overlayOpen = step != LaunchStep.Idle || launch.pickingSource,
         ),
     )
 }
