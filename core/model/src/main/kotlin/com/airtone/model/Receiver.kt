@@ -76,6 +76,12 @@ data class Receiver(
     fun withNickname(nickname: String?): Receiver =
         if (nickname == this.nickname) this else copy(nickname = nickname)
 
+    /** Discovery may merge SSDP and mDNS while playing. Keep the member's key, name and transport. */
+    fun refreshedFrom(discovered: Receiver): Receiver {
+        if (protocol !in discovered.protocols || !sameSpeakerAs(discovered)) return this
+        return discovered.copy(id = id, nickname = nickname, preferredProtocol = protocol)
+    }
+
     /** True when both refer to the same physical speaker across mDNS/SSDP merge transitions. */
     fun sameSpeakerAs(other: Receiver): Boolean =
         id == other.id ||

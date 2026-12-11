@@ -201,8 +201,7 @@ private fun DrawScope.glow(color: Color, shape: Shape, area: Size = size, spread
 /** Uses live address/name from discovery while keeping the protocol running in [member]. */
 private fun mergeWithDiscovered(member: Receiver, receivers: List<Receiver>): Receiver {
     val discovered = receivers.firstOrNull { it.sameSpeakerAs(member) } ?: return member
-    val activeProtocol = member.preferredProtocol ?: member.protocol
-    return if (activeProtocol in discovered.protocols) discovered.withProtocol(activeProtocol) else discovered
+    return member.refreshedFrom(discovered)
 }
 
 /** One speaker's card on its own, as the list draws it. */
