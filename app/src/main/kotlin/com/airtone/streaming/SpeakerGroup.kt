@@ -112,8 +112,7 @@ class SpeakerGroup(
     /** In the order added, so the list on screen doesn't reshuffle when one blips. */
     private val speakers = LinkedHashMap<String, Speaker>()
 
-    private var latestSourceName: String? = null
-    private val dlnaOffsets = HashMap<String, Int>()
+    private val sourceName = MutableStateFlow<String?>(null)
 
     private val _members = MutableStateFlow<List<Member>>(emptyList())
     val members: StateFlow<List<Member>> = _members.asStateFlow()
@@ -155,17 +154,12 @@ class SpeakerGroup(
     }
 
     /** What the speakers show as playing. Each is a request to the receiver. */
-    fun setSourceName(name: String) = onSerial {
-        latestSourceName = name
-        speakers.values.mapNotNull { it.session }.forEach { session ->
-            // Fan out concurrently: one slow renderer must not hold up the others.
-            scope.launch(Dispatchers.IO) { runCatching { session.setSourceName(name) } }
-        }
+    fun setSourceName(name: String) {
+        sourceName.value = name
     }
 
     /** Not saved: a reconnect goes back to the setting. */
     fun setDlnaOffset(id: String, millis: Int) = onSerial {
-        dlnaOffsets[id] = millis
         (speakers[id]?.session as? DlnaSession)?.offsetMillis = millis
     }
 
@@ -275,10 +269,14 @@ class SpeakerGroup(
             if (previous != null) withContext(NonCancellable) { previous.join() }
             ensureActive()
             val volume = launch { speaker.applyVolumes() }
+            val metadata = launch {
+                speaker.follow(sourceName) { name -> if (name != null) setSourceName(name) }
+            }
             try {
                 speaker.live()
             } finally {
                 volume.cancel()
+                metadata.cancel()
                 speaker.session?.let { activeSession ->
                     speaker.state.value = State.Connecting
                     leaveAndClose(activeSession)
@@ -417,25 +415,21 @@ class SpeakerGroup(
             val missed = RtpClock.framesBetween(leftAt, joinedAt)
             if (missed > 0) framesMissed += missed
         }
-        dlnaOffsets[target.id]?.let { (fresh as? DlnaSession)?.offsetMillis = it }
-        latestSourceName?.let { name ->
-            scope.launch(Dispatchers.IO) { runCatching { fresh.setSourceName(name) } }
-        }
         state.value = State.Playing(fresh, lost)
         publish()
         return lost
     }
 
-    /** Sends the remembered level whenever it or the session changes; the newest wins. */
-    private suspend fun Speaker.applyVolumes() {
-        combine(levelOf(receiver.id), state.map { it.session }.distinctUntilChanged()) { level, session ->
-            level to session
-        }
+    private suspend fun Speaker.applyVolumes() = follow(levelOf(receiver.id)) { level ->
+        if (volumeLevel != level) setVolumeLevel(level)
+    }
+
+    /** Serialize writes per speaker and property. Slow requests skip intermediate values. */
+    private suspend fun <T> Speaker.follow(values: Flow<T>, send: ReceiverSession.(T) -> Unit) {
+        combine(values, state.map { it.session }.distinctUntilChanged()) { value, session -> value to session }
             .conflate()
-            .collect { (level, session) ->
-                if (session != null && session.volumeLevel != level) {
-                    withContext(Dispatchers.IO) { runCatching { session.setVolumeLevel(level) } }
-                }
+            .collect { (value, session) ->
+                if (session != null) withContext(Dispatchers.IO) { runCatching { session.send(value) } }
             }
     }
 

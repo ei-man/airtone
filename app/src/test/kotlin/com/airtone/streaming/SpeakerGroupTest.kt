@@ -23,6 +23,8 @@ import java.net.ServerSocket
 import java.net.URL
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,6 +48,45 @@ import org.junit.Test
 class SpeakerGroupTest {
 
     @Volatile private var resolved: Receiver? = null
+
+    @Test
+    fun `a busy speaker skips obsolete source names and ends on the latest one`() {
+        val fake = fake()
+        speakers.add(fake.receiver)
+        eventually { stageOf(fake) == Stage.Streaming }
+        val release = CountDownLatch(1)
+        fake.onMethod = { method ->
+            if (method == "SET_PARAMETER") release.await(200, TimeUnit.MILLISECONDS)
+        }
+        fun titles() = fake.requests.filter { "Source-" in it.text }
+        speakers.setSourceName("Source-first")
+        eventually { titles().isNotEmpty() }
+        repeat(20) { speakers.setSourceName("Source-obsolete-$it") }
+        speakers.setSourceName("Source-current")
+        Thread.sleep(60)
+        release.countDown()
+        eventually { titles().any { "Source-current" in it.text } }
+        Thread.sleep(100)
+        assertTrue("outdated metadata reached the speaker", titles().none { "obsolete" in it.text })
+        assertTrue("Source-current" in titles().last().text)
+    }
+
+    @Test
+    fun `a reconnect discards an unsaved second of DLNA delay`() {
+        FakeDlnaRenderer().use { renderer ->
+            val receiver = renderer.receiver
+            speakers.add(receiver)
+            eventually { renderer.nonZeroAudioBytes() > 0 }
+            speakers.setDlnaOffset(receiver.id, 1000)
+            eventually { renderer.fetchedSize() > 44_100 * 4 }
+            speakers.networkLost("roam")
+            eventually { speakers.members.value.single().reconnects == 1 }
+            eventually { renderer.nonZeroAudioBytes() > 20_000 }
+            assertTrue("extra second of silence", renderer.silentBytes() < 44_100 * 4)
+            speakers.remove(receiver.id)
+            eventually { ended.get() == SessionState.Idle }
+        }
+    }
 
     @Test
     fun `a DLNA speaker keeps its volume controls and can be removed after AirPlay appears`() {
@@ -88,9 +129,9 @@ class SpeakerGroupTest {
             renderer.fetchDelay = 300
             speakers.add(renderer.receiver)
             eventually { renderer.playing }
-            val closed = java.util.concurrent.CountDownLatch(1)
+            val closed = CountDownLatch(1)
             speakers.close { closed.countDown() }
-            assertTrue(closed.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(closed.await(3, TimeUnit.SECONDS))
             assertTrue("renderer still playing", !renderer.playing)
         }
     }
@@ -406,6 +447,7 @@ class SpeakerGroupTest {
                         .replace("&amp;", "&")
                 }
                 if (action == "Play") {
+                    synchronized(fetched) { fetched.reset() }
                     playing = true
                     thread(isDaemon = true) { fetch() }
                 }
@@ -446,6 +488,10 @@ class SpeakerGroupTest {
         }
 
         fun fetchedSize(): Int = synchronized(fetched) { fetched.size() }
+
+        fun silentBytes(): Int = synchronized(fetched) {
+            fetched.toByteArray().count { it == 0.toByte() }
+        }
 
         fun nonZeroAudioBytes(): Int = synchronized(fetched) {
             val bytes = fetched.toByteArray()
