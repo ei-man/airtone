@@ -24,7 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -94,17 +95,17 @@ class AppContainer(context: Context) {
 
     private val pendingVolumeWrites = mutableMapOf<String, Int>()
     private val pendingVolumesLock = Any()
-    private val volumeWriteTriggers = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val volumeWriteTriggers = Channel<Unit>(Channel.CONFLATED)
 
     @OptIn(FlowPreview::class)
     val streaming: StreamingController = StreamingController(appContext).also { controller ->
         controller.persistVolume = { id, level ->
             synchronized(pendingVolumesLock) { pendingVolumeWrites[id] = level }
-            volumeWriteTriggers.tryEmit(Unit)
+            volumeWriteTriggers.trySend(Unit)
         }
         scope.launch {
             // Drain from a separate map rather than updating a StateFlow so clearing never re-triggers debounce.
-            volumeWriteTriggers
+            volumeWriteTriggers.receiveAsFlow()
                 .debounce(VOLUME_SAVE_DEBOUNCE_MILLIS)
                 .collect {
                     val batch = synchronized(pendingVolumesLock) {

@@ -127,8 +127,7 @@ class StreamingController(private val context: Context) {
             return
         }
         val state = _state.value
-        updateVolumes(live) { id, current ->
-            val mean = groupLevel(state, current)
+        updateVolumes(live, state) { id, current, mean ->
             (current[id] ?: AirPlayVolume.DEFAULT_LEVEL) + (target - mean)
         }
     }
@@ -141,7 +140,7 @@ class StreamingController(private val context: Context) {
         if (delta == 0) return
         val live = liveIds
         if (live.isEmpty()) return
-        updateVolumes(live) { id, current -> (current[id] ?: AirPlayVolume.DEFAULT_LEVEL) + delta }
+        updateVolumes(live) { id, current, _ -> (current[id] ?: AirPlayVolume.DEFAULT_LEVEL) + delta }
     }
 
     /** Each speaker's offset from the mean when last flattened, to restore it. */
@@ -164,8 +163,8 @@ class StreamingController(private val context: Context) {
             flattenedSpread = null
             val targets = live.filter { it in offsets }
             val state = _state.value
-            updateVolumes(targets) { id, current ->
-                groupLevel(state, current) + offsets.getValue(id)
+            updateVolumes(targets, state) { id, _, mean ->
+                mean + offsets.getValue(id)
             }
         }
     }
@@ -173,18 +172,20 @@ class StreamingController(private val context: Context) {
     private inline fun updateVolumes(
         ids: List<String>,
         crossinline compute: (id: String) -> Int,
-    ) = updateVolumes(ids) { id, _ -> compute(id) }
+    ) = updateVolumes(ids) { id, _, _ -> compute(id) }
 
     private inline fun updateVolumes(
         ids: List<String>,
-        crossinline compute: (id: String, current: Map<String, Int>) -> Int,
+        group: SessionState? = null,
+        crossinline compute: (id: String, current: Map<String, Int>, mean: Int) -> Int,
     ) {
         if (ids.isEmpty()) return
         var changes: Map<String, Int> = emptyMap()
         _volumeLevels.update { current ->
+            val mean = group?.let { groupLevel(it, current) } ?: 0
             val changed = LinkedHashMap<String, Int>()
             ids.forEach { id ->
-                val clamped = compute(id, current).coerceIn(0, 100)
+                val clamped = compute(id, current, mean).coerceIn(0, 100)
                 if (current[id] != clamped) changed[id] = clamped
             }
             changes = changed
@@ -216,6 +217,7 @@ class StreamingController(private val context: Context) {
      */
     fun start(receiver: Receiver, projectionResultCode: Int, projectionData: Intent, source: CaptureSource) {
         val request = StartRequest(listOf(receiver), projectionResultCode, projectionData, source)
+        flattenedSpread = null
         pendingStart = request
         publishPending(request)
         runCatching {
@@ -278,6 +280,7 @@ class StreamingController(private val context: Context) {
     }
 
     fun stop() {
+        flattenedSpread = null
         pendingStart = null
         val session = live
         live = null
@@ -299,6 +302,7 @@ class StreamingController(private val context: Context) {
     internal fun update(state: SessionState) {
         // Do not let a tearing-down session clobber a queued replacement start.
         if (state is SessionState.Idle && pendingStart != null && live == null) return
+        if (!state.isActive) flattenedSpread = null
         _state.value = state
     }
 
