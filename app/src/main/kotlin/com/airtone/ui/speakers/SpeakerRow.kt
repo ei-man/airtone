@@ -133,7 +133,7 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
         (sessionFailed != null && !sessionFailed.isBusy)
 
     SpeakerListItem(
-        itemModifier = Modifier
+        modifier = Modifier
             .clickable(enabled = member || intent != RowIntent.NONE, onClick = toggle)
             .semantics {
                 actionLabel?.let { onClick(label = it, action = null) }
@@ -255,7 +255,7 @@ internal fun SpeakerListItem(
     name: String,
     nameColor: Color,
     // On the item, not the column, so it doesn't fight the slider.
-    itemModifier: Modifier = Modifier,
+    modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     nameBadge: (@Composable () -> Unit)? = null,
     supporting: (@Composable () -> Unit)? = null,
@@ -264,7 +264,7 @@ internal fun SpeakerListItem(
 ) {
     Column(Modifier.fillMaxWidth()) {
         ListItem(
-            modifier = itemModifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth(),
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = {
                 // Reserved even when empty, so names line up.
