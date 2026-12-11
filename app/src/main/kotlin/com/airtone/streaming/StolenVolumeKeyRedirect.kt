@@ -40,9 +40,10 @@ class StolenVolumeKeyRedirect(
     private val audio = context.getSystemService(AudioManager::class.java)
     private val power = context.getSystemService(PowerManager::class.java)
 
-    private var silencing = false
-    private var startedAlreadyMuted = false
-    private var startedAlreadySilent = false
+    private enum class OriginalVolume { MUTED, ZERO, AUDIBLE }
+
+    private var restore: OriginalVolume? = null
+    private val silencing get() = restore != null
     private var selfAdjusting = false
 
     /**
@@ -93,19 +94,19 @@ class StolenVolumeKeyRedirect(
             // Read before muting: a muted stream reports its index as 0 while Android keeps its real level.
             val alreadyMuted = audio.isStreamMute(AudioManager.STREAM_MUSIC)
             val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-            startedAlreadyMuted = alreadyMuted
-            startedAlreadySilent = alreadyMuted || current == 0
+            restore = when {
+                alreadyMuted -> OriginalVolume.MUTED
+                current == 0 -> OriginalVolume.ZERO
+                else -> OriginalVolume.AUDIBLE
+            }
             held = current
-            silencing = true
             mute()
             if (registered && (!power.isInteractive || activeWithScreenOn())) {
                 parkOffRails()
             }
         } else {
-            val keepMuted = startedAlreadySilent
-            silencing = false
-            startedAlreadyMuted = false
-            startedAlreadySilent = false
+            val keepMuted = restore != OriginalVolume.AUDIBLE
+            restore = null
             unpark()
             if (keepMuted) mute() else unmute()
         }
@@ -149,7 +150,7 @@ class StolenVolumeKeyRedirect(
         }
 
         // If the stream started pre-muted, do not overwrite Android's hidden pre-mute level by writing 0.
-        if (startedAlreadyMuted && from == 0 && now > 0) {
+        if (restore == OriginalVolume.MUTED && from == 0 && now > 0) {
             mute()
             forward(1)
             reassert()
@@ -188,7 +189,7 @@ class StolenVolumeKeyRedirect(
      */
     private fun parkOffRails() {
         // When already muted before streaming began, getStreamVolume reads 0; writing 1 would unmute/overwrite it.
-        if (!silencing || parkedFrom != null || startedAlreadyMuted) return
+        if (!silencing || parkedFrom != null || restore == OriginalVolume.MUTED) return
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val index = held
         val parked = index.coerceIn(1, max - 1)
