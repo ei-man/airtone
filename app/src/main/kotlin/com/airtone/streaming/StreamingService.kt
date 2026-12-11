@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -23,9 +22,8 @@ import android.util.Log
 import com.airtone.AirToneApplication
 import com.airtone.AppContainer
 import com.airtone.audio.AudioStreamer
-import com.airtone.audio.SystemAudioCapture
+import com.airtone.capture.CaptureSession
 import com.airtone.capture.CaptureSource
-import com.airtone.capture.InstalledApps
 import com.airtone.capture.uidOrNull
 import com.airtone.log.LogCategory
 import com.airtone.model.Receiver
@@ -168,11 +166,11 @@ class StreamingService : Service() {
                 main,
             )
 
-            val captureRate = deviceMixSampleRate()
-            initialRecord = newRecord(projection, request.source, captureRate)
+            val capture = CaptureSession(this, projection, request.source)
+            initialRecord = capture.initialRecord()
                 ?: throw CannotStart("Could not start audio capture")
 
-            Session(request, projection, initialRecord, captureRate, notification).also { session ->
+            Session(request, projection, initialRecord, capture, notification).also { session ->
                 created = session
                 if (projectionStoppedEarly) {
                     throw CannotStart("Not started: Android stopped screen recording.")
@@ -207,15 +205,12 @@ class StreamingService : Service() {
         request: StreamingController.StartRequest,
         private val projection: MediaProjection,
         initialRecord: AudioRecord,
-        captureRate: Int,
+        private val capture: CaptureSession,
         private val notification: StreamingNotification,
     ) : StreamingController.LiveSession {
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         private val startedAtNanos = System.nanoTime()
-
-        /** "All audio" or the captured app's name. */
-        @Volatile private var captureTitle: String = titleOf(request.source)
 
         private val wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
@@ -252,7 +247,7 @@ class StreamingService : Service() {
             streamer = AudioStreamer(
                 record = initialRecord,
                 group = group,
-                captureSampleRate = captureRate,
+                captureSampleRate = capture.sampleRate,
                 onError = { error ->
                     whileCurrent(this) {
                         Log.e(TAG, "capture failed", error)
@@ -261,7 +256,7 @@ class StreamingService : Service() {
                 },
                 log = protocolLog.sinkFor(LogCategory.AUDIO),
             )
-            factory = ReceiverSessionFactory(container, scope, vpnRoute, rate, phoneName) { captureTitle }
+            factory = ReceiverSessionFactory(container, scope, vpnRoute, rate, phoneName) { capture.title }
             speakers = SpeakerGroup(
                 group = group,
                 open = factory::open,
@@ -283,7 +278,7 @@ class StreamingService : Service() {
             network = SessionNetworkMonitor(getSystemService(ConnectivityManager::class.java), main, speakers, protocolLog)
             volumeSession = RemoteVolumeSession(
                 context = this@StreamingService,
-                title = captureTitle,
+                title = capture.title,
                 label = "AirTone",
                 initialLevel = controller.levelFor(first.id),
                 onStopRequested = { whileCurrent(this) { stop(SessionState.Idle) } },
@@ -323,7 +318,7 @@ class StreamingService : Service() {
                 keepDiscoveryWarmOnReconnect()
                 network.start()
                 controller.attach(this)
-                Log.i(TAG, "streaming to ${first.displayName} at ${captureRate}Hz")
+                Log.i(TAG, "streaming to ${first.displayName} at ${capture.sampleRate}Hz")
             } catch (e: Exception) {
                 release()
                 throw e
@@ -352,21 +347,14 @@ class StreamingService : Service() {
          * capture that won't start leaves the old one running.
          */
         override fun changeSource(source: CaptureSource): Boolean {
-            val record = newRecord(projection, source, streamer.captureSampleRate) ?: return false
-            val recording = runCatching {
-                record.startRecording()
-                record.recordingState == AudioRecord.RECORDSTATE_RECORDING
-            }.getOrDefault(false)
-            if (!recording) {
-                record.release()
-                protocolLog.log(LogCategory.AUDIO, "could not change capture source: would not record")
+            val record = capture.startReplacement(source) ?: run {
+                protocolLog.log(LogCategory.AUDIO, "could not change capture source")
                 return false
             }
             streamer.replaceRecord(record)
-            captureTitle = titleOf(source)
-            protocolLog.log(LogCategory.AUDIO, "capture source is now $captureTitle")
-            speakers.setSourceName(captureTitle)
-            volumeSession.updateTitle(captureTitle)
+            protocolLog.log(LogCategory.AUDIO, "capture source is now ${capture.title}")
+            speakers.setSourceName(capture.title)
+            volumeSession.updateTitle(capture.title)
             return true
         }
 
@@ -451,22 +439,6 @@ class StreamingService : Service() {
         }
     }
 
-    private fun newRecord(projection: MediaProjection, source: CaptureSource, rate: Int): AudioRecord? {
-        val uid = (source as? CaptureSource.App)?.let { it.uidOrNull(this) ?: return null }
-        val record = runCatching { SystemAudioCapture.create(projection, rate, uid) }.getOrNull() ?: return null
-        if (record.state != AudioRecord.STATE_INITIALIZED) {
-            record.release()
-            return null
-        }
-        return record
-    }
-
-    // -- helpers ----------------------------------------------------------------
-
-    private fun titleOf(source: CaptureSource): String =
-        (source as? CaptureSource.App)?.let { InstalledApps.labelOf(this, it.packageName) }
-            ?: CaptureSource.ALL_AUDIO_LABEL
-
     private fun explain(receiver: Receiver, cause: Throwable): Stage.Failed {
         val explained = RaopFailure.explain(receiver.displayName, cause, throughVpn = vpnRoute.carries(receiver.host))
         return Stage.Failed(
@@ -520,16 +492,6 @@ class StreamingService : Service() {
             reconnects = member.reconnects,
             framesDropped = member.framesMissed,
         )
-
-    /**
-     * The mix rate the device actually runs at. Capturing at this rate keeps
-     * AudioFlinger's resampler out of the chain, leaving ours as the only one.
-     */
-    private fun deviceMixSampleRate(): Int =
-        getSystemService(AudioManager::class.java)
-            .getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
-            ?.toIntOrNull()
-            ?: 48_000
 
     companion object {
         const val ACTION_START = "com.airtone.action.START"
