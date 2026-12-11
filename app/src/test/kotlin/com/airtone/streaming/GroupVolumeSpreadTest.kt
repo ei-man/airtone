@@ -40,6 +40,17 @@ class GroupVolumeSpreadTest {
     private fun levels() = controller.volumeLevels.value
 
     @Test
+    fun `a new session never restores an old balance`() {
+        playing(GYM to 20, KITCHEN to 40)
+        controller.setGroupVolumeSpread(scale = false)
+        controller.update(SessionState.Idle)
+        playing(GYM to 30, KITCHEN to 30)
+        controller.setGroupVolumeSpread(scale = true)
+        assertEquals(30, levels()[GYM.id])
+        assertEquals(30, levels()[KITCHEN.id])
+    }
+
+    @Test
     fun `same flattens every speaker onto the mean`() {
         playing(GYM to 30, KITCHEN to 50, LIVING_ROOM to 70)
 
