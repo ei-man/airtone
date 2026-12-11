@@ -5,7 +5,10 @@ import com.airtone.dlna.SsdpReply
 import com.airtone.model.DlnaEndpoint
 import com.airtone.model.Protocol
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -37,6 +40,35 @@ class SsdpDiscoveryTest {
             manufacturer = "Sonos, Inc.",
         ),
     )
+
+    @Test
+    fun `refresh finishes after the first fresh search even if the previous search was cancelled`() = runBlocking {
+        val firstSearch = CompletableDeferred<Unit>()
+        val discovery = SsdpDiscovery(
+            searchIntervalMillis = 60_000,
+            search = {
+                if (firstSearch.complete(Unit)) awaitCancellation()
+                listOf(reply("10.0.0.2"))
+            },
+            describe = { description(it, "Kitchen") },
+        )
+        val first = launch { discovery.receivers.collect {} }
+        withTimeout(3_000) { firstSearch.await() }
+        first.cancelAndJoin()
+        delay(5_500) // WhileSubscribed keeps the old search alive for five seconds.
+        val found = CompletableDeferred<Unit>()
+        val second = launch {
+            discovery.receivers.collect { if (it.singleOrNull()?.name == "Kitchen") found.complete(Unit) }
+        }
+        try {
+            withTimeout(3_000) {
+                found.await()
+                discovery.refresh()
+            }
+        } finally {
+            second.cancelAndJoin()
+        }
+    }
 
     @Test
     fun `renderers appear after one search and leave after enough silent ones`() = runTest {

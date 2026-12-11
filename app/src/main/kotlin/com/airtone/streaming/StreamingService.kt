@@ -67,6 +67,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
@@ -439,8 +440,8 @@ class StreamingService : Service() {
                 speakers.members
                     .map { members -> members.any { it.stage is Stage.Reconnecting } }
                     .distinctUntilChanged()
-                    .collect { reconnecting ->
-                        if (!reconnecting) return@collect
+                    .collectLatest { reconnecting ->
+                        if (!reconnecting) return@collectLatest
                         coroutineScope {
                             launch { container.discovery.receivers.collect() }
                             launch {
