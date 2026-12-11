@@ -495,8 +495,8 @@ class RaopSession(
         val clamped = level.coerceIn(0, 100)
         synchronized(rtspLock) {
             volumeChanges++
-            volumeLevel = clamped
             runCatching { client.setVolume(AirPlayVolume.levelToDecibels(clamped)) }
+                .onSuccess { volumeLevel = clamped }
                 .onFailure { log.log(LogCategory.RTSP, "volume change rejected: ${it.message}") }
         }
     }
