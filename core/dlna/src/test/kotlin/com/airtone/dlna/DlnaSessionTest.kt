@@ -312,6 +312,15 @@ class DlnaSessionTest {
     }
 
     @Test
+    fun `a different URI is left alone even when the renderer reports an error`() {
+        renderer.transportStatus = "ERROR_OCCURRED"
+        renderer.reportedUri = "http://other.local/track.mp3"
+        val failures = streamUntilTheRendererLetsGo(answersAfterwards = true)
+        assertTrue(failures.single() is ReceiverHungUpException)
+        assertFalse("Stop" in renderer.actions)
+    }
+
+    @Test
     fun `external takeover ends as hung up without sending Stop`() {
         renderer.transportState = "PLAYING"
         renderer.reportedUri = "http://other.local/track.mp3"

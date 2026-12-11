@@ -388,7 +388,8 @@ class DlnaSession(
             return stopped
         }
         val uri = runCatching { transport.currentUri() }.getOrNull()
-        val stillTryingOurs = info.status.equals("ERROR_OCCURRED", ignoreCase = true) ||
+        val stillTryingOurs = ((uri.isNullOrBlank() || uri == streamUrl) &&
+            info.status.equals("ERROR_OCCURRED", ignoreCase = true)) ||
             (uri == streamUrl && info.state.uppercase() in ACTIVE_STATES)
         if (stillTryingOurs) return stopped
         shouldSendStop = false
