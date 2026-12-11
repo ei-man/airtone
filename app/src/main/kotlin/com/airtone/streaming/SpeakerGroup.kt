@@ -12,16 +12,19 @@ import com.airtone.protocol.AuthenticationException
 import com.airtone.protocol.ReceiverBusyException
 import com.airtone.protocol.RtpClock
 import com.airtone.protocol.SinkGroup
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -267,8 +270,10 @@ class SpeakerGroup(
             endIfNoneAlive()
             return
         }
-        speaker.job = scope.launch {
-            previous?.join()
+        speaker.job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            // Rapid remove/add/remove must still wait for the first teardown.
+            if (previous != null) withContext(NonCancellable) { previous.join() }
+            ensureActive()
             val volume = launch { speaker.applyVolumes() }
             try {
                 speaker.live()
@@ -276,7 +281,7 @@ class SpeakerGroup(
                 volume.cancel()
                 speaker.session?.let { activeSession ->
                     speaker.state.value = State.Connecting
-                    withContext(NonCancellable) { leaveAndClose(activeSession) }
+                    leaveAndClose(activeSession)
                 }
             }
         }
@@ -315,25 +320,37 @@ class SpeakerGroup(
             )
             state.value = State.Reconnecting(reconnecting)
             publish()
-            val leftAt = dead?.let { leaveAndClose(it) }
-
-            lost = reconnect(window, leftAt) ?: run {
-                if (stage is Stage.Failed) return
-                log("giving up on ${receiver.displayName} after ${window.label}")
-                fail(
-                    Stage.Failed(
-                        "Lost the connection to ${receiver.displayName}.",
-                        "gave up after ${window.label.lowercase()}",
-                    ),
-                )
-                return
-            }
+            lost = recover(dead, reconnecting.givesUpAt, window) ?: return
         }
     }
 
-    /** Retries with backoff until connected or past the window; null on giving up. */
-    private suspend fun Speaker.reconnect(window: ReconnectWindow, leftAt: Int?): CompletableDeferred<Throwable>? {
-        val givesUpAt = (stage as Stage.Reconnecting).givesUpAt
+    /** Publish expiry even when a blocking handshake is still unwinding on IO. */
+    private suspend fun Speaker.recover(
+        dead: ReceiverSession?,
+        deadline: Long?,
+        window: ReconnectWindow,
+    ): CompletableDeferred<Throwable>? = coroutineScope {
+        val retry = async(start = CoroutineStart.UNDISPATCHED) {
+            val leftAt = dead?.let { leaveAndClose(it) }
+            reconnect(deadline, leftAt)
+        }
+        val link = if (deadline == null) retry.await() else withTimeoutOrNull(deadline - now()) { retry.await() }
+        if (link != null) return@coroutineScope link
+        // A successful join may already have published while the timeout was dispatched.
+        lost?.let { return@coroutineScope it }
+        retry.cancel()
+        if (stage !is Stage.Failed) {
+            fail(
+                Stage.Failed(
+                    "Lost the connection to ${receiver.displayName}.",
+                    "gave up after ${window.label.lowercase()}",
+                ),
+            )
+        }
+        null
+    }
+
+    private suspend fun Speaker.reconnect(givesUpAt: Long?, leftAt: Int?): CompletableDeferred<Throwable>? {
         var backoff = BACKOFF_START_MILLIS
         var attempt = 0
         while (true) {
@@ -342,12 +359,8 @@ class SpeakerGroup(
             attempt++
             val seen = networkUp.value
             try {
-                val resolved = if (remaining != null) {
-                    withTimeoutOrNull(remaining) { resolve(receiver) } ?: return null
-                } else {
-                    resolve(receiver)
-                }
-                return handshake(receiver.refreshedFrom(resolved), leftAt).also {
+                val resolved = resolve(receiver)
+                return handshake(receiver.refreshedFrom(resolved), leftAt, givesUpAt).also {
                     log("reconnected to ${receiver.displayName} at ${receiver.host} after $attempt attempt(s)")
                 }
             } catch (e: CancellationException) {
@@ -372,7 +385,11 @@ class SpeakerGroup(
      * Handshakes with [target] and joins the group. [leftAt]: the group clock
      * when this speaker dropped out, to count what it missed.
      */
-    private suspend fun Speaker.handshake(target: Receiver, leftAt: Int? = null): CompletableDeferred<Throwable> {
+    private suspend fun Speaker.handshake(
+        target: Receiver,
+        leftAt: Int? = null,
+        deadline: Long? = null,
+    ): CompletableDeferred<Throwable> {
         val lost = CompletableDeferred<Throwable>()
         val handshake = Handshake(
             groupTimestamp = group::timestamp,
@@ -380,15 +397,20 @@ class SpeakerGroup(
             volumeLevel = levelOf(target.id).first(),
             onLinkLost = { lost.complete(it) },
         )
-        val (fresh, joinedAt) = blocking(cleanup = { (session, _) -> closeLater(session) }) {
-            val session = open(target, handshake)
-            try {
-                session to group.join(session)
-            } catch (e: Throwable) {
-                runCatching { session.close() }
-                throw e
+        var acquired: ReceiverSession? = null
+        val joinedAt = try {
+            withContext(Dispatchers.IO) {
+                val session = open(target, handshake)
+                acquired = session
+                ensureActive()
+                check(deadline == null || now() < deadline) { "reconnect window expired" }
+                group.join(session)
             }
+        } catch (e: Throwable) {
+            acquired?.let { leaveAndClose(it) }
+            throw e
         }
+        val fresh = checkNotNull(acquired)
         receiver = target.withNickname(receiver.nickname)
         if (stage is Stage.Reconnecting) reconnects++
         if (leftAt != null) {
@@ -412,7 +434,7 @@ class SpeakerGroup(
             .conflate()
             .collect { (level, session) ->
                 if (session != null && session.volumeLevel != level) {
-                    blocking { runCatching { session.setVolumeLevel(level) } }
+                    withContext(Dispatchers.IO) { runCatching { session.setVolumeLevel(level) } }
                 }
             }
     }
@@ -451,32 +473,11 @@ class SpeakerGroup(
     /** Out of the fan-out first: a closed session left in it takes a send error per packet. */
     private suspend fun leaveAndClose(session: ReceiverSession): Int {
         val leftAt = group.leave(session)
-        blocking(cleanup = { closeLater(session) }) { runCatching { session.close() } }
+        withContext(NonCancellable + Dispatchers.IO) { runCatching { session.close() } }
         return leftAt
     }
 
-    /** For a session whose owner was cancelled: never on [serial], as close() blocks. */
-    private fun closeLater(session: ReceiverSession) {
-        group.leave(session)
-        closer.launch { runCatching { session.close() } }
-    }
-
-    /** Outlives [scope], so sessions still close after [close]. */
     private val closer = CoroutineScope(Dispatchers.IO)
-
-    /**
-     * Runs [block] on [Dispatchers.IO]. Blocking calls can't be interrupted, so a
-     * cancel waits for it to return; what it returned then goes to [cleanup].
-     */
-    private suspend fun <T> blocking(cleanup: (T) -> Unit = {}, block: () -> T): T {
-        val result = AtomicReference<T?>(null)
-        try {
-            return withContext(Dispatchers.IO) { block().also { result.set(it) } }
-        } catch (e: CancellationException) {
-            result.get()?.let(cleanup)
-            throw e
-        }
-    }
 
     private companion object {
         const val BACKOFF_START_MILLIS = 250L

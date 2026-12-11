@@ -582,8 +582,7 @@ class StreamingService : Service() {
             // Before the speakers close, so the summary still has counters.
             health.stop()
             // The DLNA sessions stop their renderers before the stream goes.
-            val server = if (wavServerOnce.isInitialized()) wavServer else null
-            speakers.close { server?.close() }
+            speakers.close { if (wavServerOnce.isInitialized()) wavServer.close() }
             streamer.stop()
             runCatching { projection.stop() }
             if (wifiLock.isHeld) runCatching { wifiLock.release() }

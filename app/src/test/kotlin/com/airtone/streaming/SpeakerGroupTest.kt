@@ -67,6 +67,34 @@ class SpeakerGroupTest {
         }
     }
 
+    @Test
+    fun `a slow DLNA fetch cannot revive a speaker past its reconnect deadline`() {
+        window = ReconnectWindow(1)
+        FakeDlnaRenderer().use { renderer ->
+            speakers.add(renderer.receiver)
+            eventually { stageOf(renderer.receiver) == Stage.Streaming }
+            renderer.fetchDelay = 3_000L
+            speakers.networkLost("roam")
+            eventually { stageOf(renderer.receiver) is Stage.Reconnecting }
+            eventually(timeoutMillis = 2_000) { ended.get() is SessionState.Failed }
+            eventually { !renderer.playing }
+            assertTrue(ended.get() is SessionState.Failed)
+        }
+    }
+
+    @Test
+    fun `stopping during a handshake waits for the renderer to stop`() {
+        FakeDlnaRenderer().use { renderer ->
+            renderer.fetchDelay = 300
+            speakers.add(renderer.receiver)
+            eventually { renderer.playing }
+            val closed = java.util.concurrent.CountDownLatch(1)
+            speakers.close { closed.countDown() }
+            assertTrue(closed.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("renderer still playing", !renderer.playing)
+        }
+    }
+
     private val log = ProtocolLog(Files.createTempDirectory("speaker-group-test").toFile())
     private val fakes = mutableListOf<FakeRaopReceiver>()
 
@@ -377,7 +405,14 @@ class SpeakerGroupTest {
                     uri = Regex("<CurrentURI>(.*?)</CurrentURI>").find(body)!!.groupValues[1]
                         .replace("&amp;", "&")
                 }
-                if (action == "Play") thread(isDaemon = true) { fetch() }
+                if (action == "Play") {
+                    playing = true
+                    thread(isDaemon = true) { fetch() }
+                }
+                if (action == "Stop") {
+                    Thread.sleep(100)
+                    playing = false
+                }
                 val response = "<s:Envelope><s:Body><u:${action}Response/></s:Body></s:Envelope>".toByteArray()
                 exchange.sendResponseHeaders(200, response.size.toLong())
                 exchange.responseBody.use { it.write(response) }
@@ -393,7 +428,11 @@ class SpeakerGroupTest {
 
         @Volatile var volume: Int? = null
 
+        @Volatile var fetchDelay = 0L
+        @Volatile var playing = false
+
         private fun fetch() {
+            Thread.sleep(fetchDelay)
             runCatching {
                 URL(uri!!).openConnection().getInputStream().use { input ->
                     val buffer = ByteArray(8192)
