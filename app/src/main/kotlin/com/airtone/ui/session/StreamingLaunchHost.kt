@@ -181,8 +181,7 @@ fun StreamingLaunchHost(
             asksConsent = !consentSkipped && !session.isActive,
             onPick = { source ->
                 launch.pickingSource = false
-                controller.changeSource(source)
-                scope.launch { settings.setCaptureSource(source) }
+                scope.launch { container.selectCaptureSource(source) }
             },
             onDismiss = { launch.pickingSource = false },
         )

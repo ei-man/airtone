@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import android.widget.Toast
+import com.airtone.capture.CaptureSource
 import com.airtone.discovery.MdnsRaopDiscovery
 import com.airtone.discovery.MergedDiscovery
 import com.airtone.discovery.NsdRaopDiscovery
@@ -126,6 +127,11 @@ class AppContainer(context: Context) {
                 volumesSeeded.complete(Unit)
             }
         }
+    }
+
+    suspend fun selectCaptureSource(source: CaptureSource) {
+        streaming.changeSource(source)
+        settings.setCaptureSource(source)
     }
 
     fun reportTile(added: Boolean) {
