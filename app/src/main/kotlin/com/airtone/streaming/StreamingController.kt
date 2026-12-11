@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.airtone.capture.CaptureSource
+import com.airtone.capture.uidOrNull
 import com.airtone.model.AirPlayVolume
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
@@ -34,7 +35,7 @@ class StreamingController(private val context: Context) {
         fun add(receiver: Receiver)
         fun remove(id: String)
         fun moveTo(receiver: Receiver)
-        fun changeSource(source: CaptureSource)
+        fun changeSource(source: CaptureSource): Boolean
         fun setDlnaOffset(id: String, millis: Int)
         /** A volume-key step (-1 or +1), through the media session so it matches the media-button route. */
         fun adjustFromKey(direction: Int)
@@ -68,11 +69,22 @@ class StreamingController(private val context: Context) {
     @Volatile
     internal var persistVolume: ((String, Int) -> Unit)? = null
 
-    @Volatile
-    internal var live: LiveSession? = null
+    private sealed interface Target {
+        class Pending(val request: StartRequest) : Target
+        class Running(val session: LiveSession) : Target
+    }
 
-    @Volatile
-    private var pendingStart: StartRequest? = null
+    @Volatile private var target: Target? = null
+    private val live get() = (target as? Target.Running)?.session
+    private val pendingStart get() = (target as? Target.Pending)?.request
+
+    internal fun attach(session: LiveSession) {
+        target = Target.Running(session)
+    }
+
+    internal fun detach(session: LiveSession) {
+        if (live === session) target = null
+    }
 
     /**
      * Fills in levels from a previous run. Absent keys only: the load is
@@ -218,7 +230,7 @@ class StreamingController(private val context: Context) {
     fun start(receiver: Receiver, projectionResultCode: Int, projectionData: Intent, source: CaptureSource) {
         val request = StartRequest(listOf(receiver), projectionResultCode, projectionData, source)
         flattenedSpread = null
-        pendingStart = request
+        target = Target.Pending(request)
         publishPending(request)
         runCatching {
             context.startForegroundService(serviceIntent(StreamingService.ACTION_START))
@@ -230,12 +242,13 @@ class StreamingController(private val context: Context) {
 
     /** Surfaces a launch failure (for example missing permissions or OS foreground restriction). */
     fun failStart(receiver: Receiver, failure: Stage.Failed) {
-        pendingStart = null
-        if (live == null) _state.value = SessionState.Failed(receiver, failure)
+        if (live != null) return
+        target = null
+        update(SessionState.Failed(receiver, failure))
     }
 
     /** Collected by the service once. */
-    internal fun takeStart(): StartRequest? = pendingStart.also { pendingStart = null }
+    internal fun takeStart(): StartRequest? = pendingStart?.also { target = null }
 
     /** Plays to [receiver] too. False when there is no session, so the caller must [start]. */
     fun addReceiver(receiver: Receiver): Boolean {
@@ -244,7 +257,7 @@ class StreamingController(private val context: Context) {
             return true
         }
         val pending = pendingStart ?: return false
-        if (pending.receivers.none { it.id == receiver.id }) {
+        if (pending.receivers.none { it.sameSpeakerAs(receiver) }) {
             pending.receivers = pending.receivers + receiver
             publishPending(pending)
         }
@@ -264,8 +277,11 @@ class StreamingController(private val context: Context) {
     }
 
     /** Captures [source] from now on, if a session is running; the next start reads it from settings. */
-    fun changeSource(source: CaptureSource) {
-        live?.changeSource(source) ?: run { pendingStart?.source = source }
+    internal fun changeSource(source: CaptureSource): Boolean {
+        live?.let { return it.changeSource(source) }
+        if (source is CaptureSource.App && source.uidOrNull(context) == null) return false
+        pendingStart?.source = source
+        return true
     }
 
     /** Takes a playing or failed speaker out; the session ends with the last. */
@@ -281,9 +297,8 @@ class StreamingController(private val context: Context) {
 
     fun stop() {
         flattenedSpread = null
-        pendingStart = null
         val session = live
-        live = null
+        target = null
         if (_state.value is SessionState.Active) {
             _state.value = SessionState.Idle
         }
@@ -301,7 +316,7 @@ class StreamingController(private val context: Context) {
 
     internal fun update(state: SessionState) {
         // Do not let a tearing-down session clobber a queued replacement start.
-        if (state is SessionState.Idle && pendingStart != null && live == null) return
+        if (pendingStart != null) return
         if (!state.isActive) flattenedSpread = null
         _state.value = state
     }

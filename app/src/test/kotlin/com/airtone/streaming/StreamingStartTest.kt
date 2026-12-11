@@ -1,0 +1,43 @@
+package com.airtone.streaming
+
+import android.app.Activity
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import com.airtone.AirToneApplication
+import com.airtone.capture.CaptureSource
+import com.airtone.model.Capabilities
+import com.airtone.model.Receiver
+import com.airtone.model.ReceiverStatus.Stage
+import com.airtone.model.SessionState
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class StreamingStartTest {
+    private val app = ApplicationProvider.getApplicationContext<AirToneApplication>().container
+    private val controller = app.streaming
+    private val speaker = Receiver("room", "Room", "127.0.0.1", 7000, Capabilities())
+
+    @Test
+    fun `a missing source cannot replace the selection while starting`() = runBlocking {
+        app.selectCaptureSource(CaptureSource.SystemAudio)
+        controller.start(speaker, Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
+        assertTrue(controller.state.value.isActive)
+        app.selectCaptureSource(CaptureSource.App("missing.player"))
+        assertEquals(CaptureSource.SystemAudio, app.settings.captureChoice.first().source)
+    }
+
+    @Test
+    fun `a late failure from a stopped session leaves the new speaker connecting`() {
+        controller.start(speaker, Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
+        controller.update(SessionState.Failed(null, Stage.Failed("Old session ended")))
+        assertEquals(Stage.Connecting, controller.state.value.statusFor(speaker)?.stage)
+    }
+}

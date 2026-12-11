@@ -23,6 +23,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.channels.Channel
@@ -129,9 +130,11 @@ class AppContainer(context: Context) {
         }
     }
 
-    suspend fun selectCaptureSource(source: CaptureSource) {
-        streaming.changeSource(source)
-        settings.setCaptureSource(source)
+    suspend fun selectCaptureSource(source: CaptureSource): Boolean {
+        if (!streaming.changeSource(source)) return false
+        // The Quick Settings panel can close as soon as the user picks a source.
+        withContext(NonCancellable) { settings.setCaptureSource(source) }
+        return true
     }
 
     fun reportTile(added: Boolean) {

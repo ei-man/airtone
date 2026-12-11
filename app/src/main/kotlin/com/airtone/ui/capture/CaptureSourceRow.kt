@@ -60,7 +60,7 @@ fun captureSourceControls(launch: StreamingLaunch): CaptureSourceControls {
 
     val choice by settings.captureChoice.collectAsStateWithLifecycle(initialValue = null)
     val app = (choice?.source as? CaptureSource.App)?.packageName
-    var appLabel by remember { mutableStateOf<String?>(null) }
+    var appLabel by remember(choice?.lastApp) { mutableStateOf<String?>(null) }
     LaunchedEffect(choice?.lastApp) {
         val lastApp = choice?.lastApp
         appLabel = lastApp?.let { withContext(Dispatchers.IO) { InstalledApps.labelOf(context, it) } }
