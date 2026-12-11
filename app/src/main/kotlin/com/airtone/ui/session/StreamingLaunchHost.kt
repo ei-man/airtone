@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -181,7 +182,11 @@ fun StreamingLaunchHost(
             asksConsent = !consentSkipped && !session.isActive,
             onPick = { source ->
                 launch.pickingSource = false
-                scope.launch { container.selectCaptureSource(source) }
+                scope.launch {
+                    if (!container.selectCaptureSource(source)) {
+                        Toast.makeText(context, "Couldn’t change the audio source. Try again.", Toast.LENGTH_SHORT).show()
+                    }
+                }
             },
             onDismiss = { launch.pickingSource = false },
         )

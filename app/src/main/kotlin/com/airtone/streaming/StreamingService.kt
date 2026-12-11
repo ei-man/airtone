@@ -5,7 +5,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -27,6 +26,7 @@ import com.airtone.audio.AudioStreamer
 import com.airtone.audio.SystemAudioCapture
 import com.airtone.capture.CaptureSource
 import com.airtone.capture.InstalledApps
+import com.airtone.capture.uidOrNull
 import com.airtone.log.LogCategory
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverHungUpException
@@ -144,7 +144,7 @@ class StreamingService : Service() {
         var projectionStoppedEarly = false
         session = try {
             val app = request.source as? CaptureSource.App
-            if (app != null && uidOf(app.packageName) == null) {
+            if (app != null && app.uidOrNull(this) == null) {
                 throw CannotStart("The app you chose to stream is no longer installed")
             }
             projection = getSystemService(MediaProjectionManager::class.java)
@@ -322,7 +322,7 @@ class StreamingService : Service() {
                 publishWhileRunning()
                 keepDiscoveryWarmOnReconnect()
                 network.start()
-                controller.live = this
+                controller.attach(this)
                 Log.i(TAG, "streaming to ${first.displayName} at ${captureRate}Hz")
             } catch (e: Exception) {
                 release()
@@ -351,22 +351,23 @@ class StreamingService : Service() {
          * speakers keep playing: a new projection would need consent again. A
          * capture that won't start leaves the old one running.
          */
-        override fun changeSource(source: CaptureSource) {
-            val record = newRecord(projection, source, streamer.captureSampleRate) ?: run {
-                protocolLog.log(LogCategory.AUDIO, "could not change capture source to $source")
-                return
-            }
-            record.startRecording()
-            if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+        override fun changeSource(source: CaptureSource): Boolean {
+            val record = newRecord(projection, source, streamer.captureSampleRate) ?: return false
+            val recording = runCatching {
+                record.startRecording()
+                record.recordingState == AudioRecord.RECORDSTATE_RECORDING
+            }.getOrDefault(false)
+            if (!recording) {
                 record.release()
                 protocolLog.log(LogCategory.AUDIO, "could not change capture source: would not record")
-                return
+                return false
             }
             streamer.replaceRecord(record)
             captureTitle = titleOf(source)
             protocolLog.log(LogCategory.AUDIO, "capture source is now $captureTitle")
             speakers.setSourceName(captureTitle)
             volumeSession.updateTitle(captureTitle)
+            return true
         }
 
         override fun stats(): SessionStats {
@@ -432,7 +433,7 @@ class StreamingService : Service() {
         }
 
         fun release() {
-            controller.live = null
+            controller.detach(this)
             scope.cancel()
             runCatching { unregisterReceiver(screenReceiver) }
             network.close()
@@ -451,7 +452,7 @@ class StreamingService : Service() {
     }
 
     private fun newRecord(projection: MediaProjection, source: CaptureSource, rate: Int): AudioRecord? {
-        val uid = (source as? CaptureSource.App)?.let { uidOf(it.packageName) ?: return null }
+        val uid = (source as? CaptureSource.App)?.let { it.uidOrNull(this) ?: return null }
         val record = runCatching { SystemAudioCapture.create(projection, rate, uid) }.getOrNull() ?: return null
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
@@ -529,13 +530,6 @@ class StreamingService : Service() {
             .getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
             ?.toIntOrNull()
             ?: 48_000
-
-    /** The uid to scope capture to, or null if that app has gone. */
-    private fun uidOf(packageName: String): Int? = try {
-        packageManager.getApplicationInfo(packageName, 0).uid
-    } catch (_: PackageManager.NameNotFoundException) {
-        null
-    }
 
     companion object {
         const val ACTION_START = "com.airtone.action.START"

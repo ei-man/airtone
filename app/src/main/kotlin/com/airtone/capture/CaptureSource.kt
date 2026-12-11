@@ -1,5 +1,8 @@
 package com.airtone.capture
 
+import android.content.Context
+import android.content.pm.PackageManager
+
 /** What a session captures: everything the phone plays, or one app. */
 sealed interface CaptureSource {
 
@@ -17,3 +20,9 @@ sealed interface CaptureSource {
  * outlives a switch back to system audio so the picker can keep offering it.
  */
 data class CaptureChoice(val source: CaptureSource, val lastApp: String?)
+
+internal fun CaptureSource.App.uidOrNull(context: Context): Int? = try {
+    context.packageManager.getApplicationInfo(packageName, 0).uid
+} catch (_: PackageManager.NameNotFoundException) {
+    null
+}
