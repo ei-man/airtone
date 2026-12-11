@@ -5,15 +5,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Continuous discovery over periodic search rounds. Each round asks [poll] for
@@ -29,19 +25,14 @@ internal class PollingDiscovery(
 
     private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** Cuts the wait between rounds short. */
-    private val searchNow = Channel<Unit>(Channel.CONFLATED)
-
-    /** Tracked at start and completion so [refresh] waits for a round begun after it was called. */
-    private val startedRounds = MutableStateFlow(0L)
-    private val completedRounds = MutableStateFlow(0L)
+    private val rounds = SearchRounds()
 
     override val receivers: Flow<List<Receiver>> = flow {
         val known = LinkedHashMap<String, Receiver>()
         val liveness = LivenessTracker(missesBeforeRemoval)
         emit(emptyList())
         while (true) {
-            startedRounds.value++
+            val round = rounds.start()
             val found = try {
                 poll(known)
             } catch (e: CancellationException) {
@@ -67,8 +58,8 @@ internal class PollingDiscovery(
                 }
             }
             emit(known.values.sortedBy { it.displayName.lowercase() })
-            completedRounds.value++
-            withTimeoutOrNull(searchIntervalMillis) { searchNow.receive() }
+            rounds.finish(round)
+            rounds.awaitRequest(searchIntervalMillis)
         }
     }
         .distinctUntilChanged()
@@ -79,11 +70,5 @@ internal class PollingDiscovery(
             replay = 1,
         )
 
-    override suspend fun refresh() {
-        val target = startedRounds.value + 1
-        searchNow.trySend(Unit)
-        withTimeoutOrNull(ReceiverDiscovery.REFRESH_TIMEOUT_MILLIS) {
-            completedRounds.first { it >= target }
-        }
-    }
+    override suspend fun refresh() = rounds.refresh()
 }

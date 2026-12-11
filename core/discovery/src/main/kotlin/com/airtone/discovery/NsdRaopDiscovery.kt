@@ -14,21 +14,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet4Address
 import kotlin.coroutines.coroutineContext
 
@@ -52,12 +48,7 @@ class NsdRaopDiscovery(
     /** Hosts the shared discovery; idle unless something is collecting. */
     private val sharingScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /** Cuts the wait between probe rounds short. */
-    private val probeNow = Channel<Unit>(Channel.CONFLATED)
-
-    /** Counts started and completed probe rounds, so [refresh] waits for a fresh round. */
-    private val startedRounds = MutableStateFlow(0L)
-    private val completedRounds = MutableStateFlow(0L)
+    private val rounds = SearchRounds()
 
     override val receivers: Flow<List<Receiver>> = callbackFlow {
         // Every callback, coroutine and change to `found` runs here, one at a
@@ -216,14 +207,11 @@ class NsdRaopDiscovery(
         // disturbed. Runs only while the flow is collected.
         launch(stateDispatcher) {
             while (coroutineContext.isActive) {
-                val manual = withTimeoutOrNull(probeIntervalMillis) {
-                    probeNow.receive()
-                    true
-                } ?: false
+                val manual = rounds.awaitRequest(probeIntervalMillis)
 
                 val roundStartNanos = System.nanoTime()
                 if (manual) restartDiscovery()
-                startedRounds.value++
+                val round = rounds.start()
 
                 val candidates = found.values.toList()
                 if (candidates.isNotEmpty()) {
@@ -253,7 +241,7 @@ class NsdRaopDiscovery(
                     val remaining = RESCAN_SETTLE_MILLIS - elapsedMillis
                     if (remaining > 0) delay(remaining)
                 }
-                completedRounds.value++
+                rounds.finish(round)
             }
         }
 
@@ -290,13 +278,7 @@ class NsdRaopDiscovery(
      * Restarts mDNS browsing and probes every known receiver now, so missed
      * arrivals and departed speakers both catch up right away.
      */
-    override suspend fun refresh() {
-        val target = startedRounds.value + 1
-        probeNow.trySend(Unit)
-        withTimeoutOrNull(ReceiverDiscovery.REFRESH_TIMEOUT_MILLIS) {
-            completedRounds.first { it >= target }
-        }
-    }
+    override suspend fun refresh() = rounds.refresh()
 
     companion object {
 
