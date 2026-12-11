@@ -45,18 +45,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapNotNull
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -257,10 +249,11 @@ class StreamingService : Service() {
                 log = protocolLog.sinkFor(LogCategory.AUDIO),
             )
             factory = ReceiverSessionFactory(container, scope, vpnRoute, rate, phoneName) { capture.title }
+            val discovery = ReconnectDiscovery(container.discovery, protocolLog.sinkFor(LogCategory.MDNS))
             speakers = SpeakerGroup(
                 group = group,
                 open = factory::open,
-                resolve = ::resolveReceiver,
+                resolve = discovery::resolve,
                 explain = ::explain,
                 reconnectWindow = { settings.reconnectWindow.first() },
                 levelOf = { id ->
@@ -315,7 +308,7 @@ class StreamingService : Service() {
                 scope.launch { settings.receiverNicknames.collect(speakers::updateNicknames) }
                 request.receivers.forEach(speakers::add)
                 publishWhileRunning()
-                keepDiscoveryWarmOnReconnect()
+                scope.launch { discovery.watch(speakers) }
                 network.start()
                 controller.attach(this)
                 Log.i(TAG, "streaming to ${first.displayName} at ${capture.sampleRate}Hz")
@@ -398,28 +391,6 @@ class StreamingService : Service() {
             }
         }
 
-        /** Keeps discovery running with screen-off reconnects so relocated receivers are found. */
-        private fun keepDiscoveryWarmOnReconnect() {
-            scope.launch {
-                speakers.members
-                    .map { members -> members.any { it.stage is Stage.Reconnecting } }
-                    .distinctUntilChanged()
-                    .collectLatest { reconnecting ->
-                        if (!reconnecting) return@collectLatest
-                        coroutineScope {
-                            launch { container.discovery.receivers.collect() }
-                            launch {
-                                container.discovery.refresh()
-                                while (isActive) {
-                                    delay(RECONNECT_RESCAN_MILLIS)
-                                    container.discovery.refresh()
-                                }
-                            }
-                        }
-                    }
-            }
-        }
-
         fun release() {
             controller.detach(this)
             scope.cancel()
@@ -466,23 +437,6 @@ class StreamingService : Service() {
         return SessionState.Failed(receiver, Stage.Failed(message, detail))
     }
 
-    /**
-     * Looks the receiver up again, since a roam or DHCP renewal can move it.
-     * Falls back to the address already known. A listing without the session's
-     * protocol is skipped: taking it would quietly reconnect over the other one.
-     */
-    private suspend fun resolveReceiver(previous: Receiver): Receiver =
-        withTimeoutOrNull(RESOLVE_TIMEOUT_MILLIS) {
-            val match: (List<Receiver>) -> Receiver? = { list ->
-                list.firstOrNull { it.sameSpeakerAs(previous) && previous.protocol in it.protocols }
-            }
-            val flow = container.discovery.receivers
-            match(flow.first()) ?: run {
-                container.discovery.refresh()
-                flow.mapNotNull(match).first()
-            }
-        } ?: previous.also { protocolLog.log(LogCategory.MDNS, "re-resolve timed out; reusing ${it.host}") }
-
     private fun receiverStats(member: SpeakerGroup.Member): ReceiverStats =
         member.session?.stats(member.receiver, member.reconnects, member.framesMissed) ?: ReceiverStats(
             receiver = member.receiver,
@@ -500,9 +454,7 @@ class StreamingService : Service() {
         private const val TAG = "AirTone/service"
         private const val WAKE_LOCK_TAG = "AirTone::streaming"
         private const val WIFI_LOCK_TAG = "AirTone::wifi"
-        private const val RESOLVE_TIMEOUT_MILLIS = 5_000L
         private const val VOLUME_SEED_TIMEOUT_MILLIS = 1_000L
-        private const val RECONNECT_RESCAN_MILLIS = 5_000L
 
         /** What the system volume bar calls whatever is playing. */
         internal fun groupLabel(alive: List<SpeakerGroup.Member>): String = when (alive.size) {
