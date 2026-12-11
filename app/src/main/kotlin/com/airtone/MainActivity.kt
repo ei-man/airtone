@@ -10,6 +10,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.airtone.model.AirPlayVersion
+import com.airtone.model.SessionState
 import com.airtone.ui.capture.captureSourceControls
 import com.airtone.ui.discovery.DiscoveryUiState
 import com.airtone.ui.discovery.DiscoveryViewModel
@@ -87,15 +89,24 @@ private fun AirToneApp(
     }
 
     StreamingLaunchHost { launch ->
-        val controls = speakerControls(launch, onInspect = { open(Destination.Details(it.id)) })
+        val discovered = (discoveryState as? DiscoveryUiState.Receivers)?.receivers.orEmpty()
+        val controls = speakerControls(launch, receivers = discovered, onInspect = { open(Destination.Details(it.id)) })
         val session = controls.session
         // Above the branches, so the stored choice survives other screens.
         val capture = captureSourceControls(launch)
         val top = stack.lastOrNull()
         val selected = (top as? Destination.Details)?.let { details ->
-            (discoveryState as? DiscoveryUiState.Receivers)
-                ?.receivers
-                ?.firstOrNull { it.id == details.receiverId }
+            discovered.firstOrNull { it.id == details.receiverId }
+                ?: session.receivers.firstOrNull { it.receiver.id == details.receiverId }?.receiver
+        }
+
+        LaunchedEffect(top, selected, controls.showTechnicalDetails) {
+            val cannotShow = when {
+                top == Destination.Stats -> !controls.showTechnicalDetails
+                top is Destination.Details -> selected == null || !controls.showTechnicalDetails
+                else -> false
+            }
+            if (cannotShow) back()
         }
 
         if (top != null) BackHandler(onBack = ::back)
@@ -114,20 +125,27 @@ private fun AirToneApp(
                     .collectAsStateWithLifecycle(initialValue = AirPlayVersion.AUTOMATIC)
                 val airPlay1Only by remember(selected.id) { settings.airPlay1OnlyFor(selected.id) }
                     .collectAsStateWithLifecycle(initialValue = false)
+                val groupRate = (session as? SessionState.Active)?.sampleRate
                 ReceiverDetailsScreen(
                     airPlayVersion = airPlayVersion,
                     airPlay1Only = airPlay1Only,
                     receiver = selected,
-                    isStreamingHere = session.statusFor(selected.id)?.isLive == true,
-                    canAdd = session.isActive && session.statusFor(selected.id) == null,
+                    isStreamingHere = session.statusFor(selected)?.isLive == true,
+                    canAdd = session.isActive &&
+                        session.statusFor(selected) == null &&
+                        (groupRate == null || selected.canStreamAt(groupRate)),
                     onBack = ::back,
-                    onStream = { launch.play(selected) },
-                    onAdd = { launch.add(selected) },
+                    onStream = {
+                        launch.play(selected)
+                        back()
+                    },
+                    onAdd = {
+                        launch.add(selected)
+                        back()
+                    },
                 )
             }
             else -> {
-                // A screen that can't show any more (its receiver gone, Detailed mode off).
-                if (top != null) back()
                 ReceiverListScreen(
                     state = discoveryState,
                     controls = controls,

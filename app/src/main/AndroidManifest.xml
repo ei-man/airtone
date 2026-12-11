@@ -75,11 +75,16 @@
           taking over, and excluded from recents: it is a one-shot choice, not
           a place in the app.
         -->
+        <!--
+          Separate taskAffinity so FLAG_ACTIVITY_CLEAR_TASK on the switcher does
+          not wipe MainActivity out of Recents.
+        -->
         <activity
             android:name=".ui.switcher.SwitchReceiverActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:launchMode="singleTop"
+            android:taskAffinity=""
             android:theme="@style/Theme.AirTone.Dialog" />
 
         <!--

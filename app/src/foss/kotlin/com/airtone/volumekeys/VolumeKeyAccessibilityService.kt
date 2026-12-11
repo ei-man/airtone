@@ -2,12 +2,17 @@ package com.airtone.volumekeys
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import androidx.core.content.ContextCompat
 import com.airtone.AirToneApplication
 
 /**
@@ -30,12 +35,29 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
      * consumed too, so the system never sees half a press.
      */
     private var heldKeyCode: Int? = null
+    private var heldSteps = 0
+    private var screenOffRegistered = false
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            stopRepeating()
+        }
+    }
 
     private val repeat = object : Runnable {
         override fun run() {
             val keyCode = heldKeyCode ?: return
+            // Stop repeating if the screen goes dark or the hold limit is reached (ACTION_UP can be swallowed on lock).
+            if (!isInteractive() || heldSteps >= MAX_HOLD_STEPS) {
+                stopRepeating()
+                return
+            }
             // The session ended mid-press: stop repeating, still consume the key.
-            if (!adjust(keyCode)) return
+            if (!adjust(keyCode)) {
+                stopRepeating()
+                return
+            }
+            heldSteps++
             handler.postDelayed(this, REPEAT_INTERVAL_MS)
         }
     }
@@ -46,6 +68,15 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         serviceInfo = serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
         }
+        if (!screenOffRegistered) {
+            ContextCompat.registerReceiver(
+                this,
+                screenOffReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            screenOffRegistered = true
+        }
         Log.i(TAG, "volume key interception active")
     }
 
@@ -53,6 +84,11 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         val keyCode = event.keyCode
         if (keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
             return false
+        }
+        if ((event.flags and KeyEvent.FLAG_CANCELED) != 0) {
+            val consumed = heldKeyCode == keyCode
+            stopRepeating()
+            return consumed
         }
 
         return when (event.action) {
@@ -62,7 +98,10 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
                 stopRepeating()
                 if (!adjust(keyCode)) return false
                 heldKeyCode = keyCode
-                handler.postDelayed(repeat, INITIAL_REPEAT_DELAY_MS)
+                heldSteps = 1
+                if (isInteractive()) {
+                    handler.postDelayed(repeat, INITIAL_REPEAT_DELAY_MS)
+                }
                 true
             }
 
@@ -87,8 +126,12 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
             .also { Log.d(TAG, "volume key direction=$direction taken=$it") }
     }
 
+    private fun isInteractive(): Boolean =
+        getSystemService(PowerManager::class.java)?.isInteractive == true
+
     private fun stopRepeating() {
         heldKeyCode = null
+        heldSteps = 0
         handler.removeCallbacks(repeat)
     }
 
@@ -98,7 +141,20 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         stopRepeating()
+        unregisterScreenOff()
         return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        stopRepeating()
+        unregisterScreenOff()
+        super.onDestroy()
+    }
+
+    private fun unregisterScreenOff() {
+        if (!screenOffRegistered) return
+        runCatching { unregisterReceiver(screenOffReceiver) }
+        screenOffRegistered = false
     }
 
     private companion object {
@@ -107,5 +163,6 @@ class VolumeKeyAccessibilityService : AccessibilityService() {
         /** Slower than the system's repeat, as each step is a round trip. */
         const val INITIAL_REPEAT_DELAY_MS = 400L
         const val REPEAT_INTERVAL_MS = 150L
+        const val MAX_HOLD_STEPS = 53
     }
 }

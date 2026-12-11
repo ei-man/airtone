@@ -173,4 +173,22 @@ class StolenVolumeKeyRedirectTest {
         redirect.setSilencing(true)
         assertTrue(audio.isStreamMute(AudioManager.STREAM_MUSIC))
     }
+
+    @Test
+    fun `pre-muted stream stays at zero without parking off rail and remains muted on stop`() {
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+        val redirect = redirect(screenOn = false)
+
+        redirect.start()
+        redirect.setSilencing(true)
+
+        assertTrue(audio.isStreamMute(AudioManager.STREAM_MUSIC))
+        assertEquals(0, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+
+        redirect.stop()
+
+        assertTrue(audio.isStreamMute(AudioManager.STREAM_MUSIC))
+        assertEquals(0, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+    }
 }

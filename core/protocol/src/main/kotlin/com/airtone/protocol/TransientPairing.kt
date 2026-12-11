@@ -31,7 +31,8 @@ internal fun RtspClient.pairTransient(log: (String) -> Unit): ByteArray {
         val proof = m4[Tlv8.PROOF]
         when {
             error != null -> lastError = "receiver rejected our proof (error ${error.firstOrNull()})"
-            proof != null && !srp.verifyServerProof(proof) -> lastError = "receiver's proof did not verify"
+            // Reject missing M4 server proofs instead of letting an unverified session through.
+            proof == null || !srp.verifyServerProof(proof) -> lastError = "receiver's proof did not verify"
             else -> {
                 log("paired (transient)")
                 return srp.sessionKey

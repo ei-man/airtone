@@ -53,6 +53,9 @@ sealed interface SessionState {
     fun statusFor(receiverId: String): ReceiverStatus? =
         receivers.firstOrNull { it.receiver.id == receiverId }
 
+    fun statusFor(receiver: Receiver): ReceiverStatus? =
+        receivers.firstOrNull { it.receiver.sameSpeakerAs(receiver) }
+
     data object Idle : SessionState
 
     /** Capture is running. Depth and rate are the stream's, shared by every receiver. */
@@ -84,4 +87,7 @@ enum class Fix {
 
     /** The local-network permission is missing. */
     LOCAL_NETWORK,
+
+    /** The microphone permission (app-audio capture) was refused. */
+    MICROPHONE,
 }

@@ -40,13 +40,13 @@ class SsdpDiscoveryTest {
 
     @Test
     fun `renderers appear after one search and leave after enough silent ones`() = runTest {
-        var round = 0
-        var described = 0
+        val round = AtomicInteger()
+        val described = AtomicInteger()
         val discovery = SsdpDiscovery(
-            searchIntervalMillis = 1,
+            searchIntervalMillis = 50,
             missesBeforeRemoval = 2,
-            search = { if (round++ < 2) listOf(reply("10.0.0.2")) else emptyList() },
-            describe = { location -> described++; description(location, "Gym") },
+            search = { if (round.getAndIncrement() < 2) listOf(reply("10.0.0.2")) else emptyList() },
+            describe = { location -> described.incrementAndGet(); description(location, "Gym") },
         )
 
         val lists = discovery.receivers.take(3).toList()
@@ -62,9 +62,9 @@ class SsdpDiscoveryTest {
         assertTrue(gym.isSupported)
         assertEquals("http://10.0.0.2:1400/xml/AVTransport/Control", gym.dlna!!.avTransportUrl)
         // Round 2 answered too, and the description was not fetched again.
-        assertEquals(1, described)
+        assertEquals(1, described.get())
         // Round 3 missed once (kept silently); round 4 missed twice (dropped).
-        assertEquals(4, round)
+        assertEquals(4, round.get())
         assertEquals(0, lists[2].size)
     }
 

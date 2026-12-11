@@ -10,10 +10,11 @@ import com.airtone.model.ReceiverSession
 import java.io.IOException
 import java.net.DatagramSocket
 import java.net.InetAddress
-import java.net.URI
+import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.random.Random
@@ -75,7 +76,7 @@ class DlnaSession(
     @Volatile var offsetMillis: Int = initialOffsetMillis
 
     /** Frames of silence ahead of the audio on a new fetch: the depth plus the trim. */
-    val primeFrames: Int get() = maxOf(0, targetLatencyFrames + trimFrames())
+    val primeFrames: Int get() = maxOf(0, targetLatencyFrames + clampedTrimFrames())
 
     lateinit var streamUrl: String
         private set
@@ -96,15 +97,13 @@ class DlnaSession(
 
     private val firstFetch = CountDownLatch(1)
     private val linkLost = AtomicBoolean()
-    @Volatile private var toldToPlay = false
+    @Volatile private var shouldSendStop = false
     private var watchdog: Thread? = null
     private var token: String? = null
 
-    @Volatile override var packetsSent: Long = 0L
-        private set
-
-    @Volatile override var bytesSent: Long = 0L
-        private set
+    private val audioBytesSent = AtomicLong()
+    override val packetsSent: Long get() = audioBytesSent.get() / PACKET_BYTES
+    override val bytesSent: Long get() = audioBytesSent.get()
 
     /** Times the renderer has opened the stream; some open it several times to start. */
     @Volatile var fetches: Int = 0
@@ -129,14 +128,21 @@ class DlnaSession(
         try {
             transport.setUri(streamUrl, Didl.audioItem(title, streamUrl, album = album))
             setVolumeLevel(initialVolumeLevel)
+            shouldSendStop = true
             transport.play()
-            toldToPlay = true
             log.log(LogCategory.UPNP, "${receiver.displayName}: told to play $streamUrl")
             if (!firstFetch.await(FIRST_FETCH_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)) {
                 throw IOException("${receiver.displayName} did not fetch the stream")
             }
             if (!phase.compareAndSet(Phase.OPENING, Phase.OPEN)) {
                 throw IOException("${receiver.displayName} closed while opening")
+            }
+            synchronized(ringLock) {
+                // If an initial SetAVTransportURI probe opened and closed before Play returned,
+                // start the lost-fetch grace window from now so slow AVRs aren't dropped on arrival.
+                if (activeFetch == 0 && fetchLostAtNanos != 0L) {
+                    fetchLostAtNanos = System.nanoTime()
+                }
             }
         } catch (e: Exception) {
             close()
@@ -180,21 +186,25 @@ class DlnaSession(
             writePos += bytes
             ringLock.notifyAll()
         }
-        packetsSent++
-        bytesSent += bytes
     }
 
     override fun setVolumeLevel(level: Int) {
         val clamped = level.coerceIn(0, 100)
-        volumeLevel = clamped
-        val control = rendering ?: return
+        val control = rendering
+        if (control == null) {
+            volumeLevel = clamped
+            return
+        }
         runCatching { control.setVolume(clamped) }
+            // Keep volumeLevel unchanged on failure so SpeakerGroup retries on the next update.
+            .onSuccess { volumeLevel = clamped }
             .onFailure { log.log(LogCategory.UPNP, "${receiver.displayName}: volume change rejected: ${it.message}") }
     }
 
     override fun close() {
         val was = phase.getAndSet(Phase.CLOSED)
         if (was == Phase.CLOSED) return
+        firstFetch.countDown()
         val watcher = watchdog
         watchdog = null
         watcher?.interrupt()
@@ -207,7 +217,8 @@ class DlnaSession(
         }
         fetch?.close()
         token?.let(server::unregister)
-        if (toldToPlay) {
+        if (shouldSendStop) {
+            shouldSendStop = false
             runCatching { transport.stop() }
                 .onFailure { log.log(LogCategory.UPNP, "${receiver.displayName}: stop rejected: ${it.message}") }
         }
@@ -222,6 +233,16 @@ class DlnaSession(
      * replaces the last, as some renderers open the stream several times.
      */
     private fun serve(connection: StreamConnection) {
+        val rangeHeader = connection.headers["range"]
+        val secondaryProbe = synchronized(ringLock) {
+            activeConnection != null && startsPastZero(rangeHeader)
+        }
+        if (secondaryProbe) {
+            // Some renderers open a second GET past the end of the WAV header while keeping the first live;
+            // superseding the primary GET for a non-zero Range probe would cut off playback.
+            log.log(LogCategory.HTTP, "${receiver.displayName} probed $rangeHeader while streaming; ignoring")
+            return
+        }
         val serial: Int
         val superseded: StreamConnection?
         synchronized(ringLock) {
@@ -238,7 +259,7 @@ class DlnaSession(
             ringLock.notifyAll()
         }
         superseded?.close()
-        val range = connection.headers["range"]?.let { ", range $it" }.orEmpty()
+        val range = rangeHeader?.let { ", range $it" }.orEmpty()
         log.log(LogCategory.HTTP, "${receiver.displayName} fetched the stream (#$serial$range)")
         firstFetch.countDown()
 
@@ -247,7 +268,7 @@ class DlnaSession(
         val zeros = ByteArray(CHUNK_BYTES)
         try {
             out.write(WavHeader.live(sampleRate, CHANNELS))
-            var trim = trimFrames()
+            var trim = clampedTrimFrames()
             writeSilence(out, zeros, maxOf(0, targetLatencyFrames + trim).toLong() * BYTES_PER_FRAME)
             var first = true
             while (true) {
@@ -257,7 +278,7 @@ class DlnaSession(
                 synchronized(ringLock) {
                     while (isActive && activeFetch == serial && readPos == writePos) ringLock.wait()
                     if (!isActive || activeFetch != serial) return
-                    wanted = trimFrames()
+                    wanted = clampedTrimFrames()
                     if (wanted < trim) {
                         val skip = minOf((trim - wanted).toLong() * BYTES_PER_FRAME, writePos - readPos)
                         readPos += skip
@@ -296,6 +317,8 @@ class DlnaSession(
                     )
                 }
                 out.write(chunk, 0, count)
+                // Counted after the socket write so a TCP stall stops advancing sent byte/packet totals.
+                audioBytesSent.addAndGet(count.toLong())
             }
         } catch (e: IOException) {
             var lost = false
@@ -316,6 +339,15 @@ class DlnaSession(
     }
 
     private fun trimFrames(): Int = (offsetMillis.toLong() * sampleRate / 1000).toInt()
+
+    // Leading silence clamps at 0 frames; keeping an unclamped negative trim would skew later sync deltas.
+    private fun clampedTrimFrames(): Int = maxOf(-targetLatencyFrames, trimFrames())
+
+    private fun startsPastZero(rangeHeader: String?): Boolean {
+        val value = rangeHeader?.trim() ?: return false
+        val start = RANGE_START.find(value)?.groupValues?.get(1)?.toLongOrNull() ?: return false
+        return start > 0L
+    }
 
     private fun writeSilence(out: java.io.OutputStream, zeros: ByteArray, bytes: Long) {
         var remaining = bytes
@@ -345,13 +377,23 @@ class DlnaSession(
         }
     }
 
-    /** Still answering: it chose to stop. Silent: the link is gone, and a reconnect may bring it back. */
-    private fun whyStopped(stopped: IOException): IOException =
-        if (runCatching { transport.transportInfo() }.isSuccess) {
-            ReceiverHungUpException(receiver.displayName, stopped)
-        } else {
-            stopped
+    /**
+     * Distinguishes takeover/stop from a speaker-side Wi-Fi drop: silent or ERROR_OCCURRED /
+     * still trying to play our URI reconnects; another URI or stopped clears [shouldSendStop]
+     * so close() does not send Stop and cut off the new device's music.
+     */
+    private fun whyStopped(stopped: IOException): IOException {
+        val info = runCatching { transport.transportInfo() }.getOrElse {
+            shouldSendStop = false
+            return stopped
         }
+        val uri = runCatching { transport.currentUri() }.getOrNull()
+        val stillTryingOurs = info.status.equals("ERROR_OCCURRED", ignoreCase = true) ||
+            (uri == streamUrl && info.state.uppercase() in ACTIVE_STATES)
+        if (stillTryingOurs) return stopped
+        shouldSendStop = false
+        return ReceiverHungUpException(receiver.displayName, stopped)
+    }
 
     private fun reportLinkFailure(cause: Throwable) {
         if (phase.get() != Phase.OPEN || !linkLost.compareAndSet(false, true)) return
@@ -361,7 +403,12 @@ class DlnaSession(
 
     /** The address the renderer can reach this phone at. */
     private fun localAddressTowards(endpoint: DlnaEndpoint): String {
-        val host = URI(endpoint.avTransportUrl).host ?: throw IOException("bad control URL ${endpoint.avTransportUrl}")
+        val host = runCatching { URL(endpoint.avTransportUrl).host }
+            .getOrNull()
+            ?.removePrefix("[")
+            ?.removeSuffix("]")
+            ?.takeIf { it.isNotEmpty() }
+            ?: throw IOException("bad control URL ${endpoint.avTransportUrl}")
         DatagramSocket().use { socket ->
             socket.connect(InetAddress.getByName(host), endpoint.port)
             return socket.localAddress.hostAddress?.takeIf { !socket.localAddress.isAnyLocalAddress }
@@ -372,6 +419,7 @@ class DlnaSession(
     companion object {
         const val CHANNELS = 2
         const val BYTES_PER_FRAME = CHANNELS * 2
+        private val PACKET_BYTES = com.airtone.model.AudioSink.FRAMES_PER_PACKET * BYTES_PER_FRAME
 
         /** Deeper than any [BufferDepth]: a slow reader takes the silence in instalments. */
         const val RING_SECONDS = 8
@@ -380,5 +428,8 @@ class DlnaSession(
         const val FIRST_FETCH_TIMEOUT_MILLIS = 10_000L
         const val FETCH_GRACE_MILLIS = 5_000L
         const val WATCH_INTERVAL_MILLIS = 500L
+
+        private val ACTIVE_STATES = setOf("PLAYING", "TRANSITIONING")
+        private val RANGE_START = Regex("""bytes\s*=\s*(\d+)-""", RegexOption.IGNORE_CASE)
     }
 }

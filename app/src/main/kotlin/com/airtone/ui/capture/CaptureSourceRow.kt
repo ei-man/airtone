@@ -58,9 +58,6 @@ fun captureSourceControls(launch: StreamingLaunch): CaptureSourceControls {
     val context = LocalContext.current
     val settings = (context.applicationContext as AirToneApplication).container.settings
 
-    // Loaded while the button shows, so the picker opens with the list ready.
-    LaunchedEffect(Unit) { InstalledApps.refresh(context) }
-
     val choice by settings.captureChoice.collectAsStateWithLifecycle(initialValue = null)
     val app = (choice?.source as? CaptureSource.App)?.packageName
     var appLabel by remember { mutableStateOf<String?>(null) }

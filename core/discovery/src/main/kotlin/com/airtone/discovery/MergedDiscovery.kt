@@ -30,10 +30,17 @@ class MergedDiscovery(
 
     companion object {
         fun merge(airplay: List<Receiver>, renderers: List<Receiver>): List<Receiver> {
-            val byHost = renderers.groupBy { it.host }
+            val airplayByHost = airplay.groupBy { it.host }
+            val renderersByHost = renderers.groupBy { it.host }
             val claimed = HashSet<String>()
             val merged = airplay.map { receiver ->
-                val renderer = byHost[receiver.host]?.firstOrNull { it.id !in claimed } ?: return@map receiver
+                val candidates = renderersByHost[receiver.host].orEmpty().filter { it.id !in claimed }
+                // Match by room name first so multi-room bridges on one IP never attach DLNA to the wrong room.
+                val renderer = candidates.firstOrNull { it.name.equals(receiver.name, ignoreCase = true) }
+                    ?: candidates.singleOrNull()?.takeIf {
+                        airplayByHost[receiver.host]?.size == 1 && renderersByHost[receiver.host]?.size == 1
+                    }
+                    ?: return@map receiver
                 claimed += renderer.id
                 receiver.copy(dlna = renderer.dlna)
             }

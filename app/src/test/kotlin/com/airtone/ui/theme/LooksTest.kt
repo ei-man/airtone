@@ -27,8 +27,9 @@ class LooksTest {
                 check(what, "onSurface on dialogs", s.onSurface, s.surfaceContainerHigh, 7.0)
                 check(what, "onSurfaceVariant on screen", s.onSurfaceVariant, screen, 4.5)
                 check(what, "onSurfaceVariant on card", s.onSurfaceVariant, card, 4.5)
-                check(what, "chip text", s.onSecondaryContainer, s.secondaryContainer.compositeOver(card), 4.5)
-                check(what, "segment", look.onSegment, look.segment.compositeOver(screen), 4.5)
+                val chipBackground = if (look.chip == ChipStyle.FILLED) s.secondaryContainer.compositeOver(card) else card
+                check(what, "chip text", s.onSecondaryContainer, chipBackground, 4.5)
+                check(what, "unselected segment", s.onSurfaceVariant, s.surfaceVariant.compositeOver(screen), 4.5)
                 look.active.checkOn(what, look)
             }
         }
@@ -40,7 +41,8 @@ class LooksTest {
         val fill = surfaceContainer.compositeOver(look.scheme.surfaceDim)
         check(what, "playing name", onSurface, fill, 4.5)
         check(what, "playing subtitle", onSurfaceVariant, fill, 4.5)
-        check(what, "playing chip", onSecondaryContainer, secondaryContainer.compositeOver(fill), 4.5)
+        val chipBackground = if (look.chip == ChipStyle.FILLED) secondaryContainer.compositeOver(fill) else fill
+        check(what, "playing chip", onSecondaryContainer, chipBackground, 4.5)
         check(what, "playing primary", primary, fill, 3.0)
         check(what, "playing switch", onPrimary, primary, 4.5)
         (look.activeFill as? CornerGlow)?.stops?.firstOrNull()?.second?.let { glow ->

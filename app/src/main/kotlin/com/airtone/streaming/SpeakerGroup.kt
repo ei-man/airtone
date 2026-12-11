@@ -78,7 +78,8 @@ class SpeakerGroup(
 ) {
     /** What a session needs to open in step with the group. */
     class Handshake(
-        val groupTimestamp: Int,
+        /** Live group clock read at RECORD/FLUSH after pairing and SETUP finish. */
+        val groupTimestamp: () -> Int,
         val groupLatencyFrames: Int,
         val volumeLevel: Int,
         /** Called once, from any thread, when the link is judged dead. */
@@ -107,6 +108,9 @@ class SpeakerGroup(
 
     /** In the order added, so the list on screen doesn't reshuffle when one blips. */
     private val speakers = LinkedHashMap<String, Speaker>()
+
+    private var latestSourceName: String? = null
+    private val dlnaOffsets = HashMap<String, Int>()
 
     private val _members = MutableStateFlow<List<Member>>(emptyList())
     val members: StateFlow<List<Member>> = _members.asStateFlow()
@@ -148,15 +152,30 @@ class SpeakerGroup(
 
     /** What the speakers show as playing. Each is a request to the receiver. */
     fun setSourceName(name: String) = onSerial {
+        latestSourceName = name
         speakers.values.mapNotNull { it.session }.forEach { session ->
-            blocking { runCatching { session.setSourceName(name) } }
+            // Fan out concurrently: one slow renderer must not hold up the others.
+            scope.launch(Dispatchers.IO) { runCatching { session.setSourceName(name) } }
         }
     }
 
     /** Not saved: a reconnect goes back to the setting. */
-    fun setDlnaOffset(id: String, millis: Int) {
-        (_members.value.firstOrNull { it.receiver.id == id }?.session as? DlnaSession)
-            ?.offsetMillis = millis
+    fun setDlnaOffset(id: String, millis: Int) = onSerial {
+        dlnaOffsets[id] = millis
+        (speakers[id]?.session as? DlnaSession)?.offsetMillis = millis
+    }
+
+    /** Keeps active cards, notifications and volume labels in sync when the user renames a speaker. */
+    fun updateNicknames(nicknames: Map<String, String>) = onSerial {
+        var changed = false
+        speakers.values.forEach { speaker ->
+            val updated = speaker.receiver.withNickname(nicknames[speaker.receiver.id])
+            if (updated != speaker.receiver) {
+                speaker.receiver = updated
+                changed = true
+            }
+        }
+        if (changed) publish()
     }
 
     /**
@@ -217,13 +236,16 @@ class SpeakerGroup(
 
     private fun retire(speaker: Speaker) {
         speaker.job.cancel()
-        closing[speaker.receiver.id] = speaker.job
+        val id = speaker.receiver.id
+        val job = speaker.job
+        closing[id] = job
+        job.invokeOnCompletion { onSerial { if (closing[id] === job) closing.remove(id) } }
     }
 
     private fun addNow(receiver: Receiver) {
         val existing = speakers[receiver.id]
         if (existing != null && existing.stage !is Stage.Failed) return
-        val previous = closing.remove(receiver.id)
+        val previous = existing?.job ?: closing.remove(receiver.id)
 
         val speaker = Speaker(receiver)
         // Same key: a retried speaker keeps its place in the list.
@@ -270,9 +292,14 @@ class SpeakerGroup(
             val dead = session
             if (cause is ReceiverHungUpException) {
                 val failure = explain(receiver, cause)
+                // Publish immediately so UI cards leave Streaming before socket teardown finishes.
                 state.value = State.Failed(failure)
-                dead?.let { leaveAndClose(it) }
-                fail(failure)
+                publish()
+                try {
+                    dead?.let { leaveAndClose(it) }
+                } finally {
+                    fail(failure)
+                }
                 return
             }
             log("reconnecting to ${receiver.displayName}: ${cause.message}")
@@ -304,11 +331,18 @@ class SpeakerGroup(
         val givesUpAt = (stage as Stage.Reconnecting).givesUpAt
         var backoff = BACKOFF_START_MILLIS
         var attempt = 0
-        while (givesUpAt == null || now() < givesUpAt) {
+        while (true) {
+            val remaining = givesUpAt?.let { it - now() }
+            if (remaining != null && remaining <= 0) return null
             attempt++
             val seen = networkUp.value
             try {
-                return handshake(resolve(receiver), leftAt).also {
+                val resolved = if (remaining != null) {
+                    withTimeoutOrNull(remaining) { resolve(receiver) } ?: return null
+                } else {
+                    resolve(receiver)
+                }
+                return handshake(resolved, leftAt).also {
                     log("reconnected to ${receiver.displayName} at ${receiver.host} after $attempt attempt(s)")
                 }
             } catch (e: CancellationException) {
@@ -319,12 +353,14 @@ class SpeakerGroup(
                     fail(explain(receiver, e))
                     return null
                 }
-                log("reconnect attempt $attempt failed: ${e.message}; retrying in ${backoff}ms")
+                val left = givesUpAt?.let { it - now() }
+                if (left != null && left <= 0) return null
+                val wait = left?.let { minOf(backoff, it) } ?: backoff
+                log("reconnect attempt $attempt failed: ${e.message}; retrying in ${wait}ms")
+                withTimeoutOrNull(wait) { networkUp.first { it != seen } }
+                backoff = (backoff * 2).coerceAtMost(BACKOFF_MAX_MILLIS)
             }
-            withTimeoutOrNull(backoff) { networkUp.first { it != seen } }
-            backoff = (backoff * 2).coerceAtMost(BACKOFF_MAX_MILLIS)
         }
-        return null
     }
 
     /**
@@ -334,7 +370,7 @@ class SpeakerGroup(
     private suspend fun Speaker.handshake(target: Receiver, leftAt: Int? = null): CompletableDeferred<Throwable> {
         val lost = CompletableDeferred<Throwable>()
         val handshake = Handshake(
-            groupTimestamp = group.timestamp,
+            groupTimestamp = group::timestamp,
             groupLatencyFrames = group.latencyFrames,
             volumeLevel = levelOf(target.id).first(),
             onLinkLost = { lost.complete(it) },
@@ -353,6 +389,10 @@ class SpeakerGroup(
         if (leftAt != null) {
             val missed = RtpClock.framesBetween(leftAt, joinedAt)
             if (missed > 0) framesMissed += missed
+        }
+        dlnaOffsets[target.id]?.let { (fresh as? DlnaSession)?.offsetMillis = it }
+        latestSourceName?.let { name ->
+            scope.launch(Dispatchers.IO) { runCatching { fresh.setSourceName(name) } }
         }
         state.value = State.Playing(fresh, lost)
         publish()
@@ -406,7 +446,7 @@ class SpeakerGroup(
     /** Out of the fan-out first: a closed session left in it takes a send error per packet. */
     private suspend fun leaveAndClose(session: ReceiverSession): Int {
         val leftAt = group.leave(session)
-        blocking { runCatching { session.close() } }
+        blocking(cleanup = { closeLater(session) }) { runCatching { session.close() } }
         return leftAt
     }
 

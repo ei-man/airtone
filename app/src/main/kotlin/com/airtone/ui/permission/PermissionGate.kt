@@ -39,6 +39,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,7 +73,7 @@ fun PermissionGate(content: @Composable () -> Unit) {
     val asked by settings.permissionsAsked.collectAsStateWithLifecycle(initialValue = null)
     var grants by remember { mutableStateOf(Grants.of(context)) }
     // Android stops showing its dialog after two refusals; then only settings can.
-    var refused by remember { mutableStateOf(emptySet<String>()) }
+    var refused by rememberSaveable(stateSaver = StringSetSaver) { mutableStateOf(emptySet()) }
 
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -96,12 +98,14 @@ fun PermissionGate(content: @Composable () -> Unit) {
             refused = refused,
             onAllow = { permission ->
                 if (permission in refused) {
-                    context.startActivity(
-                        Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.fromParts("package", context.packageName, null),
-                        ),
-                    )
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null),
+                            ),
+                        )
+                    }.onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
                 } else {
                     launcher.launch(arrayOf(permission))
                 }
@@ -282,3 +286,8 @@ private fun PermissionCard(
 @Composable
 private fun grantedGreen(): Color =
     if (LocalLook.current.dark) Color(0xFF6DD58C) else Color(0xFF1E7B34)
+
+private val StringSetSaver = listSaver<Set<String>, String>(
+    save = { it.toList() },
+    restore = { it.toSet() },
+)

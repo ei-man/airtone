@@ -189,4 +189,23 @@ class TxtRecordParserTest {
         val locked = TxtRecordParser.parse(mapOf("cn" to "1", "pw" to "true", "ft" to "0x445F8A00,0x801C340"))
         assertFalse(locked.supportsAirPlay2)
     }
+
+    @Test
+    fun parsesSingle64BitFeatureMaskWithTopBitSet() {
+        val caps = TxtRecordParser.parse(mapOf("cn" to "1", "et" to "3", "ft" to "0x80010000445F8A00"))
+        assertEquals(0x80010000445F8A00UL.toLong(), caps.features)
+        assertTrue(caps.supportsAirPlay2)
+        // FairPlay-only `et` does not block an AirPlay 2 speaker because AP2 uses HomeKit transient encryption.
+        assertTrue(caps.isSupported)
+    }
+
+    @Test
+    fun ignoresOutOfRangeSampleFormatValues() {
+        val caps = TxtRecordParser.parse(
+            mapOf("cn" to "1", "et" to "0", "sr" to "0", "ss" to "99", "ch" to "0"),
+        )
+        assertEquals(Capabilities.DEFAULT_SAMPLE_RATE, caps.sampleRate)
+        assertEquals(Capabilities.DEFAULT_SAMPLE_SIZE, caps.sampleSize)
+        assertEquals(Capabilities.DEFAULT_CHANNELS, caps.channels)
+    }
 }

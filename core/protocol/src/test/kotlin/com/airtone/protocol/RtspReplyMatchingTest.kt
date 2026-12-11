@@ -146,4 +146,82 @@ class RtspReplyMatchingTest {
         assertEquals("IN IP6 fe80::1", formatSdpAddress("fe80::1%wlan0"))
         assertEquals("IN IP4 192.168.1.5", formatSdpAddress("192.168.1.5"))
     }
+
+    @Test
+    fun `digest authorization recomputes HA2 per method and URI`() {
+        val seenAuthorizations = mutableListOf<Triple<String, String, String>>()
+        ServerSocket(0).use { server ->
+            val worker = thread(isDaemon = true) {
+                runCatching {
+                    server.accept().use { socket ->
+                        val input = socket.getInputStream().bufferedReader()
+                        val output = socket.getOutputStream()
+                        var challenged = false
+                        while (true) {
+                            val requestLine = input.readLine() ?: break
+                            val headers = mutableMapOf<String, String>()
+                            var contentLength = 0
+                            while (true) {
+                                val line = input.readLine() ?: return@use
+                                if (line.isEmpty()) break
+                                val key = line.substringBefore(':').trim().lowercase()
+                                val value = line.substringAfter(':').trim()
+                                headers[key] = value
+                                if (key == "content-length") contentLength = value.toInt()
+                            }
+                            if (contentLength > 0) {
+                                val chars = CharArray(contentLength)
+                                var read = 0
+                                while (read < contentLength) {
+                                    val n = input.read(chars, read, contentLength - read)
+                                    if (n < 0) break
+                                    read += n
+                                }
+                            }
+                            val parts = requestLine.split(' ')
+                            val method = parts[0]
+                            val uri = parts[1]
+                            val cseq = headers["cseq"] ?: "1"
+                            val auth = headers["authorization"]
+                            if (!challenged) {
+                                challenged = true
+                                output.write(
+                                    (
+                                        "RTSP/1.0 401 Unauthorized\r\nCSeq: $cseq\r\n" +
+                                            "WWW-Authenticate: Digest realm=\"raop\", nonce=\"n1\"\r\n\r\n"
+                                        ).toByteArray(),
+                                )
+                            } else {
+                                seenAuthorizations += Triple(method, uri, auth.orEmpty())
+                                val expectedHa1 = md5Hex("iTunes:raop:secret")
+                                val expectedHa2 = md5Hex("$method:$uri")
+                                val expectedResponse = md5Hex("$expectedHa1:n1:$expectedHa2")
+                                val status = if (auth?.contains("""response="$expectedResponse"""") == true) {
+                                    "200 OK"
+                                } else {
+                                    "401 Unauthorized"
+                                }
+                                output.write("RTSP/1.0 $status\r\nCSeq: $cseq\r\n\r\n".toByteArray())
+                            }
+                            output.flush()
+                        }
+                    }
+                }
+            }
+
+            RtspClient("127.0.0.1", server.localPort, password = "secret", log = {}).use { client ->
+                client.connect(connectTimeoutMillis = 2_000, readTimeoutMillis = 1_000)
+                client.options()
+                client.announce("v=0\r\n")
+            }
+            worker.join(2_000)
+        }
+
+        assertEquals(2, seenAuthorizations.size)
+        assertEquals("OPTIONS", seenAuthorizations[0].first)
+        assertEquals("*", seenAuthorizations[0].second)
+        assertEquals("ANNOUNCE", seenAuthorizations[1].first)
+        assertTrue(seenAuthorizations[1].second.startsWith("rtsp://"))
+        assertTrue(seenAuthorizations[0].third != seenAuthorizations[1].third)
+    }
 }

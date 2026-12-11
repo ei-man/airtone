@@ -58,9 +58,12 @@ internal class RtpStream(
     @Volatile var packetsSent = 0L
         private set
 
+    // Written from separate threads (audio vs resend); split to prevent lost updates on +=.
+    @Volatile private var audioBytesSent = 0L
+    @Volatile private var resentBytesSent = 0L
+
     /** Audio bytes on the wire, headers and resends included. */
-    @Volatile var bytesSent = 0L
-        private set
+    val bytesSent: Long get() = audioBytesSent + resentBytesSent
 
     @Volatile var syncsSent = 0L
         private set
@@ -97,9 +100,9 @@ internal class RtpStream(
      * reporting itself playing. Priming also walks a joiner forward to the
      * group in a burst. Blocks for the burst, so never on the audio thread.
      */
-    fun primeTo(target: Int) {
+    fun primeTo(target: Int): Int {
         val gap = RtpClock.framesBetween(nextTimestamp, target)
-        if (gap <= 0) return
+        if (gap <= 0) return 0
         require(gap % RaopPackets.FRAMES_PER_PACKET == 0) {
             "priming gap of $gap frames is not a whole number of packets"
         }
@@ -107,12 +110,13 @@ internal class RtpStream(
         var sent = 0
         while (nextTimestamp != target) {
             synchronized(sendLock) {
-                if (closed) return
+                if (closed) return sent
                 emit(silence, RaopPackets.FRAMES_PER_PACKET, nextTimestamp)
             }
             sent++
         }
         log.log(LogCategory.RTP, "primed $sent silent packets (${sent * RaopPackets.FRAMES_PER_PACKET} frames)")
+        return sent
     }
 
     /** Tells the receiver which frame plays now; the first also opens playback. */
@@ -150,7 +154,7 @@ internal class RtpStream(
         audioDatagram.length = total
         audioSocket.send(audioDatagram)
         packetsSent++
-        bytesSent += total
+        audioBytesSent += total
 
         if (System.nanoTime() - lastSyncNanos >= SYNC_INTERVAL_NANOS) sync()
     }
@@ -167,11 +171,12 @@ internal class RtpStream(
             try {
                 request.length = buffer.size
                 controlSocket.receive(request)
+                if (request.address != address) continue
                 if (!RaopPackets.isResendRequest(buffer, request.length)) continue
 
                 resendRequests++
                 val first = RaopPackets.resendFirstSequence(buffer)
-                val count = RaopPackets.resendCount(buffer, request.length)
+                val count = minOf(ring.capacity, RaopPackets.resendCount(buffer, request.length))
                 var served = 0
                 for (offset in 0 until count) {
                     if (retransmit((first + offset) and 0xFFFF)) served++
@@ -204,7 +209,7 @@ internal class RtpStream(
         resendDatagram.length = total
         return runCatching {
             controlSocket.send(resendDatagram)
-            bytesSent += total
+            resentBytesSent += total
         }.isSuccess
     }
 
@@ -285,7 +290,11 @@ internal sealed interface PayloadSeal {
  * estimates our offset from the round trip, so reply promptly and timestamp
  * on arrival.
  */
-internal class TimingResponder(private val socket: DatagramSocket, private val log: ProtocolLog) {
+internal class TimingResponder(
+    private val socket: DatagramSocket,
+    private val expectedAddress: InetAddress,
+    private val log: ProtocolLog,
+) {
 
     /** Clock queries answered; none at all means the receiver never accepted the stream. */
     @Volatile var requests = 0L
@@ -305,7 +314,7 @@ internal class TimingResponder(private val socket: DatagramSocket, private val l
                 query.length = buffer.size
                 socket.receive(query)
                 val receivedAt = NtpTime.now()
-                if (!RaopPackets.isTimingRequest(buffer, query.length)) continue
+                if (query.address != expectedAddress || !RaopPackets.isTimingRequest(buffer, query.length)) continue
 
                 requests++
                 if (requests <= 3) log.log(LogCategory.SYNC, "timing request #$requests from ${query.address}")

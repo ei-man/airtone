@@ -73,8 +73,8 @@ val LocalLook = staticCompositionLocalOf<Look> { error("No AirToneTheme") }
 /** The theme as chosen in settings. */
 @Composable
 fun AirToneTheme(settings: AirToneSettings, content: @Composable () -> Unit) {
-    val theme by settings.theme.collectAsStateWithLifecycle(initialValue = AppTheme.DEFAULT)
-    val appearance by settings.appearance.collectAsStateWithLifecycle(initialValue = Appearance.DEFAULT)
+    val theme by settings.theme.collectAsStateWithLifecycle(initialValue = settings.currentTheme())
+    val appearance by settings.appearance.collectAsStateWithLifecycle(initialValue = settings.currentAppearance())
     AirToneTheme(theme, appearance.isDark(), content)
 }
 

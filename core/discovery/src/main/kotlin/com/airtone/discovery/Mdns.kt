@@ -2,9 +2,11 @@ package com.airtone.discovery
 
 import java.io.ByteArrayOutputStream
 import java.net.DatagramPacket
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.MulticastSocket
+import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import java.util.TreeMap
 
@@ -40,8 +42,10 @@ object Mdns {
             fun ask(questions: List<MdnsQuestion>) {
                 val new = questions.filter { asked.add(it) }
                 if (new.isEmpty()) return
-                val query = MdnsWire.query(new)
-                socket.send(DatagramPacket(query, query.size, group))
+                for (chunk in new.chunked(MAX_QUESTIONS_PER_QUERY)) {
+                    val query = MdnsWire.query(chunk)
+                    sendMulticastQuery(socket, query, group)
+                }
             }
             ask(answers.unanswered())
             val buffer = ByteArray(MAX_PACKET)
@@ -65,6 +69,34 @@ object Mdns {
 
     /** RFC 6762 §17: 9000 bytes is the most a responder should send. */
     private const val MAX_PACKET = 9000
+    private const val MAX_QUESTIONS_PER_QUERY = 15
+
+    /**
+     * Sends multicast queries over every active IPv4 multicast interface: on an
+     * isolated speaker Wi-Fi without internet, Android keeps cellular or a VPN
+     * as the default route, so an unbound multicast never reaches the Wi-Fi LAN.
+     */
+    private fun sendMulticastQuery(socket: MulticastSocket, query: ByteArray, group: InetSocketAddress) {
+        if (group.address.isLoopbackAddress) {
+            socket.send(DatagramPacket(query, query.size, group))
+            return
+        }
+        var sent = false
+        val interfaces = runCatching { NetworkInterface.getNetworkInterfaces()?.toList() }.getOrNull().orEmpty()
+        for (nif in interfaces) {
+            val usable = runCatching {
+                nif.isUp && !nif.isLoopback && nif.supportsMulticast() &&
+                    nif.interfaceAddresses.any { it.address is Inet4Address }
+            }.getOrDefault(false)
+            if (!usable) continue
+            runCatching {
+                socket.networkInterface = nif
+                socket.send(DatagramPacket(query, query.size, group))
+                sent = true
+            }
+        }
+        if (!sent) socket.send(DatagramPacket(query, query.size, group))
+    }
 }
 
 internal data class MdnsQuestion(val name: List<String>, val type: Int)
@@ -202,6 +234,7 @@ internal object MdnsWire {
             val record = if (recordClass != CLASS_IN || ttl == 0) null else when (type) {
                 TYPE_PTR -> MdnsRecord.Ptr(owner, name())
                 TYPE_SRV -> {
+                    if (length < 7) throw MalformedPacket()
                     position += 4 // priority and weight
                     val port = u16()
                     MdnsRecord.Srv(owner, name(), port)
@@ -210,6 +243,7 @@ internal object MdnsWire {
                 TYPE_A -> if (length == 4) MdnsRecord.A(owner, address(start)) else null
                 else -> null
             }
+            if (position > next) throw MalformedPacket()
             position = next
             return record
         }

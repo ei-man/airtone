@@ -2,9 +2,11 @@ package com.airtone.settings
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -23,15 +25,23 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.runBlocking
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "airtone")
+// A truncated preferences file crashes DataStore on read until wiped; fall back cleanly.
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "airtone",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 // Left out of backups: it describes this phone, not the user's choices.
-private val Context.deviceStore: DataStore<Preferences> by preferencesDataStore(name = "airtone-device")
+private val Context.deviceStore: DataStore<Preferences> by preferencesDataStore(
+    name = "airtone-device",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 /** Persisted user settings: [Flow]s for the UI, in-memory snapshot readers for the service. */
 class AirToneSettings(context: Context) {
@@ -41,6 +51,8 @@ class AirToneSettings(context: Context) {
     private val snapshotScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val cached: StateFlow<Preferences?> =
         store.data.stateIn(snapshotScope, SharingStarted.Eagerly, null)
+    private val deviceCached: StateFlow<Preferences?> =
+        deviceStore.data.stateIn(snapshotScope, SharingStarted.Eagerly, null)
 
     private fun currentPreferences(): Preferences =
         cached.value ?: runBlocking(Dispatchers.IO) { store.data.first() }
@@ -65,21 +77,25 @@ class AirToneSettings(context: Context) {
         store.edit { it[APPEARANCE] = appearance.name }
     }
 
+    /** Reads deviceStore first and falls back to store so older installs keep their device flags. */
+    private fun deviceFlag(key: Preferences.Key<Boolean>): Flow<Boolean> =
+        combine(deviceStore.data, store.data) { device, main -> (device[key] ?: main[key]) ?: false }
+
     /** The screen-capture explanation is shown once; the system dialog, every session. */
-    val captureExplained: Flow<Boolean> = store.data.map { it[CAPTURE_EXPLAINED] ?: false }
+    val captureExplained: Flow<Boolean> = deviceFlag(CAPTURE_EXPLAINED)
 
     suspend fun setCaptureExplained(explained: Boolean) {
-        store.edit { it[CAPTURE_EXPLAINED] = explained }
+        deviceStore.edit { it[CAPTURE_EXPLAINED] = explained }
     }
 
     /**
      * The microphone and notifications are asked once at first launch; a stream
      * start asks again for any refused.
      */
-    val permissionsAsked: Flow<Boolean> = store.data.map { it[PERMISSIONS_ASKED] ?: false }
+    val permissionsAsked: Flow<Boolean> = deviceFlag(PERMISSIONS_ASKED)
 
     suspend fun setPermissionsAsked() {
-        store.edit { it[PERMISSIONS_ASKED] = true }
+        deviceStore.edit { it[PERMISSIONS_ASKED] = true }
     }
 
     /** Only the package name: the label goes stale on a rename or language change. */
@@ -184,10 +200,6 @@ class AirToneSettings(context: Context) {
         }
     }
 
-    suspend fun setReceiverVolume(receiverId: String, level: Int) {
-        store.edit { it[intPreferencesKey(VOLUME_PREFIX + receiverId)] = level }
-    }
-
     suspend fun setReceiverVolumes(volumes: Map<String, Int>) {
         if (volumes.isEmpty()) return
         store.edit { preferences ->
@@ -232,22 +244,31 @@ class AirToneSettings(context: Context) {
      * Per-receiver trim on the DLNA lead-in, in milliseconds. Positive plays the
      * renderer later; negative earlier, to cover its own output latency.
      */
-    val dlnaOffsets: Flow<Map<String, Int>> = store.data.map { preferences ->
-        buildMap {
-            preferences.asMap().forEach { (key, value) ->
-                if (key.name.startsWith(DLNA_OFFSET_PREFIX) && value is Int) {
-                    put(key.name.removePrefix(DLNA_OFFSET_PREFIX), value)
-                }
+    val dlnaOffsets: Flow<Map<String, Int>> = store.data.map(::readDlnaOffsets)
+
+    private fun readDlnaOffsets(preferences: Preferences): Map<String, Int> = buildMap {
+        preferences.asMap().forEach { (key, value) ->
+            if (key.name.startsWith(DLNA_OFFSET_PREFIX) && value is Int) {
+                put(key.name.removePrefix(DLNA_OFFSET_PREFIX), value)
             }
         }
     }
 
-    fun dlnaOffsetFor(receiverId: String): Flow<Int> =
-        store.data.map { it[intPreferencesKey(DLNA_OFFSET_PREFIX + receiverId)] ?: 0 }
-
     suspend fun setDlnaOffset(receiverId: String, millis: Int) {
         store.edit { it[intPreferencesKey(DLNA_OFFSET_PREFIX + receiverId)] = millis }
     }
+
+    fun currentTheme(): AppTheme = AppTheme.fromName(cached.value?.get(THEME))
+
+    fun currentAppearance(): Appearance = Appearance.fromName(cached.value?.get(APPEARANCE))
+
+    fun currentShowTechnicalDetails(): Boolean = cached.value?.get(TECHNICAL) ?: false
+
+    fun currentScaleGroupVolume(): Boolean = cached.value?.get(SCALE_GROUP_VOLUME) ?: true
+
+    fun currentDlnaOffsets(): Map<String, Int> = cached.value?.let(::readDlnaOffsets).orEmpty()
+
+    fun currentTileAdded(): Boolean = deviceCached.value?.get(TILE_ADDED) ?: false
 
     fun currentSilenceThisPhone(): Boolean = currentPreferences()[SILENCE] ?: true
 

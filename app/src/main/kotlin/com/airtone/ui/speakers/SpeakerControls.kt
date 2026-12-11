@@ -38,6 +38,8 @@ class SpeakerControls(
     val onNicknameChange: (String, String) -> Unit,
     val onDismissError: () -> Unit = {},
     val onInspect: ((Receiver) -> Unit)? = null,
+    val overlayOpen: Boolean = false,
+    val latestReceiver: (Receiver) -> Receiver = { it },
 )
 
 /**
@@ -48,6 +50,7 @@ class SpeakerControls(
 @Composable
 fun speakerControls(
     launch: StreamingLaunch,
+    receivers: List<Receiver> = emptyList(),
     onInspect: ((Receiver) -> Unit)? = null,
     onPlay: (Receiver) -> Unit = launch::play,
 ): SpeakerControls {
@@ -59,10 +62,12 @@ fun speakerControls(
 
     val session by controller.state.collectAsStateWithLifecycle()
     val volumeLevels by controller.volumeLevels.collectAsStateWithLifecycle()
-    val scaleVolume by settings.scaleGroupVolume.collectAsStateWithLifecycle(initialValue = true)
+    val scaleVolume by settings.scaleGroupVolume
+        .collectAsStateWithLifecycle(initialValue = settings.currentScaleGroupVolume())
     val showTechnicalDetails by settings.showTechnicalDetails
-        .collectAsStateWithLifecycle(initialValue = false)
-    val dlnaOffsets by settings.dlnaOffsets.collectAsStateWithLifecycle(initialValue = emptyMap())
+        .collectAsStateWithLifecycle(initialValue = settings.currentShowTechnicalDetails())
+    val dlnaOffsets by settings.dlnaOffsets
+        .collectAsStateWithLifecycle(initialValue = settings.currentDlnaOffsets())
 
     return SpeakerControls(
         session = session,
@@ -94,5 +99,7 @@ fun speakerControls(
         onNicknameChange = { id, nickname -> scope.launch { settings.setReceiverNickname(id, nickname) } },
         onDismissError = controller::dismissError,
         onInspect = onInspect,
+        overlayOpen = launch.overlayOpen,
+        latestReceiver = { target -> receivers.firstOrNull { it.sameSpeakerAs(target) } ?: target },
     )
 }

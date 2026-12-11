@@ -12,7 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
@@ -32,8 +32,8 @@ fun ReconnectWindowSheet(
     onDismiss: () -> Unit,
 ) {
     val seconds = current.seconds
-    var minutesText by remember { mutableStateOf(seconds?.let { (it / 60).toString() } ?: "") }
-    var secondsText by remember { mutableStateOf(seconds?.let { (it % 60).toString() } ?: "") }
+    var minutesText by rememberSaveable { mutableStateOf(seconds?.let { (it / 60).toString() } ?: "") }
+    var secondsText by rememberSaveable { mutableStateOf(seconds?.let { (it % 60).toString() } ?: "") }
 
     val minutes = minutesText.toLongOrNull() ?: 0L
     val remainder = secondsText.toLongOrNull() ?: 0L

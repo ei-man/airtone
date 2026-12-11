@@ -48,8 +48,6 @@ class Look(
     val material: Boolean = false,
     val slider: SliderStyle = SliderStyle.ROUND,
     val chip: ChipStyle = ChipStyle.FILLED,
-    val segment: Color,
-    val onSegment: Color,
     val titleWeight: FontWeight = FontWeight.Normal,
 )
 
@@ -74,8 +72,6 @@ internal object Looks {
         active = scheme.onPrimarySurface(),
         activeFill = SolidColor(scheme.primary),
         material = true,
-        segment = scheme.primary,
-        onSegment = scheme.onPrimary,
     )
 
     private fun forest(dark: Boolean): Look {
@@ -120,8 +116,6 @@ internal object Looks {
             ),
             glow = green.copy(alpha = if (dark) 0.7f else 0.45f),
             chip = ChipStyle.TEXT,
-            segment = scheme.primary,
-            onSegment = scheme.onPrimary,
         )
     }
 
@@ -137,7 +131,7 @@ internal object Looks {
         } else {
             scheme(
                 dark, background = Color(0xFFFBF3EC), panel = Color.White,
-                text = Color(0xFF26160D), muted = Color(0xFF7D6556),
+                text = Color(0xFF26160D), muted = Color(0xFF6B5344),
                 accent = Color(0xFFC04512), onAccent = Color.White,
                 chip = Color(0xFFF6E6DA), onChip = Color(0xFF6B4A36),
                 track = Color(0xFFF0E2D7), outline = Color(0xFFBBA696),
@@ -152,8 +146,6 @@ internal object Looks {
             cardShape = RoundedCornerShape(22.dp),
             active = onFill(dark, fill = pink, onFill = Color.White),
             activeFill = Brush.linearGradient(listOf(Color(0xFFC94F1A), pink, Color(0xFFA82A62))),
-            segment = if (dark) Color(0xFF3A2A21) else Color(0xFFF8DCCB),
-            onSegment = if (dark) Color(0xFFFFB38A) else Color(0xFF8A3410),
         )
     }
 
@@ -162,7 +154,7 @@ internal object Looks {
         val cream = Color(0xFFF8F4EC)
         val light = scheme(
             dark = false, background = Color(0xFFEDE6DA), panel = cream,
-            text = ink, muted = Color(0xFF6F665B),
+            text = ink, muted = Color(0xFF5A5147),
             accent = Color(0xFFC03F0B), onAccent = Color.White,
             chip = Color(0xFFE2D9CA), onChip = ink,
             track = Color(0xFFE2D9CA), outline = ink,
@@ -196,8 +188,6 @@ internal object Looks {
             activeFill = SolidColor(if (dark) Color(0xFFF1EADF) else ink),
             slider = SliderStyle.THIN,
             chip = ChipStyle.OUTLINED,
-            segment = scheme.onSurface,
-            onSegment = scheme.surfaceContainer,
             titleWeight = FontWeight.Bold,
         )
     }
@@ -240,8 +230,6 @@ internal object Looks {
             active = onFill(dark, fill = Color(0xFF4A6AD0), onFill = Color.White),
             activeFill = Brush.linearGradient(listOf(Color(0xFF6A5AE0), Color(0xFF2C78B0))),
             activeEdge = Color.White.copy(alpha = 0.25f),
-            segment = if (dark) Color.White.copy(alpha = 0.16f) else scheme.primary,
-            onSegment = if (dark) Color.White else scheme.onPrimary,
         )
     }
 
@@ -257,7 +245,7 @@ internal object Looks {
         } else {
             scheme(
                 dark, background = Color(0xFFF5F5F2), panel = Color.White,
-                text = Color(0xFF0D0D0D), muted = Color(0xFF6E6E6A),
+                text = Color(0xFF0D0D0D), muted = Color(0xFF5E5E5A),
                 accent = Color(0xFF1F3BFF), onAccent = Color.White,
                 chip = Color(0xFFF0F0EC), onChip = Color(0xFF0D0D0D),
                 track = Color(0xFFEBEBE7), outline = Color(0xFF0D0D0D),
@@ -273,8 +261,6 @@ internal object Looks {
             active = onFill(dark, fill = blue, onFill = Color.White),
             activeFill = SolidColor(blue),
             slider = SliderStyle.BAR,
-            segment = scheme.onSurface,
-            onSegment = scheme.surfaceContainer,
             titleWeight = FontWeight.ExtraBold,
         )
     }
@@ -314,8 +300,6 @@ internal object Looks {
             activeEdge = pink,
             glow = pink.copy(alpha = if (dark) 0.55f else 0.35f),
             sliderFill = Brush.horizontalGradient(listOf(pink, cyan)),
-            segment = if (dark) Color(0xFF1D1D30) else scheme.onSurface,
-            onSegment = if (dark) cyan else scheme.surfaceContainer,
         )
     }
 }

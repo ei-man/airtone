@@ -2,6 +2,7 @@ package com.airtone.protocol
 
 import com.airtone.model.Fix
 import com.airtone.model.ReceiverHungUpException
+import java.io.EOFException
 import java.io.IOException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
@@ -41,8 +42,11 @@ object RaopFailure {
         is ReceiverBusyException ->
             Explanation("$receiverName is already playing from another device. Stop it there first.")
 
-        is AuthenticationException ->
+        is AuthenticationException -> if (cause.rejected) {
+            Explanation("Wrong password for $receiverName.")
+        } else {
             Explanation("$receiverName needs a password.")
+        }
 
         // Port closed: usually a speaker off or booting. Android wraps other
         // connect errnos in this type too.
@@ -70,6 +74,9 @@ object RaopFailure {
 
         is RaopProtocolException ->
             Explanation("$receiverName would not accept the stream.")
+
+        is EOFException ->
+            Explanation("$receiverName closed the connection.")
 
         // Ordering matters: the specific IOExceptions above are all subclasses.
         is IOException -> explainIoFailure(receiverName, cause)

@@ -23,8 +23,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.airtone.AirToneApplication
 import com.airtone.capture.CaptureSource
-import com.airtone.model.Receiver
 import com.airtone.capture.ConsentShortcutState
+import com.airtone.model.Fix
+import com.airtone.model.Receiver
+import com.airtone.model.ReceiverStatus
 import com.airtone.ui.RefreshOnResume
 import com.airtone.ui.capture.SourcePickerDialog
 import com.airtone.ui.permission.CaptureExplanationSheet
@@ -108,11 +110,19 @@ fun StreamingLaunchHost(
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { grants ->
+    ) {
         // Notifications are optional; without RECORD_AUDIO there is nothing to send.
-        if (grants[Manifest.permission.RECORD_AUDIO] != false) {
+        // Read real permission state: an empty grant map on activity recreation isn't a grant.
+        val consent = step as? LaunchStep.Consent
+        if (context.isGranted(Manifest.permission.RECORD_AUDIO)) {
             projectionLauncher.launch(captureIntent(context))
         } else {
+            if (consent != null) {
+                controller.failStart(
+                    consent.receiver,
+                    ReceiverStatus.Stage.Failed("AirTone needs microphone access to capture audio.", fix = Fix.MICROPHONE),
+                )
+            }
             abandon()
         }
     }
@@ -183,7 +193,6 @@ fun StreamingLaunchHost(
             receiverName = current.receiver.displayName,
             wasRejected = current.wasRejected,
             onSubmit = { password ->
-                step = LaunchStep.Idle
                 scope.launch {
                     passwords.put(current.receiver.id, password)
                     continueAfterPassword(current.receiver, current.add)

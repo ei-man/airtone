@@ -64,9 +64,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -129,7 +137,7 @@ class StreamingService : Service() {
         // The projection is only handed to a foreground service, and stopping a
         // foreground-started service before startForeground() crashes.
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification(emptyList()), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        startForeground(NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
 
         val request = controller.takeStart() ?: run {
             Log.w(TAG, "start requested with nothing to start")
@@ -149,6 +157,7 @@ class StreamingService : Service() {
         var projection: MediaProjection? = null
         var initialRecord: AudioRecord? = null
         var created: Session? = null
+        var projectionStoppedEarly = false
         session = try {
             val app = request.source as? CaptureSource.App
             if (app != null && uidOf(app.packageName) == null) {
@@ -161,7 +170,11 @@ class StreamingService : Service() {
             projection.registerCallback(
                 object : MediaProjection.Callback() {
                     override fun onStop() {
-                        val owner = created ?: return
+                        val owner = created
+                        if (owner == null) {
+                            projectionStoppedEarly = true
+                            return
+                        }
                         whileCurrent(owner) {
                             Log.i(TAG, "media projection revoked")
                             stop(SessionState.Idle)
@@ -175,9 +188,14 @@ class StreamingService : Service() {
             initialRecord = newRecord(projection, request.source, captureRate)
                 ?: throw CannotStart("Could not start audio capture")
 
-            Session(request, projection, initialRecord, captureRate).also { created = it }
+            Session(request, projection, initialRecord, captureRate).also { session ->
+                created = session
+                if (projectionStoppedEarly) {
+                    throw CannotStart("Not started: Android stopped screen recording.")
+                }
+            }
         } catch (e: Exception) {
-            if (created == null) {
+            created?.release() ?: run {
                 initialRecord?.let { runCatching { it.stop() }; runCatching { it.release() } }
                 projection?.let { runCatching { it.stop() } }
             }
@@ -220,12 +238,12 @@ class StreamingService : Service() {
 
         private val wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
-            .apply { setReferenceCounted(false); acquire() }
+            .apply { setReferenceCounted(false) }
 
         /** Android 14+ turns this into low latency, honoured only with the screen on and AirTone in front. */
         private val wifiLock = getSystemService(WifiManager::class.java)
             .createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, WIFI_LOCK_TAG)
-            .apply { setReferenceCounted(false); acquire() }
+            .apply { setReferenceCounted(false) }
 
         // The first speaker sets the sample rate for the whole group.
         private val first = request.receivers.first()
@@ -267,7 +285,13 @@ class StreamingService : Service() {
                 resolve = ::resolveReceiver,
                 explain = ::explain,
                 reconnectWindow = { settings.reconnectWindow.first() },
-                levelOf = controller::levelOf,
+                levelOf = { id ->
+                    flow {
+                        // A cold background start (Quick Settings tile) can race volume loading; wait briefly before handshake.
+                        withTimeoutOrNull(VOLUME_SEED_TIMEOUT_MILLIS) { container.volumesSeeded.await() }
+                        emitAll(controller.levelOf(id))
+                    }
+                },
                 onEmpty = { state -> whileCurrent(this) { stop(state) } },
                 log = protocolLog.sinkFor(LogCategory.NET),
                 now = SystemClock::elapsedRealtime,
@@ -294,6 +318,8 @@ class StreamingService : Service() {
             )
 
             try {
+                wakeLock.acquire()
+                wifiLock.acquire()
                 registerReceiver(
                     screenReceiver,
                     IntentFilter().apply {
@@ -307,8 +333,10 @@ class StreamingService : Service() {
                 stolenKeys.start()
                 stolenKeys.setSilencing(settings.currentSilenceThisPhone())
                 scope.launch { settings.silenceThisPhone.collect(stolenKeys::setSilencing) }
+                scope.launch { settings.receiverNicknames.collect(speakers::updateNicknames) }
                 request.receivers.forEach(speakers::add)
                 publishWhileRunning()
+                keepDiscoveryWarmOnReconnect()
                 watchNetwork()
                 controller.live = this
                 Log.i(TAG, "streaming to ${first.displayName} at ${captureRate}Hz")
@@ -331,6 +359,8 @@ class StreamingService : Service() {
         override fun adjustFromKey(direction: Int) = volumeSession.adjustFromKey(direction)
 
         override fun health(): SessionHealth? = health.latest
+
+        override fun stop() = whileCurrent(this) { stop(SessionState.Idle) }
 
         /**
          * Captures [source] from now on under the same projection, so the
@@ -375,6 +405,8 @@ class StreamingService : Service() {
 
         // -- wiring --------------------------------------------------------------
 
+        private var lastNotification: Pair<String, String>? = null
+
         /** Publishes the session from one place: the list, the notification and the volume bar move together. */
         private fun publishWhileRunning() {
             scope.launch {
@@ -390,7 +422,35 @@ class StreamingService : Service() {
                         val alive = members.filter { it.stage !is Stage.Failed }
                         volumeSession.updateLabel(groupLabel(alive))
                         volumeSession.updateLevel(StreamingController.groupLevel(activeState, levels))
-                        notify(buildNotification(alive))
+                        val nextNotification =
+                            notificationTitle(alive.map { it.receiver.displayName }) to
+                                notificationStatus(alive.map { it.stage })
+                        if (nextNotification != lastNotification) {
+                            lastNotification = nextNotification
+                            notify(buildNotification(nextNotification.first, nextNotification.second))
+                        }
+                    }
+            }
+        }
+
+        /** Keeps discovery running with screen-off reconnects so relocated receivers are found. */
+        private fun keepDiscoveryWarmOnReconnect() {
+            scope.launch {
+                speakers.members
+                    .map { members -> members.any { it.stage is Stage.Reconnecting } }
+                    .distinctUntilChanged()
+                    .collect { reconnecting ->
+                        if (!reconnecting) return@collect
+                        coroutineScope {
+                            launch { container.discovery.receivers.collect() }
+                            launch {
+                                container.discovery.refresh()
+                                while (isActive) {
+                                    delay(RECONNECT_RESCAN_MILLIS)
+                                    container.discovery.refresh()
+                                }
+                            }
+                        }
                     }
             }
         }
@@ -402,7 +462,8 @@ class StreamingService : Service() {
          * over cellular), so otherwise only the two-minute silence would notice.
          */
         private fun watchNetwork() {
-            var addresses: Set<String>? = null
+            val addressesByNetwork = LinkedHashMap<Network, Set<String>>()
+            var lastAddresses: Set<String>? = null
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     protocolLog.log(LogCategory.NET, "network available")
@@ -410,8 +471,11 @@ class StreamingService : Service() {
                 }
 
                 override fun onLost(network: Network) {
-                    protocolLog.log(LogCategory.NET, "network lost")
-                    speakers.networkLost("Wi-Fi network lost")
+                    addressesByNetwork.remove(network)
+                    if (addressesByNetwork.isEmpty()) {
+                        protocolLog.log(LogCategory.NET, "network lost")
+                        speakers.networkLost("Wi-Fi network lost")
+                    }
                 }
 
                 /**
@@ -423,10 +487,16 @@ class StreamingService : Service() {
                     val current = properties.linkAddresses
                         .mapNotNull { (it.address as? java.net.Inet4Address)?.hostAddress }
                         .toSet()
-                    val previous = addresses
-                    addresses = current
-                    if (previous != null && previous != current) {
-                        protocolLog.log(LogCategory.NET, "local IPv4 address changed $previous -> $current")
+                    if (current.isEmpty()) {
+                        addressesByNetwork.remove(network)
+                        return
+                    }
+                    addressesByNetwork[network] = current
+                    val union = addressesByNetwork.values.flatten().toSet()
+                    val previous = lastAddresses
+                    lastAddresses = union
+                    if (previous != null && previous != union) {
+                        protocolLog.log(LogCategory.NET, "local IPv4 address changed $previous -> $union")
                         speakers.networkLost("local address changed")
                     }
                 }
@@ -457,7 +527,7 @@ class StreamingService : Service() {
                     onLinkFailure = handshake.onLinkLost,
                     title = phoneName,
                     album = captureTitle,
-                ).also { it.open(handshake.groupTimestamp, handshake.groupLatencyFrames, handshake.volumeLevel) }
+                ).also { it.open(handshake.groupTimestamp(), handshake.groupLatencyFrames, handshake.volumeLevel) }
             }
             val preference = settings.currentAirPlayVersion()
             val version = if (preference == AirPlayVersion.AUTOMATIC && settings.isAirPlay1Only(target.id)) {
@@ -465,28 +535,37 @@ class StreamingService : Service() {
             } else {
                 preference
             }
-            return RaopSession.open(
-                target, version, handshake.groupTimestamp, handshake.groupLatencyFrames, handshake.volumeLevel, protocolLog,
-            ) { airPlay2 ->
-                RaopSession(
-                    receiver = target,
-                    // Read per attempt, so a reconnect uses a password entered since.
-                    password = container.passwords.blockingGet(target.id),
-                    log = protocolLog,
-                    onLinkFailure = handshake.onLinkLost,
-                    airPlay2 = airPlay2,
-                    senderName = phoneName,
-                    sourceName = captureTitle,
-                )
-            }.also { session ->
-                session.airPlay2FallbackReason?.let { reason ->
-                    runBlocking { settings.setAirPlay1Only(target.id) }
-                    protocolLog.log(
-                        LogCategory.NET,
-                        "${target.displayName} fell back to AirPlay 1 ($reason); " +
-                            "staying on AirPlay 1 for it until the AirPlay setting changes",
+            return try {
+                RaopSession.open(
+                    target, version, handshake.groupTimestamp, handshake.groupLatencyFrames, handshake.volumeLevel, protocolLog,
+                ) { airPlay2 ->
+                    RaopSession(
+                        receiver = target,
+                        // Read per attempt, so a reconnect uses a password entered since.
+                        password = container.passwords.blockingGet(target.id),
+                        log = protocolLog,
+                        onLinkFailure = handshake.onLinkLost,
+                        airPlay2 = airPlay2,
+                        senderName = phoneName,
+                        sourceName = captureTitle,
                     )
+                }.also { session ->
+                    session.airPlay2FallbackReason?.let { reason ->
+                        scope.launch { settings.setAirPlay1Only(target.id) }
+                        protocolLog.log(
+                            LogCategory.NET,
+                            "${target.displayName} fell back to AirPlay 1 ($reason); " +
+                                "staying on AirPlay 1 for it until the AirPlay setting changes",
+                        )
+                    }
                 }
+            } catch (e: AuthenticationException) {
+                // Only clear stored credentials when the speaker actively rejected them (401);
+                // forgetting synchronously on IO ensures a retry never sees the dead password again.
+                if (e.rejected) {
+                    runBlocking(Dispatchers.IO) { container.passwords.forget(target.id) }
+                }
+                throw e
             }
         }
 
@@ -562,10 +641,15 @@ class StreamingService : Service() {
      */
     private suspend fun resolveReceiver(previous: Receiver): Receiver =
         withTimeoutOrNull(RESOLVE_TIMEOUT_MILLIS) {
-            container.discovery.receivers
-                .mapNotNull { list -> list.firstOrNull { it.id == previous.id && previous.protocol in it.protocols } }
-                .first()
-                .withProtocol(previous.preferredProtocol)
+            val match: (List<Receiver>) -> Receiver? = { list ->
+                list.firstOrNull { it.sameSpeakerAs(previous) && previous.protocol in it.protocols }
+                    ?.withProtocol(previous.preferredProtocol)
+            }
+            val flow = container.discovery.receivers
+            match(flow.first()) ?: run {
+                container.discovery.refresh()
+                flow.mapNotNull(match).first()
+            }
         } ?: previous.also { protocolLog.log(LogCategory.MDNS, "re-resolve timed out; reusing ${it.host}") }
 
     private fun receiverStats(member: SpeakerGroup.Member): ReceiverStats =
@@ -616,7 +700,10 @@ class StreamingService : Service() {
      * its routes never appear in another app's output picker. A plain ongoing
      * notification keeps Speakers and Stop visible.
      */
-    private fun buildNotification(alive: List<SpeakerGroup.Member>): Notification {
+    private fun buildNotification(
+        title: String = "AirTone",
+        status: String = notificationStatus(emptyList()),
+    ): Notification {
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -635,8 +722,8 @@ class StreamingService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle(notificationTitle(alive.map { it.receiver.displayName }))
-            .setContentText(notificationStatus(alive.map { it.stage }))
+            .setContentTitle(title)
+            .setContentText(status)
             .setSmallIcon(R.drawable.ic_mark)
             .setColor(getColor(R.color.notification_accent))
             .setContentIntent(open)
@@ -657,6 +744,8 @@ class StreamingService : Service() {
         private const val WAKE_LOCK_TAG = "AirTone::streaming"
         private const val WIFI_LOCK_TAG = "AirTone::wifi"
         private const val RESOLVE_TIMEOUT_MILLIS = 5_000L
+        private const val VOLUME_SEED_TIMEOUT_MILLIS = 1_000L
+        private const val RECONNECT_RESCAN_MILLIS = 5_000L
 
         /** What the system volume bar calls whatever is playing. */
         internal fun groupLabel(alive: List<SpeakerGroup.Member>): String = when (alive.size) {

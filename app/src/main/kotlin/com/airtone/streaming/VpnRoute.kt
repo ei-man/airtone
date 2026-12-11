@@ -2,6 +2,7 @@ package com.airtone.streaming
 
 import android.net.ConnectivityManager
 import android.net.IpPrefix
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.RouteInfo
 import android.os.Build
@@ -17,12 +18,19 @@ class VpnRoute(private val connectivity: ConnectivityManager) {
 
     fun carries(host: String): Boolean {
         val address = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return false
-        val network = connectivity.activeNetwork ?: return false
-        val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
-        if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return false
-        val routes = connectivity.getLinkProperties(network)?.routes ?: return false
-        return carries(address, routes.map { Route(it.destination, excluded = isExcluded(it)) })
+        // Inspect every network: a split-tunnel VPN does not always appear as activeNetwork.
+        return snapshotNetworks().any { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@any false
+            if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@any false
+            val routes = connectivity.getLinkProperties(network)?.routes ?: return@any false
+            carries(address, routes.map { Route(it.destination, excluded = isExcluded(it)) })
+        }
     }
+
+    @Suppress("DEPRECATION") // Point-in-time lookup on failure; dynamic changes stay in StreamingService.
+    private fun snapshotNetworks(): List<Network> =
+        connectivity.allNetworks.takeIf { it.isNotEmpty() }?.toList()
+            ?: listOfNotNull(connectivity.activeNetwork)
 
     /** VPNs could only exclude routes from Android 13. */
     private fun isExcluded(route: RouteInfo): Boolean =

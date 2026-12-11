@@ -1,6 +1,7 @@
 package com.airtone.discovery
 
 import com.airtone.model.Receiver
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,17 +32,24 @@ internal class PollingDiscovery(
     /** Cuts the wait between rounds short. */
     private val searchNow = Channel<Unit>(Channel.CONFLATED)
 
-    /** Counted up after every round, which is how [refresh] knows one ran. */
-    private val rounds = MutableStateFlow(0L)
+    /** Tracked at start and completion so [refresh] waits for a round begun after it was called. */
+    private val startedRounds = MutableStateFlow(0L)
+    private val completedRounds = MutableStateFlow(0L)
 
     override val receivers: Flow<List<Receiver>> = flow {
         val known = LinkedHashMap<String, Receiver>()
         val liveness = LivenessTracker(missesBeforeRemoval)
         emit(emptyList())
         while (true) {
-            val found = runCatching { poll(known) }
-                .onFailure { log("search failed: ${it.message}") }
-                .getOrDefault(emptyList())
+            startedRounds.value++
+            val found = try {
+                poll(known)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("search failed: ${e.message}")
+                emptyList()
+            }
 
             val seen = HashSet<String>()
             for (receiver in found) {
@@ -59,22 +67,23 @@ internal class PollingDiscovery(
                 }
             }
             emit(known.values.sortedBy { it.displayName.lowercase() })
-            rounds.value++
+            completedRounds.value++
             withTimeoutOrNull(searchIntervalMillis) { searchNow.receive() }
         }
     }
         .distinctUntilChanged()
         .shareIn(
             scope = sharingScope,
-            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
+            // Drop cached speakers once idle so a background reconnect re-scans before reusing an address.
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0),
             replay = 1,
         )
 
     override suspend fun refresh() {
-        val before = rounds.value
+        val target = startedRounds.value + 1
         searchNow.trySend(Unit)
         withTimeoutOrNull(ReceiverDiscovery.REFRESH_TIMEOUT_MILLIS) {
-            rounds.first { it != before }
+            completedRounds.first { it >= target }
         }
     }
 }

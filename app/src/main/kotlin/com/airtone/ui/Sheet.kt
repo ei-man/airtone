@@ -1,5 +1,6 @@
 package com.airtone.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +57,7 @@ fun AirToneSheet(
         sheetState = state,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
+        BackHandler(onBack = onDismiss)
         Column(
             Modifier
                 .fillMaxWidth()

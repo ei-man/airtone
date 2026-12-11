@@ -42,11 +42,24 @@ object BinaryPlist {
         val t = data.size - 32
         val offsetSize = data[t + 6].toInt() and 0xff
         val refSize = data[t + 7].toInt() and 0xff
-        val count = readBe(data, t + 8, 8).toInt()
-        val top = readBe(data, t + 16, 8).toInt()
-        val tableOffset = readBe(data, t + 24, 8).toInt()
-        val offsets = IntArray(count) { readBe(data, tableOffset + it * offsetSize, offsetSize).toInt() }
-        return Reader(data, offsets, refSize).read(top, 0)
+        require(offsetSize in 1..8 && refSize in 1..8) { "invalid plist trailer" }
+        val countRaw = readBe(data, t + 8, 8)
+        val topRaw = readBe(data, t + 16, 8)
+        val tableOffsetRaw = readBe(data, t + 24, 8)
+        require(countRaw >= 0 && countRaw <= Int.MAX_VALUE / maxOf(1, offsetSize)) { "invalid plist object count" }
+        val count = countRaw.toInt()
+        if (count == 0) return null
+        require(topRaw in 0 until count) { "invalid plist root ref" }
+        require(tableOffsetRaw in 8L..t.toLong() && tableOffsetRaw + count.toLong() * offsetSize <= t.toLong()) {
+            "invalid plist offset table"
+        }
+        val tableOffset = tableOffsetRaw.toInt()
+        val offsets = IntArray(count) {
+            val offset = readBe(data, tableOffset + it * offsetSize, offsetSize)
+            require(offset in 8L until tableOffset.toLong()) { "invalid plist object offset" }
+            offset.toInt()
+        }
+        return Reader(data, offsets, refSize).read(topRaw.toInt(), 0)
     }
 
     // -- encoding --------------------------------------------------------------
@@ -136,6 +149,7 @@ object BinaryPlist {
     private class Reader(val data: ByteArray, val offsets: IntArray, val refSize: Int) {
         fun read(ref: Int, depth: Int): Any? {
             require(depth < 64) { "plist nested too deeply" }
+            require(ref in offsets.indices) { "invalid plist ref $ref" }
             var p = offsets[ref]
             val marker = data[p++].toInt() and 0xff
             val type = marker ushr 4
@@ -157,6 +171,7 @@ object BinaryPlist {
                 0x4 -> { val n = length(); data.copyOfRange(p, p + n) }
                 0x5 -> { val n = length(); String(data, p, n, Charsets.US_ASCII) }
                 0x6 -> { val n = length(); String(data, p, n * 2, Charsets.UTF_16BE) }
+                0x7 -> { val n = length(); String(data, p, n, Charsets.UTF_8) }
                 0xA -> {
                     val n = length()
                     List(n) { read(readBe(data, p + it * refSize, refSize).toInt(), depth + 1) }

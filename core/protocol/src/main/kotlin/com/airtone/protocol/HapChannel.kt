@@ -86,7 +86,9 @@ class HapInputStream(private val raw: InputStream, key: ByteArray) : InputStream
             frameFilled += r
         }
         val length = (frame[0].toInt() and 0xff) or ((frame[1].toInt() and 0xff) shl 8)
-        if (length > HapOutputStream.FRAME_BYTES) throw RaopProtocolException("encrypted frame of $length bytes")
+        if (length == 0 || length > HapOutputStream.FRAME_BYTES) {
+            throw RaopProtocolException("encrypted frame of $length bytes")
+        }
         val total = 2 + length + ChaCha20Poly1305.TAG_BYTES
         while (frameFilled < total) {
             val r = raw.read(frame, frameFilled, total - frameFilled)
@@ -144,6 +146,7 @@ class AirPlay2EventChannel(
                     if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
                 }
                 val length = headers["content-length"]?.toIntOrNull() ?: 0
+                if (length < 0 || length > MAX_EVENT_BODY_BYTES) return
                 val body = ByteArray(length)
                 var got = 0
                 while (got < length) {
@@ -195,5 +198,6 @@ class AirPlay2EventChannel(
 
     private companion object {
         const val SALT = "Events-Salt"
+        const val MAX_EVENT_BODY_BYTES = 1024 * 1024
     }
 }

@@ -2,10 +2,12 @@ package com.airtone.streaming
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.airtone.capture.CaptureSource
 import com.airtone.model.AirPlayVolume
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
+import com.airtone.model.ReceiverStatus.Stage
 import com.airtone.model.SessionHealth
 import com.airtone.model.SessionState
 import com.airtone.model.SessionStats
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 /**
  * Process-wide streaming state, shared between the UI and [StreamingService].
@@ -37,6 +40,7 @@ class StreamingController(private val context: Context) {
         fun adjustFromKey(direction: Int)
         fun stats(): SessionStats
         fun health(): SessionHealth?
+        fun stop()
     }
 
     /** A start waiting for the service to take it: Intent extras would drag Android types into `:core:model`. */
@@ -75,7 +79,7 @@ class StreamingController(private val context: Context) {
      * asynchronous, and a slider dragged meanwhile must win.
      */
     internal fun seedVolumes(saved: Map<String, Int>) {
-        _volumeLevels.value = saved + _volumeLevels.value
+        _volumeLevels.update { current -> saved + current }
     }
 
     /**
@@ -92,10 +96,7 @@ class StreamingController(private val context: Context) {
 
     /** Sets one speaker's level; a playing one follows at once, any other at its handshake. */
     fun setVolume(receiverId: String, level: Int) {
-        val clamped = level.coerceIn(0, 100)
-        if (_volumeLevels.value[receiverId] == clamped) return
-        _volumeLevels.value = _volumeLevels.value + (receiverId to clamped)
-        persistVolume?.invoke(receiverId, clamped)
+        updateVolumes(listOf(receiverId)) { level }
     }
 
     /**
@@ -122,10 +123,14 @@ class StreamingController(private val context: Context) {
         val live = liveIds
         if (live.isEmpty()) return
         if (!scale) {
-            live.forEach { setVolume(it, target) }
+            updateVolumes(live) { target }
             return
         }
-        moveGroup(target - groupLevel(_state.value, _volumeLevels.value))
+        val state = _state.value
+        updateVolumes(live) { id, current ->
+            val mean = groupLevel(state, current)
+            (current[id] ?: AirPlayVolume.DEFAULT_LEVEL) + (target - mean)
+        }
     }
 
     /**
@@ -134,7 +139,9 @@ class StreamingController(private val context: Context) {
      */
     fun moveGroup(delta: Int) {
         if (delta == 0) return
-        liveIds.forEach { setVolume(it, levelFor(it) + delta) }
+        val live = liveIds
+        if (live.isEmpty()) return
+        updateVolumes(live) { id, current -> (current[id] ?: AirPlayVolume.DEFAULT_LEVEL) + delta }
     }
 
     /** Each speaker's offset from the mean when last flattened, to restore it. */
@@ -148,15 +155,42 @@ class StreamingController(private val context: Context) {
     fun setGroupVolumeSpread(scale: Boolean) {
         val live = liveIds
         if (live.isEmpty()) return
-        val mean = groupLevel(_state.value, _volumeLevels.value)
         if (!scale) {
+            val mean = groupLevel(_state.value, _volumeLevels.value)
             flattenedSpread = live.associateWith { levelFor(it) - mean }
-            live.forEach { setVolume(it, mean) }
+            updateVolumes(live) { mean }
         } else {
             val offsets = flattenedSpread ?: return
-            live.forEach { id -> offsets[id]?.let { setVolume(id, mean + it) } }
             flattenedSpread = null
+            val targets = live.filter { it in offsets }
+            val state = _state.value
+            updateVolumes(targets) { id, current ->
+                groupLevel(state, current) + offsets.getValue(id)
+            }
         }
+    }
+
+    private inline fun updateVolumes(
+        ids: List<String>,
+        crossinline compute: (id: String) -> Int,
+    ) = updateVolumes(ids) { id, _ -> compute(id) }
+
+    private inline fun updateVolumes(
+        ids: List<String>,
+        crossinline compute: (id: String, current: Map<String, Int>) -> Int,
+    ) {
+        if (ids.isEmpty()) return
+        var changes: Map<String, Int> = emptyMap()
+        _volumeLevels.update { current ->
+            val changed = LinkedHashMap<String, Int>()
+            ids.forEach { id ->
+                val clamped = compute(id, current).coerceIn(0, 100)
+                if (current[id] != clamped) changed[id] = clamped
+            }
+            changes = changed
+            if (changed.isEmpty()) current else current + changed
+        }
+        changes.forEach { (id, level) -> persistVolume?.invoke(id, level) }
     }
 
     /** False when nothing is playing, so a key filter can pass the press on. */
@@ -184,7 +218,18 @@ class StreamingController(private val context: Context) {
         val request = StartRequest(listOf(receiver), projectionResultCode, projectionData, source)
         pendingStart = request
         publishPending(request)
-        context.startForegroundService(serviceIntent(StreamingService.ACTION_START))
+        runCatching {
+            context.startForegroundService(serviceIntent(StreamingService.ACTION_START))
+        }.onFailure { error ->
+            Log.w("AirTone", "could not start streaming service", error)
+            failStart(receiver, Stage.Failed("Could not start streaming.", error.toString()))
+        }
+    }
+
+    /** Surfaces a launch failure (for example missing permissions or OS foreground restriction). */
+    fun failStart(receiver: Receiver, failure: Stage.Failed) {
+        pendingStart = null
+        if (live == null) _state.value = SessionState.Failed(receiver, failure)
     }
 
     /** Collected by the service once. */
@@ -235,11 +280,15 @@ class StreamingController(private val context: Context) {
     fun stop() {
         pendingStart = null
         val session = live
-        if (session == null) {
-            if (_state.value !is SessionState.Active) return
+        live = null
+        if (_state.value is SessionState.Active) {
             _state.value = SessionState.Idle
         }
-        context.startService(serviceIntent(StreamingService.ACTION_STOP))
+        if (session != null) {
+            session.stop()
+        } else {
+            runCatching { context.startService(serviceIntent(StreamingService.ACTION_STOP)) }
+        }
     }
 
     /** Clears a whole-session failure so the list stops showing it. */
@@ -248,6 +297,8 @@ class StreamingController(private val context: Context) {
     }
 
     internal fun update(state: SessionState) {
+        // Do not let a tearing-down session clobber a queued replacement start.
+        if (state is SessionState.Idle && pendingStart != null && live == null) return
         _state.value = state
     }
 

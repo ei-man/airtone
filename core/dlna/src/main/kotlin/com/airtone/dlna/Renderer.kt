@@ -3,6 +3,8 @@ package com.airtone.dlna
 /** The AVTransport service: what plays. Instance 0 is the only one a renderer has. */
 class AvTransport(private val soap: SoapClient, private val controlUrl: String) {
 
+    data class TransportInfo(val state: String, val status: String)
+
     fun setUri(uri: String, metadata: String) {
         call("SetAVTransportURI", "CurrentURI" to uri, "CurrentURIMetaData" to metadata)
     }
@@ -15,12 +17,17 @@ class AvTransport(private val soap: SoapClient, private val controlUrl: String) 
         call("Stop")
     }
 
-    /** Whether it answers is all that is read; the state itself varies too much between renderers. */
-    fun transportInfo() {
-        call("GetTransportInfo")
+    fun transportInfo(): TransportInfo {
+        val response = call("GetTransportInfo")
+        return TransportInfo(
+            state = Xml.tagValue(response, "CurrentTransportState").orEmpty(),
+            status = Xml.tagValue(response, "CurrentTransportStatus").orEmpty(),
+        )
     }
 
-    private fun call(action: String, vararg arguments: Pair<String, String>) =
+    fun currentUri(): String? = Xml.tagValue(call("GetMediaInfo"), "CurrentURI")
+
+    private fun call(action: String, vararg arguments: Pair<String, String>): String =
         soap.call(controlUrl, SERVICE, action, listOf("InstanceID" to "0", *arguments))
 
     companion object {

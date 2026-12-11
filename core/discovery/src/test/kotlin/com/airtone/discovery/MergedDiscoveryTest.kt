@@ -1,7 +1,9 @@
 package com.airtone.discovery
 
+import com.airtone.model.AudioCodec
 import com.airtone.model.Capabilities
 import com.airtone.model.DlnaEndpoint
+import com.airtone.model.EncryptionType
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 import kotlinx.coroutines.flow.Flow
@@ -18,7 +20,10 @@ class MergedDiscoveryTest {
         name = name,
         host = host,
         port = 7000,
-        capabilities = Capabilities(),
+        capabilities = Capabilities(
+            codecs = setOf(AudioCodec.ALAC),
+            encryptionTypes = setOf(EncryptionType.NONE),
+        ),
     )
 
     private fun renderer(name: String, host: String) = Receiver(
@@ -64,6 +69,32 @@ class MergedDiscoveryTest {
 
         assertEquals(setOf(Protocol.AIRPLAY, Protocol.DLNA), merged[0].protocols)
         assertEquals(setOf(Protocol.AIRPLAY), merged[1].protocols)
+    }
+
+    @Test
+    fun `multiple dual-protocol speakers at one host pair by case-insensitive display name`() {
+        val merged = MergedDiscovery.merge(
+            airplay = listOf(airplay("Kitchen", "10.0.0.2"), airplay("Living Room", "10.0.0.2")),
+            renderers = listOf(renderer("living room", "10.0.0.2"), renderer("KITCHEN", "10.0.0.2")),
+        )
+
+        assertEquals(2, merged.size)
+        val kitchen = merged.first { it.name == "Kitchen" }
+        val living = merged.first { it.name == "Living Room" }
+        assertEquals("uuid:KITCHEN", kitchen.dlna?.udn)
+        assertEquals("uuid:living room", living.dlna?.udn)
+    }
+
+    @Test
+    fun `single pair sharing one host merges even when names differ`() {
+        val merged = MergedDiscovery.merge(
+            airplay = listOf(airplay("Bedroom", "10.0.0.3")),
+            renderers = listOf(renderer("Sonos Beam", "10.0.0.3")),
+        )
+
+        assertEquals(1, merged.size)
+        assertEquals(setOf(Protocol.AIRPLAY, Protocol.DLNA), merged[0].protocols)
+        assertEquals("uuid:Sonos Beam", merged[0].dlna?.udn)
     }
 
     @Test

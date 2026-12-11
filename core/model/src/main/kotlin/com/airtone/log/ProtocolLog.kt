@@ -7,6 +7,7 @@ import java.io.OutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
@@ -38,7 +39,7 @@ class LogEntry(
  * session worth reading is usually the one before a crash.
  */
 class ProtocolLog(
-    directory: File,
+    private val directory: File,
     private val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES,
     private val batchSize: Int = DEFAULT_BATCH_SIZE,
     private val flushIntervalMillis: Long = DEFAULT_FLUSH_INTERVAL_MILLIS,
@@ -54,6 +55,7 @@ class ProtocolLog(
 
     private val queue = ArrayBlockingQueue<LogEntry>(queueCapacity)
     private val flushRequests = ConcurrentLinkedQueue<CountDownLatch>()
+    private val fileLock = Any()
 
     private val originNanos = System.nanoTime()
     private val originWallMillis = System.currentTimeMillis()
@@ -72,8 +74,6 @@ class ProtocolLog(
     }
 
     init {
-        directory.mkdirs()
-        runCatching { currentFile.appendText(sessionLine()) }
         writerThread.start()
     }
 
@@ -117,8 +117,10 @@ class ProtocolLog(
         writer.appendLine()
         writer.flush()
 
-        for (file in listOf(previousFile, currentFile)) {
-            if (file.isFile) file.inputStream().use { it.copyTo(out) }
+        synchronized(fileLock) {
+            for (file in listOf(previousFile, currentFile)) {
+                if (file.isFile) file.inputStream().use { it.copyTo(out) }
+            }
         }
         out.flush()
     }
@@ -130,35 +132,49 @@ class ProtocolLog(
     }
 
     private fun writeLoop() {
+        // Touched here rather than in init so constructing AppContainer on the main thread stays free of disk I/O.
+        synchronized(fileLock) {
+            directory.mkdirs()
+            runCatching { currentFile.appendText(sessionLine()) }
+        }
         val batch = ArrayList<LogEntry>(batchSize)
         while (true) {
-            // Waking on a timer is the batching.
+            if (queue.isEmpty()) {
+                while (true) (flushRequests.poll() ?: break).countDown()
+                if (!running) break
+            }
+
+            // Block without waking periodically while idle; coalesce only once an entry arrives.
             val first = try {
-                queue.poll(flushIntervalMillis, TimeUnit.MILLISECONDS)
-            } catch (e: InterruptedException) {
-                // flush() or close() asking for attention, not an error.
+                queue.take()
+            } catch (_: InterruptedException) {
                 queue.poll()
             }
 
             if (first != null) {
                 batch.add(first)
-                queue.drainTo(batch, batchSize - 1)
+                queue.drainTo(batch, batchSize - batch.size)
+                val deadlineNanos = System.nanoTime() + flushIntervalMillis * 1_000_000L
+                while (running && flushRequests.isEmpty() && batch.size < batchSize) {
+                    val remainingMillis = (deadlineNanos - System.nanoTime()) / 1_000_000L
+                    if (remainingMillis <= 0) break
+                    val next = try {
+                        queue.poll(remainingMillis, TimeUnit.MILLISECONDS)
+                    } catch (_: InterruptedException) {
+                        break
+                    } ?: break
+                    batch.add(next)
+                    queue.drainTo(batch, batchSize - batch.size)
+                }
                 append(batch)
                 batch.clear()
             }
-
-            // Only once empty, or a flush could return with entries pending.
-            if (queue.isEmpty()) {
-                while (true) (flushRequests.poll() ?: break).countDown()
-            }
-
-            if (!running && queue.isEmpty()) break
         }
         while (true) (flushRequests.poll() ?: break).countDown()
     }
 
     /** Opened per batch, so no handle has to survive a rotation or a crash. */
-    private fun append(batch: List<LogEntry>) {
+    private fun append(batch: List<LogEntry>) = synchronized(fileLock) {
         runCatching {
             FileWriter(currentFile, true).buffered().use { writer ->
                 batch.forEach { writer.appendLine(format(it)) }
@@ -170,7 +186,7 @@ class ProtocolLog(
     private fun rotate() {
         runCatching {
             previousFile.delete()
-            currentFile.renameTo(previousFile)
+            if (currentFile.exists() && !currentFile.renameTo(previousFile)) return
             rotations.incrementAndGet()
             // A rotated file opens with the line its times count from.
             currentFile.writeText(sessionLine())
@@ -200,6 +216,7 @@ class ProtocolLog(
             WALL_CLOCK.format(Instant.ofEpochMilli(millis))
 
         fun format(entry: LogEntry): String = "%10.3f %-6s %s".format(
+            Locale.US,
             entry.elapsedMillis / 1000.0,
             entry.category,
             entry.message,
@@ -216,5 +233,6 @@ internal fun redactSecrets(message: String): String = message
     .replace(RESPONSE, "response=\"<redacted>\"")
     .replace(AUTHORIZATION, "Authorization=<redacted>")
 
-private val RESPONSE = Regex("""response="[^"]*"""")
-private val AUTHORIZATION = Regex("""Authorization=\S+""")
+private val RESPONSE = Regex("""(?i)\bresponse="[^"]*"""")
+// Digest headers use comma/space-separated key=value fields where `RESPONSE` strips the hash and preserves trailing headers.
+private val AUTHORIZATION = Regex("""(?i)\bAuthorization(?:=|\s*:\s*)(?:(?:Basic|Bearer)\s+\S+|(?!Digest\b)\S+)""")

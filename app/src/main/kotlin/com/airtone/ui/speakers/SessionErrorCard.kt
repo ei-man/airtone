@@ -32,6 +32,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.airtone.R
@@ -70,6 +71,15 @@ fun SessionErrorCard(controls: SpeakerControls, modifier: Modifier = Modifier) {
             Text("Not streaming", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(2.dp))
             Text(failure.message, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            val detail = failure.technicalDetail?.takeIf { controls.showTechnicalDetails && it.isNotBlank() }
+            if (detail != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = scheme.onSurfaceVariant,
+                )
+            }
             val receiver = failed.receiver
             val fix = failure.fix
             if (fix != null || receiver != null) {
@@ -77,13 +87,17 @@ fun SessionErrorCard(controls: SpeakerControls, modifier: Modifier = Modifier) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (fix != null) {
                         FilledTonalButton(
-                            onClick = { runCatching { context.startActivity(fix.intent(context)) } },
+                            onClick = {
+                                runCatching { context.startActivity(fix.intent(context)) }
+                                    .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
+                            },
                             modifier = Modifier.testTag("error_fix"),
                         ) { Text(fix.label) }
                     }
                     if (receiver != null) {
                         val retry = {
-                            if (failure.needsPassword) controls.onEnterPassword(receiver) else controls.onPlay(receiver)
+                            val target = controls.latestReceiver(receiver)
+                            if (failure.needsPassword) controls.onEnterPassword(target) else controls.onPlay(target)
                         }
                         TextButton(onClick = retry, modifier = Modifier.testTag("error_retry")) {
                             Text(if (failure.needsPassword) "Enter password" else "Try again")
@@ -102,13 +116,13 @@ private val Fix.label: String
     get() = when (this) {
         Fix.VPN -> "VPN settings"
         Fix.WIFI -> "Wi-Fi settings"
-        Fix.LOCAL_NETWORK -> "App permissions"
+        Fix.LOCAL_NETWORK, Fix.MICROPHONE -> "App permissions"
     }
 
 private fun Fix.intent(context: Context): Intent = when (this) {
     Fix.VPN -> Intent(Settings.ACTION_VPN_SETTINGS)
     Fix.WIFI -> Intent(Settings.Panel.ACTION_WIFI)
-    Fix.LOCAL_NETWORK -> Intent(
+    Fix.LOCAL_NETWORK, Fix.MICROPHONE -> Intent(
         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
         Uri.fromParts("package", context.packageName, null),
     )

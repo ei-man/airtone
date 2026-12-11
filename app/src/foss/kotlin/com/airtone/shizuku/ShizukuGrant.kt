@@ -9,6 +9,9 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.net.toUri
 import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
@@ -69,44 +72,63 @@ object ShizukuGrant {
         context.packageManager.getLaunchIntentForPackage(PACKAGE)
 
     /**
-     * Binds the user service, sets the op and lets go again: it runs one
+     * Binds the user service, changes the app op and lets go again: it runs one
      * command the phone then remembers for good, so nothing is kept open.
      */
-    suspend fun allowCaptureConsent(context: Context): Boolean = withTimeoutOrNull(BIND_TIMEOUT_MS) {
-        suspendCancellableCoroutine { continuation ->
-            val args = Shizuku.UserServiceArgs(
-                ComponentName(context.packageName, ConsentOpsService::class.java.name),
-            )
-                // Explicit: the class name it otherwise uses is not stable under R8.
-                .tag("airtone-consent-ops")
-                .processNameSuffix("consent")
-                .version(1)
-                .daemon(false)
+    suspend fun allowCaptureConsent(context: Context): Boolean =
+        runConsentOp(context) { it.allowCaptureConsent(context.packageName) }
 
-            val connection = object : ServiceConnection {
-                override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-                    val allowed = runCatching {
-                        IConsentOps.Stub.asInterface(binder)
-                            ?.allowCaptureConsent(context.packageName) == true
-                    }.onFailure { Log.w(TAG, "consent op call failed", it) }.getOrDefault(false)
+    suspend fun resetCaptureConsent(context: Context): Boolean =
+        runConsentOp(context) { it.resetCaptureConsent(context.packageName) }
 
-                    runCatching { Shizuku.unbindUserService(args, this, true) }
-                    if (continuation.isActive) continuation.resume(allowed)
+    private suspend fun runConsentOp(
+        context: Context,
+        call: (IConsentOps) -> Boolean,
+    ): Boolean = withTimeoutOrNull(BIND_TIMEOUT_MS) {
+        coroutineScope {
+            val ioScope = this
+            suspendCancellableCoroutine { continuation ->
+                val args = Shizuku.UserServiceArgs(
+                    ComponentName(context.packageName, ConsentOpsService::class.java.name),
+                )
+                    // Explicit: the class name it otherwise uses is not stable under R8.
+                    // Bump the version when IConsentOps changes so Shizuku spawns the new stub.
+                    .tag("airtone-consent-ops")
+                    .processNameSuffix("consent")
+                    .version(2)
+                    .daemon(false)
+
+                val connection = object : ServiceConnection {
+                    override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                        val connection = this
+                        // Offload the blocking AIDL call so a slow `cmd appops` does not stall main/binder callbacks.
+                        ioScope.launch(Dispatchers.IO) {
+                            val succeeded = try {
+                                IConsentOps.Stub.asInterface(binder)?.let(call) == true
+                            } catch (failure: Throwable) {
+                                Log.w(TAG, "consent op call failed", failure)
+                                false
+                            } finally {
+                                runCatching { Shizuku.unbindUserService(args, connection, true) }
+                            }
+                            if (continuation.isActive) continuation.resume(succeeded)
+                        }
+                    }
+
+                    override fun onServiceDisconnected(name: ComponentName?) {
+                        if (continuation.isActive) continuation.resume(false)
+                    }
                 }
 
-                override fun onServiceDisconnected(name: ComponentName?) {
+                // A service that never connects would otherwise hold the caller forever.
+                continuation.invokeOnCancellation {
+                    runCatching { Shizuku.unbindUserService(args, connection, true) }
+                }
+
+                runCatching { Shizuku.bindUserService(args, connection) }.onFailure {
+                    Log.w(TAG, "could not bind the Shizuku user service", it)
                     if (continuation.isActive) continuation.resume(false)
                 }
-            }
-
-            // A service that never connects would otherwise hold the caller forever.
-            continuation.invokeOnCancellation {
-                runCatching { Shizuku.unbindUserService(args, connection, true) }
-            }
-
-            runCatching { Shizuku.bindUserService(args, connection) }.onFailure {
-                Log.w(TAG, "could not bind the Shizuku user service", it)
-                if (continuation.isActive) continuation.resume(false)
             }
         }
     } ?: false

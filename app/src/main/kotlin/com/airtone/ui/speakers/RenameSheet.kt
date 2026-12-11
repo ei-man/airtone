@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -62,7 +63,7 @@ internal fun RenameSheetContent(
 ) {
     val scheme = MaterialTheme.colorScheme
     // All selected, so typing replaces the name.
-    var value by remember {
+    var value by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(receiver.displayName, TextRange(0, receiver.displayName.length)))
     }
     val typed = value.text.trim()

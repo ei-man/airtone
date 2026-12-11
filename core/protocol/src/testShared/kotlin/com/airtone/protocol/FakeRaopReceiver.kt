@@ -51,6 +51,9 @@ class FakeRaopReceiver(private val audioLatency: Int? = null) : AutoCloseable {
     /** True to answer every request 453, as a receiver another device holds does. */
     @Volatile var busy = false
 
+    /** Optional hook run before replying to an RTSP method in a test. */
+    @Volatile var onMethod: ((String) -> Unit)? = null
+
     @Volatile private var connection: Socket? = null
     @Volatile private var senderControl: InetSocketAddress? = null
     @Volatile private var senderTiming: InetSocketAddress? = null
@@ -141,6 +144,7 @@ class FakeRaopReceiver(private val audioLatency: Int? = null) : AutoCloseable {
                 val method = parts[0]
                 val uri = parts.getOrElse(1) { "" }
                 requests += Request(method, headers, body)
+                onMethod?.invoke(method)
                 if (!answersRtsp) continue
                 if (busy) {
                     output.write("RTSP/1.0 453 Not Enough Bandwidth\r\nCSeq: ${headers["cseq"]}\r\n\r\n".toByteArray())

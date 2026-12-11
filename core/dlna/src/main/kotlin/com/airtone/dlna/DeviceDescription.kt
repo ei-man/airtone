@@ -29,12 +29,20 @@ object DeviceDescription {
     private const val AV_TRANSPORT = "urn:schemas-upnp-org:service:AVTransport:"
     private const val RENDERING_CONTROL = "urn:schemas-upnp-org:service:RenderingControl:"
 
+    fun parseXmlDocument(xml: String): org.w3c.dom.Document? =
+        runCatching { parse(xml) }.getOrNull()
+
     /**
      * The first MediaRenderer with AVTransport, or null. Relative URLs resolve
      * against `URLBase`, else [location].
      */
     fun parseRenderer(xml: String, location: String): RendererDescription? {
-        val root = runCatching { parse(xml).documentElement }.getOrNull() ?: return null
+        val doc = parseXmlDocument(xml) ?: return null
+        return parseRendererDocument(doc, location)
+    }
+
+    fun parseRendererDocument(doc: org.w3c.dom.Document, location: String): RendererDescription? {
+        val root = doc.documentElement ?: return null
         val base = root.child("URLBase")?.text()?.takeIf { it.isNotBlank() } ?: location
         val device = devices(root).firstOrNull {
             it.child("deviceType")?.text().orEmpty().startsWith(MEDIA_RENDERER)
