@@ -1,9 +1,11 @@
 package com.airtone.dlna
 
 import java.net.DatagramPacket
-import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.MulticastSocket
+import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 
 /** One device's answer to an M-SEARCH. */
@@ -60,8 +62,8 @@ object Ssdp {
         val request = searchRequest(target, mx)
         val group = InetSocketAddress(InetAddress.getByName(ADDRESS), PORT)
         val replies = LinkedHashMap<String, SsdpReply>()
-        DatagramSocket().use { socket ->
-            socket.send(DatagramPacket(request, request.size, group))
+        MulticastSocket().use { socket ->
+            sendMulticastSearch(socket, request, group)
             val buffer = ByteArray(4096)
             val packet = DatagramPacket(buffer, buffer.size)
             val deadline = System.nanoTime() + windowMillis * 1_000_000L
@@ -78,6 +80,25 @@ object Ssdp {
             }
         }
         return replies.values.toList()
+    }
+
+    /** Sends across active IPv4 multicast interfaces so no-internet Wi-Fi still searches when mobile/VPN is default. */
+    private fun sendMulticastSearch(socket: MulticastSocket, request: ByteArray, group: InetSocketAddress) {
+        var sent = false
+        val interfaces = runCatching { NetworkInterface.getNetworkInterfaces()?.toList() }.getOrNull().orEmpty()
+        for (nif in interfaces) {
+            val usable = runCatching {
+                nif.isUp && !nif.isLoopback && nif.supportsMulticast() &&
+                    nif.interfaceAddresses.any { it.address is Inet4Address }
+            }.getOrDefault(false)
+            if (!usable) continue
+            runCatching {
+                socket.networkInterface = nif
+                socket.send(DatagramPacket(request, request.size, group))
+                sent = true
+            }
+        }
+        if (!sent) socket.send(DatagramPacket(request, request.size, group))
     }
 
     /** Seconds a device may spread its reply over; receivers tested answer well inside it. */

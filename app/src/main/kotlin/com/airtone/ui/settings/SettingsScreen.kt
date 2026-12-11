@@ -1,7 +1,6 @@
 package com.airtone.ui.settings
 
 import android.content.ClipData
-import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
@@ -23,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,8 +57,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -80,7 +79,7 @@ import com.airtone.ui.theme.lookSwitchColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.Dispatchers
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,23 +101,18 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
         .collectAsStateWithLifecycle(initialValue = BufferDepth.DEFAULT)
     val reconnectWindow by settings.reconnectWindow
         .collectAsStateWithLifecycle(initialValue = ReconnectWindow.DEFAULT)
-    var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
+    var dialog by rememberSaveable { mutableStateOf<SettingsDialog?>(null) }
     val showTechnicalDetails by settings.showTechnicalDetails
-        .collectAsStateWithLifecycle(initialValue = false)
-    val theme by settings.theme.collectAsStateWithLifecycle(initialValue = AppTheme.DEFAULT)
-    val appearance by settings.appearance.collectAsStateWithLifecycle(initialValue = Appearance.DEFAULT)
-    val tileInShade by settings.tileAdded.collectAsStateWithLifecycle(initialValue = true)
+        .collectAsStateWithLifecycle(initialValue = settings.currentShowTechnicalDetails())
+    val theme by settings.theme.collectAsStateWithLifecycle(initialValue = settings.currentTheme())
+    val appearance by settings.appearance.collectAsStateWithLifecycle(initialValue = settings.currentAppearance())
+    val tileInShade by settings.tileAdded.collectAsStateWithLifecycle(initialValue = settings.currentTileAdded())
 
-    // Off the main thread: megabytes of file.
+    // Off the main thread in the container scope: leaving Settings won't abort a large export.
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { protocolLog.writeTo(it) }
-            }.onFailure { Log.w("AirTone", "log export failed", it) }
-        }
+        if (uri != null) container.exportLog(uri)
     }
 
     Scaffold(
@@ -213,7 +207,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                         modifier = Modifier
                             .padding(top = 6.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable { dialog = SettingsDialog.RECONNECT_WINDOW }
+                            .clickable(role = Role.Button) { dialog = SettingsDialog.RECONNECT_WINDOW }
                             .padding(vertical = 6.dp)
                             .testTag("reconnect_custom"),
                     )
@@ -250,7 +244,7 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                     icon = R.drawable.ic_line_info,
                     title = "Version $version",
                     description = "Tap to copy, for a bug report.",
-                    modifier = Modifier.testTag("setting_version").clickable {
+                    modifier = Modifier.testTag("setting_version").clickable(role = Role.Button) {
                         scope.launch {
                             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("AirTone version", version)))
                         }
@@ -331,7 +325,11 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
 }
 
 private fun logSize(bytes: Long): String =
-    if (bytes < 1024 * 1024) "${bytes / 1024} KB" else "%.1f MB".format(bytes / (1024.0 * 1024.0))
+    if (bytes < 1024 * 1024) {
+        "${bytes / 1024} KB"
+    } else {
+        String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    }
 
 /** Distinct per export, so repeated exports do not overwrite each other. */
 private fun exportFileName(): String {
@@ -372,9 +370,7 @@ private fun ThemePicker(current: AppTheme, dark: Boolean, onSelect: (AppTheme) -
                             },
                             shape = RoundedCornerShape(14.dp),
                         )
-                        .clickable(onClickLabel = theme.label) { onSelect(theme) }
-                        // Qualified: bare `selected` is the val.
-                        .semantics { this.selected = selected }
+                        .selectable(selected = selected, role = Role.RadioButton) { onSelect(theme) }
                         .padding(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -488,7 +484,7 @@ internal fun ActionRow(
         icon = icon,
         title = title,
         description = description,
-        modifier = Modifier.testTag(tag).clickable(onClick = onClick),
+        modifier = Modifier.testTag(tag).clickable(role = Role.Button, onClick = onClick),
         trailing = {
             Icon(
                 painterResource(R.drawable.ic_line_chev),
@@ -500,7 +496,7 @@ internal fun ActionRow(
     )
 }
 
-/** [tag] goes on the switch, the node that carries `checked`. */
+/** [tag] goes on the toggleable row so TalkBack announces one switch while tests still read `checked`. */
 @Composable
 private fun SwitchRow(
     @DrawableRes icon: Int,
@@ -514,13 +510,14 @@ private fun SwitchRow(
         icon = icon,
         title = title,
         description = description,
-        modifier = Modifier.clickable { onCheckedChange(!checked) },
+        modifier = Modifier
+            .testTag(tag)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
         trailing = {
             Switch(
                 checked = checked,
-                onCheckedChange = onCheckedChange,
+                onCheckedChange = null,
                 colors = lookSwitchColors(),
-                modifier = Modifier.testTag(tag),
             )
         },
     )

@@ -2,8 +2,10 @@ package com.airtone
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.net.Uri
 import android.os.Build
 import android.util.Log
+import android.widget.Toast
 import com.airtone.discovery.MdnsRaopDiscovery
 import com.airtone.discovery.MergedDiscovery
 import com.airtone.discovery.NsdRaopDiscovery
@@ -16,19 +18,19 @@ import com.airtone.settings.AirToneSettings
 import com.airtone.settings.PasswordVault
 import com.airtone.streaming.StreamingController
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.getAndUpdate
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Manual dependency container: a handful of singletons doesn't justify Hilt. */
 class AppContainer(context: Context) {
@@ -83,36 +85,69 @@ class AppContainer(context: Context) {
     /** For work that outlives a screen; never cancelled. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val pendingVolumeWrites = MutableStateFlow<Map<String, Int>>(emptyMap())
+    /** Eagerly constructed so DataStore snapshots warm up before the first UI frame. */
+    val settings = AirToneSettings(appContext)
+
+    val passwords: PasswordVault by lazy { PasswordVault(appContext) }
+
+    val volumesSeeded = CompletableDeferred<Unit>()
+
+    private val pendingVolumeWrites = mutableMapOf<String, Int>()
+    private val pendingVolumesLock = Any()
+    private val volumeWriteTriggers = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     @OptIn(FlowPreview::class)
-    val streaming: StreamingController by lazy {
-        StreamingController(appContext).also { controller ->
-            controller.persistVolume = { id, level ->
-                pendingVolumeWrites.update { it + (id to level) }
-            }
-            scope.launch {
-                pendingVolumeWrites
-                    .debounce(VOLUME_SAVE_DEBOUNCE_MILLIS)
-                    .collect {
-                        val batch = pendingVolumeWrites.getAndUpdate { emptyMap() }
-                        if (batch.isNotEmpty()) settings.setReceiverVolumes(batch)
+    val streaming: StreamingController = StreamingController(appContext).also { controller ->
+        controller.persistVolume = { id, level ->
+            synchronized(pendingVolumesLock) { pendingVolumeWrites[id] = level }
+            volumeWriteTriggers.tryEmit(Unit)
+        }
+        scope.launch {
+            // Drain from a separate map rather than updating a StateFlow so clearing never re-triggers debounce.
+            volumeWriteTriggers
+                .debounce(VOLUME_SAVE_DEBOUNCE_MILLIS)
+                .collect {
+                    val batch = synchronized(pendingVolumesLock) {
+                        pendingVolumeWrites.toMap().also { pendingVolumeWrites.clear() }
                     }
+                    if (batch.isNotEmpty()) {
+                        runCatching { settings.setReceiverVolumes(batch) }
+                            .onFailure { Log.w("AirTone", "could not save speaker volumes", it) }
+                    }
+                }
+        }
+        // Merged under what's there, so a slider moved meanwhile wins.
+        scope.launch {
+            try {
+                runCatching { controller.seedVolumes(settings.receiverVolumes.first()) }
+                    .onFailure { Log.w("AirTone", "could not read saved speaker volumes", it) }
+            } finally {
+                volumesSeeded.complete(Unit)
             }
-            // Merged under what's there, so a slider moved meanwhile wins.
-            scope.launch { controller.seedVolumes(settings.receiverVolumes.first()) }
+        }
+    }
+
+    fun reportTile(added: Boolean) {
+        scope.launch { settings.setTileAdded(added) }
+    }
+
+    /** Writes the full log off the UI thread so rotating or leaving Settings does not abort it. */
+    fun exportLog(uri: Uri) {
+        scope.launch {
+            val exported = runCatching {
+                val stream = appContext.contentResolver.openOutputStream(uri)
+                    ?: error("could not open output stream")
+                stream.use { protocolLog.writeTo(it) }
+            }.onFailure { Log.w("AirTone", "log export failed", it) }.isSuccess
+            if (!exported) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(appContext, "Could not save log", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
     private companion object {
         const val VOLUME_SAVE_DEBOUNCE_MILLIS = 300L
     }
-
-    val settings: AirToneSettings by lazy { AirToneSettings(appContext) }
-
-    fun reportTile(added: Boolean) {
-        scope.launch { settings.setTileAdded(added) }
-    }
-
-    val passwords: PasswordVault by lazy { PasswordVault(appContext) }
 }

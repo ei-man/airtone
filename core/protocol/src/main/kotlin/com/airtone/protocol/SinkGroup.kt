@@ -61,10 +61,13 @@ class SinkGroup(
             // closes ~97% of the gap.
             sink.primeTo(timestamp)
             synchronized(lock) {
-                if (RtpClock.framesBetween(sink.nextTimestamp, timestamp) <= MAX_LOCKED_CATCH_UP_FRAMES) {
+                if (RtpClock.framesBetween(sink.nextTimestamp, timestamp) in 0..MAX_LOCKED_CATCH_UP_FRAMES) {
                     // A few packets at most; finishing under the lock makes
                     // the join atomic against the fan-out.
                     sink.primeTo(timestamp)
+                    check(sink.nextTimestamp == timestamp) {
+                        "sink did not reach group timestamp $timestamp (at ${sink.nextTimestamp})"
+                    }
                     sinks += sink
                     log("receiver joined the group at rtp $timestamp")
                     return timestamp

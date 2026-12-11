@@ -4,8 +4,10 @@ import com.airtone.log.ProtocolLog
 import com.airtone.model.AirPlayVersion
 import com.airtone.model.ReceiverHungUpException
 import com.airtone.model.TxtRecordParser
+import java.net.SocketTimeoutException
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -244,6 +246,60 @@ class RaopSessionTest {
         }.exceptionOrNull()
 
         assertTrue("expected ReceiverBusyException, got $thrown", thrown is ReceiverBusyException)
+        assertEquals(listOf("GET"), fake.methods)
+    }
+
+    @Test
+    fun `joiner samples group clock after handshake rather than before`() {
+        val fake = fake()
+        val clock = AtomicInteger(10_000)
+        fake.onMethod = { method ->
+            if (method == "SETUP") clock.set(20_000)
+        }
+        val session = session(fake)
+        session.open(
+            groupTimestamp = clock::get,
+            groupLatencyFrames = DEPTH_FRAMES,
+            initialVolumeLevel = 30,
+        )
+
+        assertEquals(20_000, session.nextTimestamp)
+        eventually { fake.syncs.isNotEmpty() }
+        assertEquals(20_000, fake.syncs.first().next)
+    }
+
+    @Test
+    fun `AirPlay 2 timeout does not silently downgrade to AirPlay 1`() {
+        val fake = fake().apply { answersRtsp = false }
+        val receiver = fake.receiver.copy(
+            capabilities = TxtRecordParser.parse(
+                mapOf(
+                    "cn" to "1", "et" to "0", "tp" to "UDP",
+                    "ft" to "0x445F8A00,0x801C340",
+                ),
+            ),
+        )
+
+        val thrown = runCatching {
+            RaopSession.open(
+                receiver = receiver,
+                version = AirPlayVersion.AUTOMATIC,
+                groupTimestamp = START_TIMESTAMP,
+                groupLatencyFrames = DEPTH_FRAMES,
+                initialVolumeLevel = 30,
+                log = log,
+            ) { airPlay2 ->
+                RaopSession(
+                    receiver = receiver,
+                    log = log,
+                    airPlay2 = airPlay2,
+                    encoderFactory = { _ -> UncompressedAlacEncoder() },
+                    linkTimings = quick,
+                )
+            }
+        }.exceptionOrNull()
+
+        assertTrue("expected SocketTimeoutException, got $thrown", thrown is SocketTimeoutException)
         assertEquals(listOf("GET"), fake.methods)
     }
 

@@ -25,7 +25,7 @@ class RememberedVolumeTest {
     private fun controller() =
         StreamingController(ApplicationProvider.getApplicationContext()).also { controller ->
             controller.persistVolume = { id, level ->
-                runBlocking { settings.setReceiverVolume(id, level) }
+                runBlocking { settings.setReceiverVolumes(mapOf(id to level)) }
             }
         }
 

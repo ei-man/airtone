@@ -17,9 +17,9 @@ object TxtRecordParser {
                 .mapNotNull(EncryptionType::fromTxtValue)
                 .toSet()
                 .ifEmpty { setOf(EncryptionType.NONE) },
-            sampleRate = map["sr"]?.toIntOrNull() ?: Capabilities.DEFAULT_SAMPLE_RATE,
-            sampleSize = map["ss"]?.toIntOrNull() ?: Capabilities.DEFAULT_SAMPLE_SIZE,
-            channels = map["ch"]?.toIntOrNull() ?: Capabilities.DEFAULT_CHANNELS,
+            sampleRate = map["sr"]?.toIntOrNull()?.takeIf { it in 8_000..192_000 } ?: Capabilities.DEFAULT_SAMPLE_RATE,
+            sampleSize = map["ss"]?.toIntOrNull()?.takeIf { it in 8..32 } ?: Capabilities.DEFAULT_SAMPLE_SIZE,
+            channels = map["ch"]?.toIntOrNull()?.takeIf { it in 1..8 } ?: Capabilities.DEFAULT_CHANNELS,
             requiresPassword = parseBoolean(map["pw"]),
             metadata = parseMetadata(map["md"]),
             transports = map["tp"]?.split(',')
@@ -37,11 +37,13 @@ object TxtRecordParser {
         )
     }
 
-    /** `ft` is one hex word, or two as `low,high`. */
+    /** `ft` is one 64-bit hex word, or two 32-bit words as `low,high`. */
     private fun parseFeatures(value: String?): Long? {
         val words = value?.split(',')?.map { it.trim().removePrefix("0x").removePrefix("0X") } ?: return null
-        val low = words.getOrNull(0)?.toLongOrNull(16) ?: return null
-        val high = words.getOrNull(1)?.toLongOrNull(16) ?: 0L
+        // toULongOrNull keeps single 64-bit values whose top bit is set from failing Long parsing.
+        val low = words.getOrNull(0)?.toULongOrNull(16)?.toLong() ?: return null
+        if (words.size == 1) return low
+        val high = words.getOrNull(1)?.toULongOrNull(16)?.toLong() ?: return null
         return (low and 0xFFFFFFFFL) or (high shl 32)
     }
 

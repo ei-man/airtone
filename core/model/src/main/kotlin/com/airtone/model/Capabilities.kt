@@ -99,7 +99,8 @@ data class Capabilities(
                 "Does not offer ALAC (advertised: " +
                     (codecs.joinToString { it.displayName }.ifEmpty { "none" }) + ")"
 
-            preferredEncryption == null ->
+            // `et` governs AirPlay 1 audio encryption; AirPlay 2 uses transient SRP + ChaCha20 instead.
+            preferredEncryption == null && !supportsAirPlay2 ->
                 "Requires unsupported encryption (" +
                     encryptionTypes.joinToString { it.displayName } + ")"
 

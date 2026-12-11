@@ -47,8 +47,8 @@ class ProtocolLogTest {
         log.log(LogCategory.AUDIO, "queued")
 
         // The whole point of the queue: the caller returns before the disk is
-        // touched. Only the file header should exist yet.
-        assertFalse(log.currentFile.readText().contains("queued"))
+        // touched. Nothing about this entry should exist on disk yet.
+        assertFalse(log.currentFile.exists() && log.currentFile.readText().contains("queued"))
         log.flush()
         assertTrue(log.currentFile.readText().contains("queued"))
         log.close()
@@ -124,6 +124,21 @@ class ProtocolLogTest {
         assertTrue(written.contains("<redacted>"))
         // The rest of the line is what makes a failed handshake diagnosable.
         assertTrue(written.contains("--> OPTIONS *"))
+        log.close()
+    }
+
+    @Test
+    fun redactsBasicAndBearerAuthorizationHeaders() {
+        val log = log()
+        log.log(LogCategory.HTTP, "--> GET /stream Authorization: Basic dXNlcjpzZWNyZXQ=")
+        log.log(LogCategory.HTTP, "--> GET /info Authorization=Bearer secret-jwt-token")
+        log.flush()
+
+        val written = log.currentFile.readText()
+        assertFalse(written.contains("dXNlcjpzZWNyZXQ="))
+        assertFalse(written.contains("secret-jwt-token"))
+        assertTrue(written.contains("--> GET /stream"))
+        assertTrue(written.contains("Authorization=<redacted>"))
         log.close()
     }
 

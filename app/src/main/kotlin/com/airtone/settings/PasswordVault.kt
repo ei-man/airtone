@@ -6,8 +6,10 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.util.Log
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.security.KeyStore
@@ -17,7 +19,11 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.flow.first
 
-private val Context.passwordStore: DataStore<Preferences> by preferencesDataStore(name = "airtone-passwords")
+private val Context.passwordStore: DataStore<Preferences> by preferencesDataStore(
+    name = "airtone-passwords",
+    // A truncated store would otherwise throw on every read; wipe and prompt again cleanly.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 /**
  * Per-receiver passwords, AES/GCM-encrypted with an Android Keystore key, so
@@ -52,6 +58,15 @@ class PasswordVault(context: Context) {
     // -- crypto --------------------------------------------------------------
 
     private fun encrypt(value: String): String? = runCatching {
+        encryptWithCurrentKey(value)
+    }.recoverCatching { firstFailure ->
+        // Keystore keys can be permanently invalidated by lock-screen/system updates; regenerate on write.
+        Log.w(TAG, "rotating invalidated password key", firstFailure)
+        deleteSecretKey()
+        encryptWithCurrentKey(value)
+    }.onFailure { Log.w(TAG, "could not encrypt password", it) }.getOrNull()
+
+    private fun encryptWithCurrentKey(value: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val ciphertext = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
@@ -61,8 +76,15 @@ class PasswordVault(context: Context) {
         packed[0] = iv.size.toByte()
         iv.copyInto(packed, 1)
         ciphertext.copyInto(packed, 1 + iv.size)
-        Base64.encodeToString(packed, Base64.NO_WRAP)
-    }.onFailure { Log.w(TAG, "could not encrypt password", it) }.getOrNull()
+        return Base64.encodeToString(packed, Base64.NO_WRAP)
+    }
+
+    private fun deleteSecretKey() {
+        runCatching {
+            val keyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
+            keyStore.deleteEntry(KEY_ALIAS)
+        }
+    }
 
     private fun decrypt(value: String): String? = runCatching {
         val packed = Base64.decode(value, Base64.NO_WRAP)

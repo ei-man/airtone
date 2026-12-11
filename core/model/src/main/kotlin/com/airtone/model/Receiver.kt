@@ -6,8 +6,8 @@ package com.airtone.model
  * [id] is the mDNS service name (`<MAC>@<Name>`), stable across address
  * changes, or the renderer's UDN for DLNA only. [port] is 0 for DLNA only.
  * [dlna] is a renderer at the same address. [preferredProtocol] is the user's
- * choice; see [protocol]. [name] is what the speaker advertises, [nickname] what
- * the user calls it.
+ * explicit choice, or null for automatic; see [protocol]. [name] is what the
+ * speaker advertises, [nickname] what the user calls it.
  */
 data class Receiver(
     val id: String,
@@ -16,7 +16,7 @@ data class Receiver(
     val port: Int,
     val capabilities: Capabilities,
     val dlna: DlnaEndpoint? = null,
-    val preferredProtocol: Protocol = Protocol.AIRPLAY,
+    val preferredProtocol: Protocol? = null,
     val nickname: String? = null,
 ) {
     val displayName: String get() = nickname ?: name
@@ -28,9 +28,16 @@ data class Receiver(
         if (dlna != null) add(Protocol.DLNA)
     }
 
-    /** The protocol streaming will use: the preferred one, or the only one. */
-    val protocol: Protocol =
-        if (preferredProtocol in protocols) preferredProtocol else protocols.first()
+    /**
+     * The protocol streaming will use: the explicit choice if available,
+     * otherwise AirPlay when usable, falling back to DLNA if AirPlay cannot stream.
+     */
+    val protocol: Protocol = when {
+        preferredProtocol != null && preferredProtocol in protocols -> preferredProtocol
+        Protocol.AIRPLAY in protocols && capabilities.isSupported -> Protocol.AIRPLAY
+        Protocol.DLNA in protocols -> Protocol.DLNA
+        else -> protocols.first()
+    }
 
     /** Guessed from the model and the name; see [ReceiverKind]. */
     val kind: ReceiverKind = ReceiverKind.infer(capabilities.model ?: dlna?.model, name)
@@ -64,10 +71,16 @@ data class Receiver(
         }
 
     fun withProtocol(choice: Protocol?): Receiver =
-        if (choice == null || choice == preferredProtocol) this else copy(preferredProtocol = choice)
+        if (choice == preferredProtocol) this else copy(preferredProtocol = choice)
 
     fun withNickname(nickname: String?): Receiver =
         if (nickname == this.nickname) this else copy(nickname = nickname)
+
+    /** True when both refer to the same physical speaker across mDNS/SSDP merge transitions. */
+    fun sameSpeakerAs(other: Receiver): Boolean =
+        id == other.id ||
+            (dlna != null && (other.id == dlna.udn || other.dlna?.udn == dlna.udn)) ||
+            (other.dlna != null && id == other.dlna.udn)
 
     companion object {
         /** Strips the `<MAC>@` prefix mDNS service names carry. */

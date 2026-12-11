@@ -79,7 +79,7 @@ class SpeakerGroupTest {
                         sampleRate = group.sampleRate,
                         log = log,
                         onLinkFailure = handshake.onLinkLost,
-                    ).also { it.open(handshake.groupTimestamp, handshake.groupLatencyFrames, handshake.volumeLevel) }
+                    ).also { it.open(handshake.groupTimestamp(), handshake.groupLatencyFrames, handshake.volumeLevel) }
                 } else {
                     RaopSession(
                         receiver = receiver,
@@ -87,7 +87,7 @@ class SpeakerGroupTest {
                         onLinkFailure = handshake.onLinkLost,
                         encoderFactory = { UncompressedAlacEncoder() },
                         linkTimings = LinkTimings(keepAliveIntervalMillis = 100, rtspReadTimeoutMillis = 300),
-                    ).also { it.open(handshake.groupTimestamp, handshake.groupLatencyFrames, handshake.volumeLevel) }
+                    ).also { it.open(handshake.groupTimestamp(), handshake.groupLatencyFrames, handshake.volumeLevel) }
                 }
             },
             resolve = { it },
@@ -297,6 +297,31 @@ class SpeakerGroupTest {
             speakers.remove(renderer.receiver.id)
             renderer.close()
         }
+    }
+
+    @Test
+    fun `updating nicknames changes live session member names`() {
+        val fake = fake()
+        speakers.add(fake.receiver)
+        eventually { stageOf(fake) == Stage.Streaming }
+
+        speakers.updateNicknames(mapOf(fake.receiver.id to "Study"))
+        eventually { member(fake).receiver.displayName == "Study" }
+
+        speakers.updateNicknames(emptyMap())
+        eventually { member(fake).receiver.displayName == fake.receiver.name }
+    }
+
+    @Test
+    fun `reconnect deadline expires promptly even when reconnect attempts block`() {
+        window = ReconnectWindow(1)
+        val fake = fake()
+        speakers.add(fake.receiver)
+        eventually { stageOf(fake) == Stage.Streaming }
+
+        fake.answersRtsp = false
+        eventually(timeoutMillis = 5_000) { stageOf(fake) is Stage.Failed }
+        assertTrue(ended.get() is SessionState.Failed)
     }
 
     private class FakeDlnaRenderer : AutoCloseable {

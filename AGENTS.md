@@ -114,8 +114,9 @@ adb logcat -s AirTone:V             # everything logs under one tag
 **`play` must not contain that code at all**, not merely leave it unreachable.
 Each has a stub in `src/play`, and `isSupported` is a per-flavour `const`.
 Nothing outside `com.airtone.volumekeys` may reference the accessibility
-service type. Check with `dexdump` on the APK: `project_media` must not appear
-in `play`.
+service type. `:app:checkPlayReleasePolicy` (run by `releaseChecks`) checks
+the `playRelease` bundle for all `foss`-only symbols and links. Check with
+`dexdump` on the APK too if needed.
 
 `foss` also links to GitHub Sponsors (`SupportRow`). Play's payment rules keep
 that out of `play` too.

@@ -1,13 +1,13 @@
 package com.airtone.dlna
 
-import java.io.BufferedReader
 import java.io.Closeable
 import java.io.IOException
-import java.io.InputStreamReader
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
@@ -43,6 +43,7 @@ class LiveWavServer(private val log: (String) -> Unit = {}) : Closeable {
 
     private val socket = ServerSocket(0)
     private val handlers = ConcurrentHashMap<String, StreamHandler>()
+    private val clients = ConcurrentHashMap.newKeySet<Socket>()
 
     @Volatile private var running = true
 
@@ -69,21 +70,25 @@ class LiveWavServer(private val log: (String) -> Unit = {}) : Closeable {
     }
 
     fun urlFor(host: String, token: String): String {
-        val authority = if (':' in host) "[$host]" else host
+        val bare = host.removePrefix("[").removeSuffix("]").substringBefore('%')
+        val authority = if (':' in bare) "[$bare]" else bare
         return "http://$authority:$port/stream/$token.wav"
     }
 
     private fun handle(client: Socket) {
+        clients += client
         var connection: StreamConnection? = null
         try {
             client.soTimeout = HEADER_TIMEOUT_MILLIS
             client.tcpNoDelay = true
-            val reader = BufferedReader(InputStreamReader(client.getInputStream(), Charsets.ISO_8859_1))
-            val request = reader.readLine() ?: return
+            val input = client.getInputStream()
+            val request = readHeaderLine(input) ?: return
             val headers = HashMap<String, String>()
-            while (true) {
-                val line = reader.readLine() ?: break
+            var headerLines = 0
+            while (headerLines < MAX_HEADER_LINES) {
+                val line = readHeaderLine(input) ?: break
                 if (line.isEmpty()) break
+                headerLines++
                 val colon = line.indexOf(':')
                 if (colon > 0) headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
             }
@@ -91,7 +96,14 @@ class LiveWavServer(private val log: (String) -> Unit = {}) : Closeable {
 
             val parts = request.split(' ')
             val method = parts.getOrNull(0).orEmpty()
-            val path = parts.getOrNull(1).orEmpty()
+            val target = parts.getOrNull(1).orEmpty()
+            val path = target.substringBefore('?').let { raw ->
+                if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
+                    runCatching { URL(raw).path }.getOrDefault(raw)
+                } else {
+                    raw
+                }
+            }
             val token = TOKEN_PATH.matchEntire(path)?.groupValues?.get(1)
             val handler = token?.let(handlers::get)
             val out = client.getOutputStream()
@@ -121,19 +133,34 @@ class LiveWavServer(private val log: (String) -> Unit = {}) : Closeable {
         } catch (e: IOException) {
             if (running) log("connection from ${client.inetAddress.hostAddress} failed: ${e.message}")
         } finally {
+            clients.remove(client)
             connection?.close() ?: runCatching { client.close() }
         }
+    }
+
+    private fun readHeaderLine(input: InputStream): String? {
+        val sb = StringBuilder()
+        while (sb.length < MAX_HEADER_LINE_BYTES) {
+            val b = input.read()
+            if (b < 0) return if (sb.isEmpty()) null else sb.toString()
+            if (b == '\n'.code) return sb.toString().trimEnd('\r')
+            sb.append(b.toChar())
+        }
+        throw IOException("HTTP header line too long")
     }
 
     override fun close() {
         running = false
         handlers.clear()
         runCatching { socket.close() }
+        clients.toList().forEach { runCatching { it.close() } }
         acceptor.join(1_000)
     }
 
     private companion object {
         const val HEADER_TIMEOUT_MILLIS = 5_000
+        const val MAX_HEADER_LINE_BYTES = 8 * 1024
+        const val MAX_HEADER_LINES = 64
         val TOKEN_PATH = Regex("""/stream/([A-Za-z0-9]+)\.wav""")
     }
 }

@@ -1,5 +1,8 @@
 // AGP 9 provides Kotlin support built in; applying org.jetbrains.kotlin.android
 // on top of it is an error. The Compose compiler is still a separate plugin.
+import com.android.build.api.artifact.SingleArtifact
+import java.util.zip.ZipFile
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -148,9 +151,64 @@ val copyPrivacyPolicy = tasks.register<CopyPrivacyPolicy>("copyPrivacyPolicy") {
     policy.set(rootProject.layout.projectDirectory.file("PRIVACY.md"))
 }
 
+/**
+ * Fails the build if Play's release bundle carries any `foss`-only code,
+ * manifest declaration, resource string, or Sponsor link.
+ */
+abstract class CheckPlayReleasePolicy : DefaultTask() {
+    @get:InputFile
+    abstract val bundle: RegularFileProperty
+
+    @TaskAction
+    fun verify() {
+        val hits = mutableListOf<String>()
+        ZipFile(bundle.get().asFile).use { zip ->
+            val entries = zip.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
+                val name = entry.name
+                val checkable = (name.startsWith("base/dex/") ||
+                    name.startsWith("base/manifest/") ||
+                    name.startsWith("base/res/") ||
+                    name == "base/resources.pb") &&
+                    name != "base/res/raw/privacy_policy.md"
+                if (!checkable) continue
+                val text = zip.getInputStream(entry).use { it.readBytes().toString(Charsets.ISO_8859_1) }
+                FORBIDDEN_PLAY_TOKENS.forEach { token ->
+                    if (text.contains(token, ignoreCase = true)) {
+                        hits += "$name matches '$token'"
+                    }
+                }
+            }
+        }
+        if (hits.isNotEmpty()) {
+            throw GradleException("Play bundle policy check failed:\n" + hits.joinToString("\n"))
+        }
+    }
+
+    private companion object {
+        // Avoid bare "accessibilityservice": Compose UI reads AccessibilityServiceInfo for TalkBack.
+        val FORBIDDEN_PLAY_TOKENS = listOf(
+            "project_media",
+            "shizuku",
+            "accessibilityservice;",
+            "volumekeyaccessibility",
+            "bind_accessibility_service",
+            "github.com/sponsors",
+        )
+    }
+}
+
+val checkPlayReleasePolicy = tasks.register<CheckPlayReleasePolicy>("checkPlayReleasePolicy")
+
 androidComponents {
     onVariants { variant ->
         variant.sources.res?.addGeneratedSourceDirectory(copyPrivacyPolicy, CopyPrivacyPolicy::resources)
+        if (variant.name == "playRelease") {
+            checkPlayReleasePolicy.configure {
+                bundle.set(variant.artifacts.get(SingleArtifact.BUNDLE))
+            }
+        }
     }
 }
 

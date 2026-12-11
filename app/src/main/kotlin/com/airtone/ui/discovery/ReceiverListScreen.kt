@@ -40,7 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,7 +107,8 @@ fun ReceiverListScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                 )
             } else if (!sessionState.isActive &&
-                state is DiscoveryUiState.Receivers && state.receivers.isNotEmpty()
+                state is DiscoveryUiState.Receivers &&
+                (state.receivers.isNotEmpty() || sessionState.receivers.isNotEmpty())
             ) {
                 Hint()
             }
@@ -122,7 +123,9 @@ fun ReceiverListScreen(
 
                     is DiscoveryUiState.Failed -> CenteredMessage(state.message)
 
-                    is DiscoveryUiState.Receivers -> if (state.receivers.isEmpty()) {
+                    is DiscoveryUiState.Receivers -> if (
+                        state.receivers.isEmpty() && sessionState.receivers.isEmpty()
+                    ) {
                         EmptyState()
                     } else {
                         // Fill the box, or a short list leaves most of the screen dead to the pull.
@@ -154,7 +157,7 @@ private fun Hint() {
 /** Rings round a speaker, pulsing while the first search runs, then the usual fixes. */
 @Composable
 private fun EmptyState() {
-    var patient by remember { mutableStateOf(true) }
+    var patient by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         delay(SEARCH_PATIENCE_SECONDS * 1000L)
         patient = false

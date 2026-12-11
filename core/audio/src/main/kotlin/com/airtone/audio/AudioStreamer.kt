@@ -9,9 +9,9 @@ import com.airtone.protocol.SinkGroup
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
-import kotlin.math.roundToInt
 
 /**
  * Moves captured audio to the receiver: read, resample, convert, packetise.
@@ -75,12 +75,22 @@ class AudioStreamer(
 
     fun start() {
         check(!running) { "already started" }
-        running = true
         record.startRecording()
+        check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+            "AudioRecord failed to start recording"
+        }
+        running = true
         worker = thread(name = "airtone-audio") {
             // Or a busy UI causes dropouts.
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-            runCatching { loop() }.onFailure { if (running) onError(it) }
+            try {
+                runCatching { loop() }.onFailure { if (running) onError(it) }
+            } finally {
+                // Free record + native resampler after loop exits so stop() cannot src_delete mid-process.
+                nextRecord.getAndSet(null)?.let(::release)
+                release(record)
+                runCatching { resampler.close() }
+            }
         }
         log(
             "streaming ${captureSampleRate}Hz -> ${outputSampleRate}Hz, ratio $nominalRatio, " +
@@ -115,14 +125,21 @@ class AudioStreamer(
     }
 
     fun stop() {
+        val wasRunning = running
         running = false
-        nextRecord.getAndSet(null)?.let(::release)
         group.leaveAll()
-        // Can be the worker itself, by way of onError.
-        worker?.takeIf { it != Thread.currentThread() }?.join(2_000)
+        // Stop record before joining: READ_BLOCKING stalls while a single-app capture is quiet.
+        runCatching { record.stop() }
+        val thread = worker
         worker = null
-        release(record)
-        runCatching { resampler.close() }
+        if (thread != null) {
+            // Can be the worker itself, by way of onError.
+            if (thread != Thread.currentThread()) thread.join(2_000)
+        } else if (!wasRunning) {
+            nextRecord.getAndSet(null)?.let(::release)
+            release(record)
+            runCatching { resampler.close() }
+        }
     }
 
     private fun loop() {
@@ -134,11 +151,12 @@ class AudioStreamer(
             val read = record.read(
                 captureBuffer, 0, captureBuffer.size, AudioRecord.READ_BLOCKING,
             )
+            if (!running) return
 
             // Negative is terminal (usually a newer MediaProjection revoked
             // ours): retrying would spin forever.
             if (read < 0) {
-                if (running) onError(IllegalStateException(describeReadError(read)))
+                onError(IllegalStateException(describeReadError(read)))
                 return
             }
             if (read == 0) continue
@@ -146,7 +164,7 @@ class AudioStreamer(
             val framesRead = read / channels
             framesCaptured += framesRead
             inputFramesTotal += framesRead
-            reportLevel(read)
+            scrubAndReportLevel(read)
 
             outputFramesTotal += processResampledChunk(
                 captureBuffer = captureBuffer,
@@ -198,6 +216,7 @@ class AudioStreamer(
             lastDriftLogNanos = now
             log(
                 "drift %+.1f ppm, error %+.1f ms, correction %+.1f ms total".format(
+                    Locale.US,
                     drift.correctionPpm, drift.errorMillis, drift.accumulatedCorrectionMillis,
                 ),
             )
@@ -206,6 +225,7 @@ class AudioStreamer(
 
     private var lastDriftNanos = 0L
     private var lastDriftLogNanos = 0L
+    private var lastReportedPresent: Boolean? = null
 
     /** Peak of the current reporting window, for the stats view. */
     @Volatile
@@ -213,14 +233,19 @@ class AudioStreamer(
         private set
 
     /**
-     * Periodic peak of the captured mix. Zero means nothing was captured (or the
-     * app opts out of capture); a level with a silent speaker points at the
-     * protocol instead.
+     * Zeroes non-finite samples so one bad float from an app cannot poison the
+     * resampler filter or crash conversion, and logs transitions between silence
+     * and audio (avoiding periodic disk log writes from the audio thread).
      */
-    private fun reportLevel(samples: Int) {
+    private fun scrubAndReportLevel(samples: Int) {
         var peak = 0f
         for (i in 0 until samples) {
-            val magnitude = kotlin.math.abs(captureBuffer[i])
+            val s = captureBuffer[i]
+            if (!s.isFinite()) {
+                captureBuffer[i] = 0f
+                continue
+            }
+            val magnitude = kotlin.math.abs(s)
             if (magnitude > peak) peak = magnitude
         }
         if (peak > windowPeak) windowPeak = peak
@@ -230,13 +255,18 @@ class AudioStreamer(
         if (now - lastLevelReportNanos < LEVEL_REPORT_INTERVAL_NANOS) return
         lastLevelReportNanos = now
 
-        log(
-            "capture peak %.4f (%s), %d frames captured".format(
-                windowPeak,
-                if (windowPeak < 1e-6f) "SILENT" else "audio present",
-                framesCaptured,
-            ),
-        )
+        val present = windowPeak >= 1e-6f
+        if (present != lastReportedPresent) {
+            lastReportedPresent = present
+            log(
+                "capture peak %.4f (%s), %d frames captured".format(
+                    Locale.US,
+                    windowPeak,
+                    if (present) "audio present" else "SILENT",
+                    framesCaptured,
+                ),
+            )
+        }
         windowPeak = 0f
     }
 
@@ -325,7 +355,8 @@ internal class PacketAccumulator(
 
     /** Clamped: the float mix can exceed full scale, and wrapping would click. */
     private fun toPcm16(sample: Float): Short {
-        val scaled = (sample * 32767f).roundToInt()
-        return scaled.coerceIn(-32768, 32767).toShort()
+        if (!sample.isFinite()) return 0
+        // Math.round clamps extreme/non-finite floats cleanly unlike Float.roundToInt(), which throws.
+        return java.lang.Math.round(sample * 32767f).coerceIn(-32768, 32767).toShort()
     }
 }

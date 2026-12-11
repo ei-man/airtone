@@ -2,6 +2,7 @@ package com.airtone.protocol
 
 import java.io.BufferedInputStream
 import java.io.Closeable
+import java.io.EOFException
 import java.io.IOException
 import java.io.OutputStream
 import java.net.InetSocketAddress
@@ -14,8 +15,8 @@ import kotlin.random.Random
 /** A receiver refused the session because another sender already holds it. */
 class ReceiverBusyException : Exception("Receiver is already streaming from another device")
 
-/** The receiver requires a password, or the one supplied was rejected. */
-class AuthenticationException(message: String) : Exception(message)
+/** The receiver requires a password ([rejected] = false), or the one supplied was rejected ([rejected] = true). */
+class AuthenticationException(message: String, val rejected: Boolean = true) : Exception(message)
 
 /** Any other protocol-level failure. */
 class RaopProtocolException(message: String) : Exception(message)
@@ -67,7 +68,8 @@ class RtspClient(
 
     private var cSeq = 0
     private var session: String? = null
-    private var authorization: String? = null
+    // Recomputed per request from this challenge: RFC 2617 HA2 binds the method and URI.
+    private var digestChallenge: String? = null
 
     /** Our address on the interface that reaches the receiver; used in SDP. */
     lateinit var localAddress: String
@@ -252,10 +254,12 @@ class RtspClient(
         output.flush()
         val response = readResponse()
         log("<-- ${response.status} ${response.reason} (${response.body.size} bytes)")
-        if (response.status !in 200..299) {
-            throw RaopProtocolException("POST $path failed: ${response.status} ${response.reason}")
+        when (response.status) {
+            in 200..299 -> return response.body
+            401 -> throw AuthenticationException("Pairing authentication failed", rejected = password != null)
+            453 -> throw ReceiverBusyException()
+            else -> throw RaopProtocolException("POST $path failed: ${response.status} ${response.reason}")
         }
-        return response.body
     }
 
     /** Everything from here on is framed and encrypted; see [HapOutputStream]. */
@@ -320,17 +324,18 @@ class RtspClient(
         // A 401 carries the challenge we need to build credentials; retry once.
         if (response.status == 401) {
             val challenge = response.header("WWW-Authenticate")
-                ?: throw AuthenticationException("Receiver requires a password")
-            val secret = password
-                ?: throw AuthenticationException("This receiver requires a password")
+                ?: throw AuthenticationException("Receiver requires a password", rejected = false)
+            if (password == null) {
+                throw AuthenticationException("This receiver requires a password", rejected = false)
+            }
 
-            authorization = buildDigestAuthorization(challenge, method, uri, secret)
+            digestChallenge = challenge
             response = send(method, uri, headers, body)
         }
 
         when (response.status) {
             in 200..299 -> return response
-            401 -> throw AuthenticationException("Password rejected by receiver")
+            401 -> throw AuthenticationException("Password rejected by receiver", rejected = true)
             // The canonical RAOP "someone else is streaming to me" reply.
             453 -> throw ReceiverBusyException()
             else -> throw RaopProtocolException(
@@ -354,7 +359,11 @@ class RtspClient(
             put("DACP-ID", clientInstance)
             put("Active-Remote", activeRemote)
             session?.let { put("Session", it) }
-            authorization?.let { put("Authorization", it) }
+            digestChallenge?.let { challenge ->
+                password?.let { secret ->
+                    put("Authorization", buildDigestAuthorization(challenge, method, uri, secret))
+                }
+            }
             body?.let { put("Content-Length", it.size.toString()) }
             putAll(headers)
         }
@@ -417,7 +426,7 @@ class RtspClient(
     private fun readResponse(): RtspResponse {
         val statusLine = readLine() ?: run {
             closedByReceiver = true
-            throw RaopProtocolException("Receiver closed the connection")
+            throw EOFException("Receiver closed the connection")
         }
         val parts = statusLine.split(' ', limit = 3)
         // AirPlay 2 pairing is HTTP/1.1 on the same connection.
@@ -429,7 +438,10 @@ class RtspClient(
 
         val headers = mutableMapOf<String, String>()
         while (true) {
-            val line = readLine() ?: break
+            val line = readLine() ?: run {
+                closedByReceiver = true
+                throw EOFException("Truncated RTSP headers")
+            }
             if (line.isEmpty()) break
             val separator = line.indexOf(':')
             if (separator > 0) {
@@ -439,11 +451,17 @@ class RtspClient(
         }
 
         val length = headers["content-length"]?.toIntOrNull() ?: 0
+        if (length < 0 || length > MAX_BODY_BYTES) {
+            throw RaopProtocolException("Invalid Content-Length: $length")
+        }
         val body = ByteArray(length)
         var read = 0
         while (read < length) {
             val n = input.read(body, read, length - read)
-            if (n < 0) throw RaopProtocolException("Truncated response body")
+            if (n < 0) {
+                closedByReceiver = true
+                throw EOFException("Truncated response body")
+            }
             read += n
         }
 
@@ -482,6 +500,7 @@ class RtspClient(
         private const val REPLY_MATCH_BUDGET_NANOS = 10_000_000_000L
 
         private const val TEARDOWN_TIMEOUT_MILLIS = 2_000
+        private const val MAX_BODY_BYTES = 4 * 1024 * 1024
     }
 }
 
@@ -497,7 +516,7 @@ internal fun buildDigestAuthorization(
     username: String = "iTunes",
 ): String {
     fun field(name: String): String =
-        Regex("""$name\s*=\s*"([^"]*)"""").find(challenge)?.groupValues?.get(1)
+        Regex("""\b$name\s*=\s*"([^"]*)"""", RegexOption.IGNORE_CASE).find(challenge)?.groupValues?.get(1)
             ?: throw AuthenticationException("Malformed authentication challenge: missing $name")
 
     val realm = field("realm")

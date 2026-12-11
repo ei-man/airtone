@@ -57,6 +57,8 @@ class RemoteVolumeSession(
         override fun onAdjustVolume(direction: Int) {
             if (direction == 0) return
             onGroupDelta(direction * LEVEL_PER_STEP)
+            // Keep Android's volume bar locked to the real group mean when speakers hit 0 or 100.
+            setCurrentVolume(currentSteps)
         }
     }
 

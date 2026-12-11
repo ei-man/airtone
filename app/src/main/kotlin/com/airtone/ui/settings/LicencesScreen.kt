@@ -25,7 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -94,7 +94,8 @@ private val libraries = listOf(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LicencesScreen(onBack: () -> Unit) {
-    var open by remember { mutableStateOf<OpenSourceLibrary?>(null) }
+    var openName by rememberSaveable { mutableStateOf<String?>(null) }
+    val open = openName?.let { name -> libraries.firstOrNull { it.name == name } }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -110,7 +111,7 @@ fun LicencesScreen(onBack: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize().padding(insets)) {
             items(libraries) { library ->
                 ListItem(
-                    modifier = Modifier.clickable { open = library },
+                    modifier = Modifier.clickable { openName = library.name },
                     headlineContent = { Text(library.name) },
                     supportingContent = { Text("${library.notice}\n${library.licence}") },
                 )
@@ -126,7 +127,7 @@ fun LicencesScreen(onBack: () -> Unit) {
             }
         }
     }
-    open?.let { LicenceDialog(it, onDismiss = { open = null }) }
+    open?.let { LicenceDialog(it, onDismiss = { openName = null }) }
 }
 
 @Composable

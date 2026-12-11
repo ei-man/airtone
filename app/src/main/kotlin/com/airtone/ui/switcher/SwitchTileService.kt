@@ -16,8 +16,14 @@ import com.airtone.model.Receiver
 import com.airtone.model.SessionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -46,7 +52,8 @@ class SwitchTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
-        val listening = CoroutineScope(Dispatchers.Main.immediate)
+        scope?.cancel()
+        val listening = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scope = listening
         val container = (application as AirToneApplication).container
         container.reportTile(true)
@@ -56,15 +63,23 @@ class SwitchTileService : TileService() {
                 render(it)
             }
         }
-        // An mDNS listener while the shade is open, as the picker has.
+        // Only discover while one speaker is playing: multi-speaker or idle taps always open the picker.
+        @OptIn(ExperimentalCoroutinesApi::class)
         listening.launch {
-            container.discovery.receivers.collectLatest { receivers = it }
+            container.streaming.state
+                .map { it.activeReceivers.size == 1 }
+                .distinctUntilChanged()
+                .flatMapLatest { singleActive ->
+                    if (singleActive) container.discovery.receivers else flowOf(emptyList())
+                }
+                .collectLatest { receivers = it }
         }
     }
 
     override fun onStopListening() {
         scope?.cancel()
         scope = null
+        receivers = emptyList()
         super.onStopListening()
     }
 
@@ -90,7 +105,7 @@ class SwitchTileService : TileService() {
     /** The only speaker in sight is the one playing. */
     private fun playingToTheOnlySpeaker(): Boolean {
         val only = receivers.singleOrNull() ?: return false
-        return session.activeReceivers.singleOrNull()?.receiver?.id == only.id
+        return session.activeReceivers.singleOrNull()?.receiver?.sameSpeakerAs(only) == true
     }
 
     override fun onClick() {

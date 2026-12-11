@@ -18,5 +18,6 @@ tasks.register("releaseChecks") {
         ":native:lintDebug",
         ":app:assembleFossRelease",
         ":app:bundlePlayRelease",
+        ":app:checkPlayReleasePolicy",
     )
 }

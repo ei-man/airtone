@@ -84,7 +84,8 @@ object RaopPackets {
             (packet[1].toInt() and 0x7F) == PAYLOAD_TIMING_REQUEST
 
     fun isResendRequest(packet: ByteArray, length: Int): Boolean =
-        length >= 4 && (packet[1].toInt() and 0x7F) == PAYLOAD_RESEND_REQUEST
+        // Need 6 bytes so resendFirstSequence(packet) at offset 4..5 cannot overrun a short datagram.
+        length >= 6 && (packet[1].toInt() and 0x7F) == PAYLOAD_RESEND_REQUEST
 
     fun resendFirstSequence(packet: ByteArray): Int = readShort(packet, 4)
 

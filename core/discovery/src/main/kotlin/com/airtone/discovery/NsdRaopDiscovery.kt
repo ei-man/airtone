@@ -55,8 +55,9 @@ class NsdRaopDiscovery(
     /** Cuts the wait between probe rounds short. */
     private val probeNow = Channel<Unit>(Channel.CONFLATED)
 
-    /** Counts probe rounds, so [refresh] knows one ran. */
-    private val rounds = MutableStateFlow(0L)
+    /** Counts started and completed probe rounds, so [refresh] waits for a fresh round. */
+    private val startedRounds = MutableStateFlow(0L)
+    private val completedRounds = MutableStateFlow(0L)
 
     override val receivers: Flow<List<Receiver>> = callbackFlow {
         // Every callback, coroutine and change to `found` runs here, one at a
@@ -77,16 +78,20 @@ class NsdRaopDiscovery(
             trySend(found.values.sortedBy { it.displayName.lowercase() })
         }
 
-        fun stopTracking(serviceName: String) {
-            serviceCallbacks.remove(serviceName)?.let { callback ->
-                // Throws if the service already went away on its own.
-                runCatching { nsdManager.unregisterServiceInfoCallback(callback) }
-            }
+        fun evictUnreachable(serviceName: String) {
             liveness.forget(serviceName)
             if (found.remove(serviceName) != null) {
                 log("removed $serviceName")
                 publish()
             }
+        }
+
+        fun stopTracking(serviceName: String) {
+            serviceCallbacks.remove(serviceName)?.let { callback ->
+                // Throws if the service already went away on its own.
+                runCatching { nsdManager.unregisterServiceInfoCallback(callback) }
+            }
+            evictUnreachable(serviceName)
         }
 
         fun track(service: NsdServiceInfo) {
@@ -95,6 +100,7 @@ class NsdRaopDiscovery(
 
             val callback = object : NsdManager.ServiceInfoCallback {
                 override fun onServiceUpdated(info: NsdServiceInfo) {
+                    if (closed) return
                     val receiver = info.toReceiver()
                     if (receiver == null) {
                         log("ignoring $serviceName: no usable address or port")
@@ -128,19 +134,30 @@ class NsdRaopDiscovery(
         // Replaced on every start: a listener that failed to start is done with.
         var discoveryListener: NsdManager.DiscoveryListener? = null
         var retryJob: Job? = null
+        lateinit var startDiscovery: () -> Unit
 
-        fun startDiscovery() {
+        fun scheduleRetry() {
+            retryJob?.cancel()
+            retryJob = launch(stateDispatcher) {
+                delay(START_RETRY_MILLIS)
+                if (!closed) startDiscovery()
+            }
+        }
+
+        startDiscovery = {
             val listener = object : NsdManager.DiscoveryListener {
                 override fun onDiscoveryStarted(serviceType: String) {
                     log("discovery started for $serviceType")
                 }
 
                 override fun onServiceFound(service: NsdServiceInfo) {
-                    executor.execute { track(service) }
+                    if (closed || discoveryListener !== this) return
+                    track(service)
                 }
 
                 override fun onServiceLost(service: NsdServiceInfo) {
-                    executor.execute { stopTracking(service.serviceName) }
+                    if (closed || discoveryListener !== this) return
+                    stopTracking(service.serviceName)
                 }
 
                 override fun onDiscoveryStopped(serviceType: String) {
@@ -155,11 +172,7 @@ class NsdRaopDiscovery(
                     log("could not start discovery (error $errorCode); retrying")
                     if (closed || discoveryListener !== this) return
                     discoveryListener = null
-                    retryJob?.cancel()
-                    retryJob = launch(stateDispatcher) {
-                        delay(START_RETRY_MILLIS)
-                        if (!closed) startDiscovery()
-                    }
+                    scheduleRetry()
                 }
 
                 override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
@@ -169,13 +182,19 @@ class NsdRaopDiscovery(
             discoveryListener = listener
 
             // Null Network means all networks; the only overload taking an Executor.
-            nsdManager.discoverServices(
-                ReceiverDiscovery.RAOP_SERVICE_TYPE,
-                NsdManager.PROTOCOL_DNS_SD,
-                null as Network?,
-                executor,
-                listener,
-            )
+            runCatching {
+                nsdManager.discoverServices(
+                    ReceiverDiscovery.RAOP_SERVICE_TYPE,
+                    NsdManager.PROTOCOL_DNS_SD,
+                    null as Network?,
+                    executor,
+                    listener,
+                )
+            }.onFailure {
+                log("discoverServices threw (${it.message}); retrying")
+                if (discoveryListener === listener) discoveryListener = null
+                scheduleRetry()
+            }
         }
 
         fun restartDiscovery() {
@@ -202,31 +221,39 @@ class NsdRaopDiscovery(
                     true
                 } ?: false
 
+                val roundStartNanos = System.nanoTime()
                 if (manual) restartDiscovery()
+                startedRounds.value++
 
                 val candidates = found.values.toList()
                 if (candidates.isNotEmpty()) {
                     // Probed concurrently so several offline speakers fit well inside REFRESH_TIMEOUT_MILLIS.
                     val results = coroutineScope {
                         candidates.map { candidate ->
-                            async { candidate.id to probe.isReachable(candidate) }
+                            async { candidate to probe.isReachable(candidate) }
                         }.awaitAll()
                     }
 
                     var unreachableCount = 0
-                    for ((id, reachable) in results) {
+                    for ((candidate, reachable) in results) {
                         if (!reachable) unreachableCount++
-                        if (liveness.record(id, reachable)) {
-                            log("$id failed $failuresBeforeRemoval probes, dropping")
-                            stopTracking(id)
+                        // Skip recording if a fresh update arrived while the TCP probe was in flight.
+                        if (found[candidate.id] !== candidate) continue
+                        if (liveness.record(candidate.id, reachable)) {
+                            log("${candidate.id} failed $failuresBeforeRemoval probes, dropping")
+                            // Keep ServiceInfoCallback registered: Android's DiscoveryListener caches
+                            // dead PTR records for 75 min and won't re-fire onServiceFound on power-on.
+                            evictUnreachable(candidate.id)
                         }
                     }
                     log("probed ${results.size}, unreachable $unreachableCount")
-                } else if (manual) {
-                    delay(RESCAN_SETTLE_MILLIS)
                 }
-                // Even with nothing to probe, so a refresh doesn't wait out its timeout.
-                rounds.value++
+                if (manual) {
+                    val elapsedMillis = (System.nanoTime() - roundStartNanos) / 1_000_000L
+                    val remaining = RESCAN_SETTLE_MILLIS - elapsedMillis
+                    if (remaining > 0) delay(remaining)
+                }
+                completedRounds.value++
             }
         }
 
@@ -250,11 +277,12 @@ class NsdRaopDiscovery(
         .conflate()
         .distinctUntilChanged()
         // One platform discovery however many screens collect it; replay = 1
-        // gives a new one the current list at once.
+        // gives a new one the current list at once, expiring immediately on idle
+        // so background reconnects do not read a stale pre-sleep IP.
         .shareIn(
             scope = sharingScope,
             // Survives a configuration change or a hop between screens.
-            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000),
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000, replayExpirationMillis = 0),
             replay = 1,
         )
 
@@ -263,10 +291,10 @@ class NsdRaopDiscovery(
      * arrivals and departed speakers both catch up right away.
      */
     override suspend fun refresh() {
-        val before = rounds.value
+        val target = startedRounds.value + 1
         probeNow.trySend(Unit)
         withTimeoutOrNull(ReceiverDiscovery.REFRESH_TIMEOUT_MILLIS) {
-            rounds.first { it != before }
+            completedRounds.first { it >= target }
         }
     }
 

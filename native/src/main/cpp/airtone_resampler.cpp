@@ -3,12 +3,22 @@
 
 #include <jni.h>
 #include <android/log.h>
+#include <cstdint>
 #include <new>
 
 #include "samplerate.h"
 
 #define LOG_TAG "AirTone/resampler"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+namespace {
+
+struct ResamplerCtx {
+    SRC_STATE *state = nullptr;
+    int channels = 0;
+};
+
+} // namespace
 
 extern "C" {
 
@@ -17,6 +27,7 @@ extern "C" {
 //          converters (linear, zero-order-hold) are deliberately unreachable.
 JNIEXPORT jlong JNICALL
 Java_com_airtone_dsp_Resampler_nativeCreate(JNIEnv *, jobject, jint channels, jint quality) {
+    if (channels <= 0) return 0;
     int converter;
     switch (quality) {
         case 0: converter = SRC_SINC_BEST_QUALITY; break;
@@ -33,7 +44,12 @@ Java_com_airtone_dsp_Resampler_nativeCreate(JNIEnv *, jobject, jint channels, ji
         LOGE("src_new failed: %s", src_strerror(error));
         return 0;
     }
-    return reinterpret_cast<jlong>(state);
+    auto *ctx = new(std::nothrow) ResamplerCtx{state, channels};
+    if (ctx == nullptr) {
+        src_delete(state);
+        return 0;
+    }
+    return reinterpret_cast<jlong>(ctx);
 }
 
 // Processes interleaved float frames. Returns input frames consumed in the
@@ -45,12 +61,17 @@ Java_com_airtone_dsp_Resampler_nativeProcess(
         jobject outBuf, jint outFrameCapacity,
         jdouble ratio, jboolean endOfInput) {
 
-    auto *state = reinterpret_cast<SRC_STATE *>(handle);
-    if (state == nullptr) return -1;
+    auto *ctx = reinterpret_cast<ResamplerCtx *>(handle);
+    if (ctx == nullptr || ctx->state == nullptr) return -1;
+    if (inFrames < 0 || outFrameCapacity < 0) return -1;
 
     auto *in = static_cast<float *>(env->GetDirectBufferAddress(inBuf));
     auto *out = static_cast<float *>(env->GetDirectBufferAddress(outBuf));
     if (in == nullptr || out == nullptr) return -1;
+
+    const jlong bytesPerFrame = static_cast<jlong>(ctx->channels) * static_cast<jlong>(sizeof(float));
+    if (env->GetDirectBufferCapacity(inBuf) < static_cast<jlong>(inFrames) * bytesPerFrame) return -1;
+    if (env->GetDirectBufferCapacity(outBuf) < static_cast<jlong>(outFrameCapacity) * bytesPerFrame) return -1;
 
     SRC_DATA data{};
     data.data_in = in;
@@ -60,7 +81,7 @@ Java_com_airtone_dsp_Resampler_nativeProcess(
     data.end_of_input = endOfInput ? 1 : 0;
     data.src_ratio = ratio;
 
-    const int error = src_process(state, &data);
+    const int error = src_process(ctx->state, &data);
     if (error != 0) {
         LOGE("src_process failed: %s", src_strerror(error));
         return -1;
@@ -72,8 +93,10 @@ Java_com_airtone_dsp_Resampler_nativeProcess(
 
 JNIEXPORT void JNICALL
 Java_com_airtone_dsp_Resampler_nativeDestroy(JNIEnv *, jobject, jlong handle) {
-    auto *state = reinterpret_cast<SRC_STATE *>(handle);
-    if (state != nullptr) src_delete(state);
+    auto *ctx = reinterpret_cast<ResamplerCtx *>(handle);
+    if (ctx == nullptr) return;
+    if (ctx->state != nullptr) src_delete(ctx->state);
+    delete ctx;
 }
 
 } // extern "C"

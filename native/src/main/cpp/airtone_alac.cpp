@@ -44,7 +44,7 @@ Java_com_airtone_dsp_AlacEncoder_nativeCreate(
         JNIEnv *, jobject, jint frameSize, jint sampleRate, jint channels, jint bitDepth) {
 
     const uint32_t flags = formatFlagsForBitDepth(static_cast<uint32_t>(bitDepth));
-    if (flags == 0 || channels <= 0 || frameSize <= 0) {
+    if (flags == 0 || sampleRate <= 0 || channels <= 0 || channels > kALACMaxChannels || frameSize <= 0) {
         LOGE("unsupported ALAC params: frameSize=%d rate=%d ch=%d depth=%d",
              frameSize, sampleRate, channels, bitDepth);
         return 0;

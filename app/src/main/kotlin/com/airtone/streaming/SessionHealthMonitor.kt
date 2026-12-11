@@ -2,12 +2,14 @@ package com.airtone.streaming
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiInfo
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import java.util.Locale
 import com.airtone.log.LogCategory
 import com.airtone.log.ProtocolLog
 import com.airtone.model.ReceiverStats
@@ -120,10 +122,10 @@ class SessionHealthMonitor(
                 } else {
                     "batt_used=${startBatteryPercent - reading.batteryPercent}% " +
                         "charge_used=${(reading.microAmpHoursUsed ?: 0L) / 1000}mAh " +
-                        "avg=${reading.milliAmps?.let { "%.0fmA".format(it) } ?: "unknown"} " +
-                        "projected=${reading.percentPerHour?.let { "%.1f%%/h".format(it) } ?: "unknown"} "
+                        "avg=${reading.milliAmps?.let { "%.0fmA".format(Locale.US, it) } ?: "unknown"} " +
+                        "projected=${reading.percentPerHour?.let { "%.1f%%/h".format(Locale.US, it) } ?: "unknown"} "
                 }) +
-                "cpu=%.1f%%_of_one_core ".format(reading.cpuPercentOfOneCore) +
+                "cpu=%.1f%%_of_one_core ".format(Locale.US, reading.cpuPercentOfOneCore) +
                 "thermal=${reading.thermalStatus} " +
                 (current?.let {
                     // Summed, except audio lost: the worst receiver, as in tick().
@@ -135,11 +137,12 @@ class SessionHealthMonitor(
                         "discontinuities=${it.discontinuities} " +
                         "reconnects=${receivers.sumOf { link -> link.reconnects }} " +
                         "audio_lost=%.1fs ".format(
+                            Locale.US,
                             (receivers.maxOfOrNull { link -> link.framesDropped } ?: 0L).toDouble() /
                                 it.sampleRate,
                         ) +
                         (if (receivers.size > 1) "speakers=${receivers.size} " else "") +
-                        "clock_correction=%+.0fms".format(it.clockCorrectionMillis)
+                        "clock_correction=%+.0fms".format(Locale.US, it.clockCorrectionMillis)
                 } ?: "no session counters"),
         )
     }
@@ -168,9 +171,9 @@ class SessionHealthMonitor(
                 append("batt=${reading.batteryPercent}%")
                 append(if (reading.charging) "(charging) " else " ")
                 reading.microAmpHoursUsed?.let { append("used=${it / 1000}mAh ") }
-                reading.milliAmps?.let { append("avg=%.0fmA ".format(it)) }
-                reading.percentPerHour?.let { append("rate=%.1f%%/h ".format(it)) }
-                append("cpu=%.1f%% ".format(reading.cpuPercentOfOneCore))
+                reading.milliAmps?.let { append("avg=%.0fmA ".format(Locale.US, it)) }
+                reading.percentPerHour?.let { append("rate=%.1f%%/h ".format(Locale.US, it)) }
+                append("cpu=%.1f%% ".format(Locale.US, reading.cpuPercentOfOneCore))
                 append("thermal=${reading.thermalStatus} ")
                 append("powersave=${power.isPowerSaveMode} ")
                 reading.wifiRssiDbm?.let { append("rssi=${it}dBm ") }
@@ -182,17 +185,18 @@ class SessionHealthMonitor(
                     append("resend_req=${receivers.sumOf { it.resendRequests }}(+$resendDelta) ")
                     append("resent=${receivers.sumOf { it.packetsResent }} ")
                     append("unrecoverable=${receivers.sumOf { it.resendMisses }} ")
-                    append("drift=%+.1fppm ".format(current.driftPpm))
-                    append("correction=%+.0fms ".format(current.clockCorrectionMillis))
+                    append("drift=%+.1fppm ".format(Locale.US, current.driftPpm))
+                    append("correction=%+.0fms ".format(Locale.US, current.clockCorrectionMillis))
                     append("buffer=${current.bufferOccupancyMillis}/${current.targetLatencyMillis}ms ")
                     // Worst, not mean, so one struggling link stays visible.
-                    append("rtt=${worstRoundTrip(receivers)?.let { "%.0fms".format(it) } ?: "unknown"} ")
+                    append("rtt=${worstRoundTrip(receivers)?.let { "%.0fms".format(Locale.US, it) } ?: "unknown"} ")
                     append("discontinuities=${current.discontinuities} ")
                     append("reconnects=${receivers.sumOf { it.reconnects }} ")
                     // The largest, not the total: two speakers missing the same
                     // three seconds is a three-second hole.
                     append(
                         "audio_lost=%.1fs".format(
+                            Locale.US,
                             (receivers.maxOfOrNull { it.framesDropped } ?: 0L).toDouble() /
                                 current.sampleRate,
                         ),
@@ -252,8 +256,8 @@ class SessionHealthMonitor(
             milliAmps = used?.takeIf { powerHours > 0 }?.let { it / 1000.0 / powerHours },
             thermalStatus = thermalName(),
             cpuPercentOfOneCore = cpuMillis * 100.0 / wallMillis,
-            wifiRssiDbm = wifi?.rssi?.takeIf { it != WIFI_UNKNOWN_RSSI },
-            wifiLinkSpeedMbps = wifi?.linkSpeed?.takeIf { it > 0 },
+            wifiRssiDbm = wifi?.validRssi(),
+            wifiLinkSpeedMbps = wifi?.validLinkSpeed(),
         )
     }
 
@@ -292,17 +296,28 @@ class SessionHealthMonitor(
     /**
      * Radio conditions from the network's capabilities: RSSI and link speed
      * survive the redaction without location permission. SSID and BSSID don't.
+     * Check every network because `activeNetwork` is the VPN tunnel when one is up.
      */
+    @Suppress("DEPRECATION") // Sampled every 30s; activeNetwork alone hides Wi-Fi behind a VPN.
     private fun wifiInfo(): WifiInfo? = runCatching {
-        val network = connectivity.activeNetwork ?: return null
-        val capabilities = connectivity.getNetworkCapabilities(network) ?: return null
-        if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null
-        capabilities.transportInfo as? WifiInfo
+        val networks: List<Network> = connectivity.allNetworks.takeIf { it.isNotEmpty() }?.toList()
+            ?: listOfNotNull(connectivity.activeNetwork)
+        networks.firstNotNullOfOrNull { network ->
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return@firstNotNullOfOrNull null
+            if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return@firstNotNullOfOrNull null
+            capabilities.transportInfo as? WifiInfo
+        }
     }.getOrNull()
+
+    private fun WifiInfo.validRssi(): Int? = rssi.takeIf { it > WIFI_UNKNOWN_RSSI && it < 0 }
+
+    private fun WifiInfo.validLinkSpeed(): Int? = linkSpeed.takeIf { it > 0 }
 
     private fun describeLink(): String {
         val wifi = wifiInfo() ?: return "wifi=unknown"
-        return "rssi=${wifi.rssi}dBm link=${wifi.linkSpeed}Mbps"
+        val rssi = wifi.validRssi()?.let { "${it}dBm" } ?: "unknown"
+        val speed = wifi.validLinkSpeed()?.let { "${it}Mbps" } ?: "unknown"
+        return "rssi=$rssi link=$speed"
     }
 
     companion object {

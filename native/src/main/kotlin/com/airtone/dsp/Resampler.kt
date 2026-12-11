@@ -30,8 +30,16 @@ class Resampler(
         check(handle != 0L) { "resampler init failed" }
     }
 
-    /** Result of one [process] call, in frames. */
-    data class Progress(val inputFramesUsed: Int, val outputFramesGenerated: Int)
+    /** Result of one [process] call, packed into a Long to avoid audio-thread allocations. */
+    @JvmInline
+    value class Progress internal constructor(private val packed: Long) {
+        constructor(inputFramesUsed: Int, outputFramesGenerated: Int) : this(
+            (inputFramesUsed.toLong() shl 32) or (outputFramesGenerated.toLong() and 0xFFFFFFFFL),
+        )
+
+        val inputFramesUsed: Int get() = (packed ushr 32).toInt()
+        val outputFramesGenerated: Int get() = (packed and 0xFFFFFFFFL).toInt()
+    }
 
     /**
      * Converts interleaved float frames from [input] into [output] at [ratio]
@@ -48,14 +56,15 @@ class Resampler(
     ): Progress {
         check(handle != 0L) { "resampler closed" }
         require(input.isDirect && output.isDirect) { "buffers must be direct" }
+        require(inputFrames >= 0 && outputFrameCapacity >= 0) { "frame counts must be non-negative" }
+        val bytesPerFrame = channels * Float.SIZE_BYTES
+        require(input.capacity() >= inputFrames.toLong() * bytesPerFrame) { "input buffer smaller than inputFrames" }
+        require(output.capacity() >= outputFrameCapacity.toLong() * bytesPerFrame) { "output buffer smaller than capacity" }
         val packed = nativeProcess(
             handle, input, inputFrames, output, outputFrameCapacity, ratio, endOfInput,
         )
         check(packed >= 0) { "resample failed" }
-        return Progress(
-            inputFramesUsed = (packed ushr 32).toInt(),
-            outputFramesGenerated = (packed and 0xFFFFFFFFL).toInt(),
-        )
+        return Progress(packed)
     }
 
     override fun close() {

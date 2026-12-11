@@ -12,10 +12,10 @@
         <item name="android:windowBackground">@color/window_background</item>
     </style>
 
-    <!-- Floats the speaker picker over whatever is on screen. -->
+    <!-- Floats the speaker picker over whatever is on screen; Compose draws its own scrim. -->
     <style name="Theme.AirTone.Dialog" parent="Base.Theme.AirTone.Dialog">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsFloating">true</item>
-        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
     </style>
 </resources>

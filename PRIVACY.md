@@ -22,7 +22,7 @@ The details follow.
 ## What stays on your phone
 
 - Your settings: the speakers you have used, their volumes and any nicknames you give them, and the app you last chose to stream. Android's own backup may include these if you have it switched on.
-- Passwords for speakers that need one, encrypted with a key that never leaves the phone. They are left out of backups.
+- Passwords for speakers that need one (encrypted with a key that never leaves the phone) and one-time prompt flags for this phone. Both are left out of backups.
 - A diagnostic log of connections to your speakers, including their names and network addresses. It holds no audio and no passwords. It never leaves your phone unless you export it yourself from Settings, and it is left out of backups.
 
 Uninstalling AirTone deletes all of it.

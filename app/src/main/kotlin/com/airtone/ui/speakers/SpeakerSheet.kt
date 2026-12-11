@@ -20,13 +20,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -50,9 +51,9 @@ private enum class Page { MAIN, RENAME, OFFSET }
  */
 @Composable
 internal fun SpeakerSheet(receiver: Receiver, controls: SpeakerControls, onDismiss: () -> Unit) {
-    var page by remember { mutableStateOf(Page.MAIN) }
+    var page by rememberSaveable { mutableStateOf(Page.MAIN) }
     // A session fixes the protocol, and makes an offset heard as it moves.
-    val inSession = controls.session.statusFor(receiver.id) != null
+    val inSession = controls.session.statusFor(receiver)?.isLive == true
     val savedOffset = controls.dlnaOffsets[receiver.id] ?: 0
     // A swipe away mid-offset leaves the saved value playing, not the trial one.
     val dismiss = {
@@ -168,7 +169,7 @@ private fun PageRow(icon: Int, title: String, value: String?, onClick: () -> Uni
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -193,7 +194,7 @@ private fun SyncOffsetContent(
     onSave: (Int) -> Unit,
     onCancel: () -> Unit,
 ) {
-    var value by remember { mutableFloatStateOf(millis.toFloat()) }
+    var value by rememberSaveable { mutableFloatStateOf(millis.toFloat()) }
     SheetHeading(R.drawable.ic_line_sync, "Sync offset for ${receiver.displayName}")
     Text(
         "If this speaker sounds behind the others, move the offset left; if it is ahead, move it right.",

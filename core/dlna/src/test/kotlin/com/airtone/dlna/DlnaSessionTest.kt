@@ -38,6 +38,9 @@ class DlnaSessionTest {
         val fetchDone = CountDownLatch(1)
         @Volatile var uri: String? = null
         @Volatile var wanted = 0
+        @Volatile var transportState: String = ""
+        @Volatile var transportStatus: String = ""
+        @Volatile var reportedUri: String? = null
 
         init {
             http.createContext("/AVTransport") { exchange ->
@@ -48,7 +51,19 @@ class DlnaSessionTest {
                     uri = Xml.unescape(Regex("<CurrentURI>(.*?)</CurrentURI>").find(body)!!.groupValues[1])
                 }
                 if (action == "Play") thread { fetch() }
-                val response = "<s:Envelope><s:Body><u:${action}Response/></s:Body></s:Envelope>".toByteArray()
+                val payload = when (action) {
+                    "GetTransportInfo" -> buildString {
+                        if (transportState.isNotEmpty()) {
+                            append("<CurrentTransportState>${Xml.escape(transportState)}</CurrentTransportState>")
+                        }
+                        if (transportStatus.isNotEmpty()) {
+                            append("<CurrentTransportStatus>${Xml.escape(transportStatus)}</CurrentTransportStatus>")
+                        }
+                    }
+                    "GetMediaInfo" -> (reportedUri ?: uri)?.let { "<CurrentURI>${Xml.escape(it)}</CurrentURI>" }.orEmpty()
+                    else -> ""
+                }
+                val response = "<s:Envelope><s:Body><u:${action}Response>$payload</u:${action}Response></s:Body></s:Envelope>".toByteArray()
                 exchange.sendResponseHeaders(200, response.size.toLong())
                 exchange.responseBody.use { it.write(response) }
             }
@@ -157,7 +172,6 @@ class DlnaSessionTest {
         assertEquals(1_000, session.nextTimestamp)
         repeat(3) { session.sendFrames(packet, AudioSink.FRAMES_PER_PACKET, 1_000 + it * 352) }
         assertEquals(1_000 + 3 * 352, session.nextTimestamp)
-        assertEquals(3L, session.packetsSent)
 
         // Nothing but zeros between the header and the audio, and at least the primed amount of them.
         var bytes = ByteArray(0)
@@ -170,6 +184,7 @@ class DlnaSessionTest {
             if (bytes.size - firstAudio >= audioBytes) break
             Thread.sleep(20)
         }
+        assertEquals(3L, session.packetsSent)
         assertEquals("RIFF", String(bytes, 0, 4, Charsets.US_ASCII))
         assertTrue("silence ${firstAudio - 44} bytes", firstAudio - 44 >= session.primeFrames * 4)
         assertEquals(0, (firstAudio - 44) % 4)
@@ -294,6 +309,94 @@ class DlnaSessionTest {
     fun `a renderer that stops fetching and answering is a lost link`() {
         val failures = streamUntilTheRendererLetsGo(answersAfterwards = false)
         assertFalse(failures.single() is ReceiverHungUpException)
+    }
+
+    @Test
+    fun `external takeover ends as hung up without sending Stop`() {
+        renderer.transportState = "PLAYING"
+        renderer.reportedUri = "http://other.local/track.mp3"
+        val failures = streamUntilTheRendererLetsGo(answersAfterwards = true)
+        assertTrue(failures.single() is ReceiverHungUpException)
+        assertFalse("Stop" in renderer.actions)
+    }
+
+    @Test
+    fun `error status from renderer signals link loss instead of hang-up`() {
+        renderer.transportState = "STOPPED"
+        renderer.transportStatus = "ERROR_OCCURRED"
+        val failures = streamUntilTheRendererLetsGo(answersAfterwards = true)
+        assertTrue(failures.isNotEmpty())
+        assertFalse(failures.any { it is ReceiverHungUpException })
+    }
+
+    @Test
+    fun `secondary Range probe past zero does not drop active stream`() {
+        val session = DlnaSession(receiver(), server, 44_100, log)
+        renderer.wanted = Int.MAX_VALUE
+        session.open(groupTimestamp = 0, groupLatencyFrames = 4_410, initialVolumeLevel = 25)
+
+        val target = URL(session.streamUrl)
+        Socket(target.host, target.port).use { probe ->
+            val out = probe.getOutputStream()
+            out.write(
+                "GET ${target.file} HTTP/1.1\r\nHost: ${target.host}:${target.port}\r\nRange: bytes=44-\r\nConnection: close\r\n\r\n"
+                    .toByteArray(),
+            )
+            out.flush()
+            probe.getInputStream().readBytes()
+        }
+
+        val packet = ShortArray(AudioSink.FRAMES_PER_PACKET * 2) { 0x0303 }
+        repeat(4) { session.sendFrames(packet, AudioSink.FRAMES_PER_PACKET, it * 352) }
+        val deadline = System.nanoTime() + 5_000_000_000L
+        var audioFound = false
+        while (System.nanoTime() < deadline) {
+            val fetched = synchronized(renderer.fetched) { renderer.fetched.toByteArray() }
+            if (fetched.size > 44 && (44 until fetched.size).count { fetched[it] == 3.toByte() } >= packet.size * 2 * 4) {
+                audioFound = true
+                break
+            }
+            Thread.sleep(20)
+        }
+        assertTrue("primary fetch stopped after probe", audioFound)
+        assertEquals(1, session.fetches)
+        session.close()
+        assertTrue(renderer.fetchDone.await(2, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `large negative sync offset clamps leading silence to zero`() {
+        val depth = 4_410 - 4_410 % AudioSink.FRAMES_PER_PACKET
+        val session = DlnaSession(receiver(), server, 44_100, log, initialOffsetMillis = -10_000)
+        renderer.wanted = Int.MAX_VALUE
+        session.open(groupTimestamp = 0, groupLatencyFrames = depth, initialVolumeLevel = 25)
+        assertEquals(0, session.primeFrames)
+
+        fun packet(value: Short) = ShortArray(AudioSink.FRAMES_PER_PACKET * 2) { value }
+        fun awaitEnding(value: Byte, bytes: Int): ByteArray {
+            val deadline = System.nanoTime() + 5_000_000_000L
+            while (System.nanoTime() < deadline) {
+                val now = synchronized(renderer.fetched) { renderer.fetched.toByteArray() }
+                if (now.size >= bytes && now.takeLast(bytes).all { it == value }) return now
+                Thread.sleep(10)
+            }
+            throw AssertionError("stream never ended in $bytes bytes of $value")
+        }
+        val packetBytes = AudioSink.FRAMES_PER_PACKET * 4
+
+        session.sendFrames(packet(0x0101), AudioSink.FRAMES_PER_PACKET, 0)
+        val initial = awaitEnding(1, packetBytes)
+        assertEquals("RIFF", String(initial, 0, 4, Charsets.US_ASCII))
+        assertTrue(initial.size < 44 + depth * 4 + packetBytes)
+
+        // Resetting offset to 0 must shift by the clamped depth only, not the unclamped 10s request.
+        session.offsetMillis = 0
+        session.sendFrames(packet(0x0202), AudioSink.FRAMES_PER_PACKET, AudioSink.FRAMES_PER_PACKET)
+        val shifted = awaitEnding(2, packetBytes)
+        assertEquals(depth * 4, shifted.size - initial.size - packetBytes)
+
+        session.close()
+        assertTrue(renderer.fetchDone.await(2, TimeUnit.SECONDS))
     }
 
     /** Fetches the leading silence only, then closes the stream, as one told to play something else does. */

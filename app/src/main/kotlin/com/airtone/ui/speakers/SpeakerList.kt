@@ -47,6 +47,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +87,7 @@ import com.airtone.model.SessionState
 import com.airtone.streaming.StreamingController
 import com.airtone.ui.Segments
 import com.airtone.ui.iconRes
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -101,21 +103,20 @@ fun SpeakerList(
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
 ) {
     val session = controls.session
-    val memberIds = session.receivers.mapTo(HashSet()) { it.receiver.id }
     // From the session: a speaker that stops advertising mid-stream still plays.
     // The discovered copy where there is one, so a rename shows at once.
-    val latest = receivers.associateBy { it.id }
-    val playing = session.activeReceivers.map { latest[it.receiver.id] ?: it.receiver }
-    val refused = session.failedReceivers.map { latest[it.receiver.id] ?: it.receiver }
-    val others = receivers.filter { it.id !in memberIds }
+    val playing = session.activeReceivers.map { mergeWithDiscovered(it.receiver, receivers) }
+    val refused = session.failedReceivers.map { mergeWithDiscovered(it.receiver, receivers) }
+    val others = receivers.filter { candidate -> session.receivers.none { it.receiver.sameSpeakerAs(candidate) } }
 
     // Failures clear themselves. Timed here, so scrolling a row away doesn't
-    // restart its clock.
-    refused.forEach { receiver ->
-        key(receiver.id) {
-            LaunchedEffect(Unit) {
+    // restart its clock; pause while a prompt or sheet is open over the list.
+    session.failedReceivers.forEach { status ->
+        key(status.receiver.id) {
+            LaunchedEffect(status.receiver.id, status.stage, controls.overlayOpen) {
+                if (controls.overlayOpen) return@LaunchedEffect
                 delay(FAILURE_LINGER_SECONDS * 1000L)
-                controls.onRemove(receiver.id)
+                controls.onRemove(status.receiver.id)
             }
         }
     }
@@ -197,10 +198,17 @@ private fun DrawScope.glow(color: Color, shape: Shape, area: Size = size, spread
     }
 }
 
+/** Uses live address/name from discovery while keeping the protocol running in [member]. */
+private fun mergeWithDiscovered(member: Receiver, receivers: List<Receiver>): Receiver {
+    val discovered = receivers.firstOrNull { it.sameSpeakerAs(member) } ?: return member
+    val activeProtocol = member.preferredProtocol ?: member.protocol
+    return if (activeProtocol in discovered.protocols) discovered.withProtocol(activeProtocol) else discovered
+}
+
 /** One speaker's card on its own, as the list draws it. */
 @Composable
 internal fun SpeakerPreview(receiver: Receiver, controls: SpeakerControls) {
-    SpeakerCard(playing = controls.session.statusFor(receiver.id)?.isLive == true) {
+    SpeakerCard(playing = controls.session.statusFor(receiver)?.isLive == true) {
         SpeakerRow(receiver, controls)
     }
 }
@@ -224,7 +232,7 @@ private fun intentFor(
     if (!receiver.isSupported || (groupRate != null && !receiver.canStreamAt(groupRate))) return RowIntent.NONE
 
     val failure = status?.stage as? ReceiverStatus.Stage.Failed
-        ?: (session as? SessionState.Failed)?.takeIf { it.receiver?.id == receiver.id }?.failure
+        ?: (session as? SessionState.Failed)?.takeIf { it.receiver?.sameSpeakerAs(receiver) == true }?.failure
     return when {
         failure?.needsPassword == true -> RowIntent.PASSWORD
         failure?.isBusy == true -> RowIntent.TAKE_BACK
@@ -308,7 +316,7 @@ private fun Separator() {
 private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
     val scheme = MaterialTheme.colorScheme
     val session = controls.session
-    val status = session.statusFor(receiver.id)
+    val status = session.statusFor(receiver)
     val intent = intentFor(receiver, status, session)
     // A receiver at another rate can't join, but plays on its own.
     val groupSampleRate = (session as? SessionState.Active)?.sampleRate
@@ -318,7 +326,7 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
     // The row and its switch are one gesture. Adding a failed receiver retries it.
     val toggle = {
         when {
-            member -> controls.onRemove(receiver.id)
+            member -> controls.onRemove(status.receiver.id)
             intent == RowIntent.PASSWORD -> controls.onEnterPassword(receiver)
             intent == RowIntent.NONE -> Unit
             session.isActive -> controls.onAdd(receiver)
@@ -334,7 +342,7 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
         else -> "Start playing to ${receiver.displayName}"
     }
 
-    var editing by remember { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf(false) }
     if (editing) {
         SpeakerSheet(receiver = receiver, controls = controls, onDismiss = { editing = false })
     }
@@ -342,13 +350,17 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
     val subtitle = subtitleFor(
         receiver = receiver,
         status = status,
+        session = session,
         intent = intent,
         compatible = compatible,
         showTechnicalDetails = controls.showTechnicalDetails,
         now = rememberClock(ticking = (status?.stage as? ReceiverStatus.Stage.Reconnecting)?.givesUpAt != null),
     )
     // Taken over isn't an error: another device has it.
-    val failed = (status?.stage as? ReceiverStatus.Stage.Failed)?.isBusy == false || intent == RowIntent.RETRY
+    val sessionFailed = (session as? SessionState.Failed)?.takeIf { it.receiver?.sameSpeakerAs(receiver) == true }?.failure
+    val failed = (status?.stage as? ReceiverStatus.Stage.Failed)?.isBusy == false ||
+        intent == RowIntent.RETRY ||
+        (sessionFailed != null && !sessionFailed.isBusy)
 
     SpeakerListItem(
         itemModifier = Modifier
@@ -373,7 +385,8 @@ private fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                     // bodyMedium truncates before the sample rate.
                     style = MaterialTheme.typography.bodySmall,
                     color = when {
-                        status != null && !member || !receiver.isSupported -> scheme.error
+                        status != null && !member || !receiver.isSupported ||
+                            (sessionFailed != null && !sessionFailed.isBusy) -> scheme.error
                         else -> scheme.onSurfaceVariant
                     },
                     // A failure says what to do, so it isn't cut short.
@@ -655,15 +668,20 @@ private fun LookTrack(look: Look, active: Boolean, fraction: Float) {
 private fun subtitleFor(
     receiver: Receiver,
     status: ReceiverStatus?,
+    session: SessionState,
     intent: RowIntent,
     compatible: Boolean,
     showTechnicalDetails: Boolean,
     now: Long,
 ): String? {
     val caps = receiver.capabilities
+    val sessionFailed = (session as? SessionState.Failed)
+        ?.takeIf { it.receiver?.sameSpeakerAs(receiver) == true }
+        ?.failure
     val state = when {
         !receiver.isSupported -> receiver.unsupportedReason
         status != null -> memberWord(status, now)
+        sessionFailed != null -> sessionFailed.message
         intent == RowIntent.PASSWORD -> "Needs a password"
         intent == RowIntent.RETRY -> "Didn't connect. Turn it on to try again."
         intent == RowIntent.TAKE_BACK -> "Playing from another device. Tap to play here."
@@ -702,7 +720,11 @@ private fun timeLeft(millis: Long): String {
     val hours = seconds / 3600
     val minutes = seconds % 3600 / 60
     val rest = seconds % 60
-    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, rest) else "%d:%02d".format(minutes, rest)
+    return if (hours > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, rest)
+    } else {
+        String.format(Locale.US, "%d:%02d", minutes, rest)
+    }
 }
 
 /** The `elapsedRealtime` clock, ticking each second while [ticking]. */

@@ -56,4 +56,41 @@ class ReceiverTest {
         assertEquals(Protocol.DLNA, only.protocol)
         assertEquals("One", only.model)
     }
+
+    @Test
+    fun `dual-protocol receiver defaults to dlna when airplay is unsupported`() {
+        val automatic = Receiver(
+            id = "AABBCCDDEEFF@AVR",
+            name = "AVR",
+            host = "10.0.0.4",
+            port = 7000,
+            capabilities = Capabilities(codecs = setOf(AudioCodec.AAC), requiresPassword = true),
+            dlna = renderer,
+            preferredProtocol = null,
+        )
+        assertEquals(Protocol.DLNA, automatic.protocol)
+        assertTrue(automatic.isSupported)
+        assertFalse(automatic.requiresPassword)
+
+        val explicitAirPlay = automatic.withProtocol(Protocol.AIRPLAY)
+        assertEquals(Protocol.AIRPLAY, explicitAirPlay.protocol)
+        assertFalse(explicitAirPlay.isSupported)
+    }
+
+    @Test
+    fun `sameSpeakerAs matches across airplay, dlna-only, and merged instances`() {
+        val merged = airplay(dlna = renderer)
+        val dlnaOnly = Receiver("uuid:1", "Gym", "10.0.0.2", 0, Capabilities(), renderer, Protocol.DLNA)
+        val airPlayOnly = airplay(dlna = null)
+        val otherDlna = dlnaOnly.copy(
+            id = "uuid:2",
+            dlna = renderer.copy(udn = "uuid:2"),
+        )
+
+        assertTrue(merged.sameSpeakerAs(dlnaOnly))
+        assertTrue(dlnaOnly.sameSpeakerAs(merged))
+        assertTrue(merged.sameSpeakerAs(airPlayOnly))
+        assertFalse(airPlayOnly.sameSpeakerAs(dlnaOnly))
+        assertFalse(merged.sameSpeakerAs(otherDlna))
+    }
 }

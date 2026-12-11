@@ -83,8 +83,8 @@ class SwitchReceiverActivity : ComponentActivity() {
                 val receivers by container.discovery.receivers
                     .collectAsStateWithLifecycle(initialValue = emptyList())
 
-                StreamingLaunchHost(onStarted = { if (receivers.size <= 1) finish() }) { launch ->
-                    val controls = speakerControls(launch = launch)
+                StreamingLaunchHost(onStarted = { if (receivers.size == 1) finish() }) { launch ->
+                    val controls = speakerControls(launch = launch, receivers = receivers)
                     val capture = captureSourceControls(launch)
 
                     // Hidden (not finished) while launch sheets or the source picker
@@ -165,9 +165,10 @@ internal fun SwitchPanelContent(
                 controls = controls,
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
             )
-            ScanTrack(scanning = receivers.isEmpty())
+            val hasSpeakers = receivers.isNotEmpty() || controls.session.receivers.isNotEmpty()
+            ScanTrack(scanning = !hasSpeakers)
 
-            if (receivers.isEmpty()) {
+            if (!hasSpeakers) {
                 Text(
                     text = "Looking for speakers…",
                     style = MaterialTheme.typography.bodyMedium,
