@@ -124,7 +124,7 @@ class SpeakerGroup(
     // -- commands, from any thread -------------------------------------------
 
     /** Plays to [receiver] too. A failed one is retried in its place; a live one is left alone. */
-    fun add(receiver: Receiver) = onSerial { addNow(receiver) }
+    fun add(receiver: Receiver) = onSerial { addNow(memberReceiver(receiver)) }
 
     fun remove(id: String) = onSerial {
         speakers.remove(id)?.let(::retire)
@@ -134,8 +134,9 @@ class SpeakerGroup(
 
     /** Plays to [receiver] alone. Adds first: removing first would end the session. */
     fun moveTo(receiver: Receiver) = onSerial {
-        addNow(receiver)
-        speakers.keys.filter { it != receiver.id }.forEach { id -> speakers.remove(id)?.let(::retire) }
+        val target = memberReceiver(receiver)
+        addNow(target)
+        speakers.keys.filter { it != target.id }.forEach { id -> speakers.remove(id)?.let(::retire) }
         publish()
         endIfNoneAlive()
     }
@@ -242,6 +243,10 @@ class SpeakerGroup(
         job.invokeOnCompletion { onSerial { if (closing[id] === job) closing.remove(id) } }
     }
 
+    private fun memberReceiver(candidate: Receiver): Receiver =
+        speakers.values.firstOrNull { it.receiver.sameSpeakerAs(candidate) }
+            ?.receiver?.refreshedFrom(candidate) ?: candidate
+
     private fun addNow(receiver: Receiver) {
         val existing = speakers[receiver.id]
         if (existing != null && existing.stage !is Stage.Failed) return
@@ -342,7 +347,7 @@ class SpeakerGroup(
                 } else {
                     resolve(receiver)
                 }
-                return handshake(resolved, leftAt).also {
+                return handshake(receiver.refreshedFrom(resolved), leftAt).also {
                     log("reconnected to ${receiver.displayName} at ${receiver.host} after $attempt attempt(s)")
                 }
             } catch (e: CancellationException) {
@@ -384,7 +389,7 @@ class SpeakerGroup(
                 throw e
             }
         }
-        receiver = target
+        receiver = target.withNickname(receiver.nickname)
         if (stage is Stage.Reconnecting) reconnects++
         if (leftAt != null) {
             val missed = RtpClock.framesBetween(leftAt, joinedAt)

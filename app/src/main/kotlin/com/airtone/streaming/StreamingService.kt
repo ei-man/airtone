@@ -643,7 +643,6 @@ class StreamingService : Service() {
         withTimeoutOrNull(RESOLVE_TIMEOUT_MILLIS) {
             val match: (List<Receiver>) -> Receiver? = { list ->
                 list.firstOrNull { it.sameSpeakerAs(previous) && previous.protocol in it.protocols }
-                    ?.withProtocol(previous.preferredProtocol)
             }
             val flow = container.discovery.receivers
             match(flow.first()) ?: run {

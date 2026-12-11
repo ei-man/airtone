@@ -45,6 +45,28 @@ import org.junit.Test
  */
 class SpeakerGroupTest {
 
+    @Volatile private var resolved: Receiver? = null
+
+    @Test
+    fun `a DLNA speaker keeps its volume controls and can be removed after AirPlay appears`() {
+        FakeDlnaRenderer().use { renderer ->
+            val start = renderer.receiver.withProtocol(null)
+            speakers.add(start)
+            eventually { stageOf(start) == Stage.Streaming }
+            val merged = start.copy(id = "000000000001@Room", port = 7000, capabilities = fake().receiver.capabilities)
+            resolved = merged
+            speakers.networkLost("roam")
+            eventually { speakers.members.value.single().reconnects == 1 }
+            val member = speakers.members.value.single().receiver
+            assertEquals(start.id, member.id)
+            assertEquals(Protocol.DLNA, member.protocol)
+            levels.value = mapOf(member.id to 23)
+            eventually { renderer.volume == 23 }
+            speakers.remove(member.id)
+            eventually { ended.get() == SessionState.Idle }
+        }
+    }
+
     private val log = ProtocolLog(Files.createTempDirectory("speaker-group-test").toFile())
     private val fakes = mutableListOf<FakeRaopReceiver>()
 
@@ -90,7 +112,7 @@ class SpeakerGroupTest {
                     ).also { it.open(handshake.groupTimestamp(), handshake.groupLatencyFrames, handshake.volumeLevel) }
                 }
             },
-            resolve = { it },
+            resolve = { resolved ?: it },
             explain = { receiver, cause -> Stage.Failed("${receiver.displayName} failed", cause.toString()) },
             reconnectWindow = { window },
             levelOf = { id -> levels.map { it[id] ?: 50 }.distinctUntilChanged() },
@@ -361,12 +383,15 @@ class SpeakerGroupTest {
                 exchange.responseBody.use { it.write(response) }
             }
             http.createContext("/RenderingControl") { exchange ->
-                exchange.requestBody.readBytes()
+                val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
+                volume = Regex("<DesiredVolume>([0-9]+)</DesiredVolume>").find(body)?.groupValues?.get(1)?.toInt()
                 exchange.sendResponseHeaders(200, 0)
                 exchange.responseBody.close()
             }
             http.start()
         }
+
+        @Volatile var volume: Int? = null
 
         private fun fetch() {
             runCatching {
