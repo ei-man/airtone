@@ -1,5 +1,6 @@
 package com.airtone.streaming
 
+import com.airtone.discovery.SsdpDiscovery
 import com.airtone.dlna.DlnaSession
 import com.airtone.dlna.LiveWavServer
 import com.airtone.log.ProtocolLog
@@ -27,9 +28,13 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -48,6 +53,70 @@ import org.junit.Test
 class SpeakerGroupTest {
 
     @Volatile private var resolved: Receiver? = null
+
+    private val log = ProtocolLog(Files.createTempDirectory("speaker-group-test").toFile())
+    private val fakes = mutableListOf<FakeRaopReceiver>()
+
+    private val group = SinkGroup(sampleRate = 44_100, latencyFrames = DEPTH_FRAMES, startTimestamp = Int.MAX_VALUE - 50 * 352)
+
+    @Volatile private var pumping = true
+
+    /** The capture: one packet every 8 ms, near real time at 44.1 kHz. */
+    private val pump = thread(name = "test-pump", isDaemon = true) {
+        val pcm = ShortArray(352 * 2) { (it * 31).toShort() }
+        while (pumping) {
+            group.emit(pcm)
+            Thread.sleep(8)
+        }
+    }
+
+    private val levels = MutableStateFlow<Map<String, Int>>(emptyMap())
+    private val ended = AtomicReference<SessionState?>(null)
+    private var window = ReconnectWindow(60)
+
+    private var wavServer: LiveWavServer? = null
+
+    private val speakers by lazy {
+        SpeakerGroup(
+            group = group,
+            open = { receiver, handshake ->
+                if (receiver.protocol == Protocol.DLNA) {
+                    val server = wavServer ?: LiveWavServer().also { wavServer = it }
+                    DlnaSession(
+                        receiver = receiver,
+                        server = server,
+                        sampleRate = group.sampleRate,
+                        log = log,
+                        onLinkFailure = handshake.onLinkLost,
+                    ).also { it.open(handshake.groupTimestamp(), handshake.groupLatencyFrames, handshake.volumeLevel) }
+                } else {
+                    RaopSession(
+                        receiver = receiver,
+                        log = log,
+                        onLinkFailure = handshake.onLinkLost,
+                        encoderFactory = { UncompressedAlacEncoder() },
+                        linkTimings = LinkTimings(keepAliveIntervalMillis = 100, rtspReadTimeoutMillis = 300),
+                    ).also { it.open(handshake.groupTimestamp(), handshake.groupLatencyFrames, handshake.volumeLevel) }
+                }
+            },
+            resolve = { resolved ?: it },
+            explain = { receiver, cause -> Stage.Failed("${receiver.displayName} failed", cause.toString()) },
+            reconnectWindow = { window },
+            levelOf = { id -> levels.map { it[id] ?: 50 }.distinctUntilChanged() },
+            onEmpty = { ended.set(it) },
+            log = {},
+            now = { System.nanoTime() / 1_000_000 },
+        )
+    }
+
+    @After
+    fun tearDown() {
+        speakers.close { wavServer?.close() }
+        pumping = false
+        pump.join()
+        fakes.forEach { it.close() }
+        log.close()
+    }
 
     @Test
     fun `a busy speaker skips obsolete source names and ends on the latest one`() {
@@ -136,68 +205,33 @@ class SpeakerGroupTest {
         }
     }
 
-    private val log = ProtocolLog(Files.createTempDirectory("speaker-group-test").toFile())
-    private val fakes = mutableListOf<FakeRaopReceiver>()
-
-    private val group = SinkGroup(sampleRate = 44_100, latencyFrames = DEPTH_FRAMES, startTimestamp = Int.MAX_VALUE - 50 * 352)
-
-    @Volatile private var pumping = true
-
-    /** The capture: one packet every 8 ms, near real time at 44.1 kHz. */
-    private val pump = thread(name = "test-pump", isDaemon = true) {
-        val pcm = ShortArray(352 * 2) { (it * 31).toShort() }
-        while (pumping) {
-            group.emit(pcm)
-            Thread.sleep(8)
+    @Test
+    fun `background search stops after the speaker comes back`() = runBlocking {
+        val searching = CountDownLatch(1)
+        val stopped = CountDownLatch(1)
+        val discovery = SsdpDiscovery(search = {
+            searching.countDown()
+            try {
+                awaitCancellation()
+            } finally {
+                stopped.countDown()
+            }
+        })
+        val watcher = launch(Dispatchers.Default) { ReconnectDiscovery(discovery) {}.watch(speakers) }
+        try {
+            val fake = fake()
+            speakers.add(fake.receiver)
+            eventually { stageOf(fake) == Stage.Streaming }
+            fake.answersRtsp = false
+            assertTrue(searching.await(4, TimeUnit.SECONDS))
+            fake.answersRtsp = true
+            eventually { stageOf(fake) == Stage.Streaming }
+            // Discovery stays warm for five seconds after the last subscriber leaves.
+            assertTrue(stopped.await(8, TimeUnit.SECONDS))
+            assertEquals(Stage.Streaming, stageOf(fake))
+        } finally {
+            watcher.cancel()
         }
-    }
-
-    private val levels = MutableStateFlow<Map<String, Int>>(emptyMap())
-    private val ended = AtomicReference<SessionState?>(null)
-    private var window = ReconnectWindow(60)
-
-    private var wavServer: LiveWavServer? = null
-
-    private val speakers by lazy {
-        SpeakerGroup(
-            group = group,
-            open = { receiver, handshake ->
-                if (receiver.protocol == Protocol.DLNA) {
-                    val server = wavServer ?: LiveWavServer().also { wavServer = it }
-                    DlnaSession(
-                        receiver = receiver,
-                        server = server,
-                        sampleRate = group.sampleRate,
-                        log = log,
-                        onLinkFailure = handshake.onLinkLost,
-                    ).also { it.open(handshake.groupTimestamp(), handshake.groupLatencyFrames, handshake.volumeLevel) }
-                } else {
-                    RaopSession(
-                        receiver = receiver,
-                        log = log,
-                        onLinkFailure = handshake.onLinkLost,
-                        encoderFactory = { UncompressedAlacEncoder() },
-                        linkTimings = LinkTimings(keepAliveIntervalMillis = 100, rtspReadTimeoutMillis = 300),
-                    ).also { it.open(handshake.groupTimestamp(), handshake.groupLatencyFrames, handshake.volumeLevel) }
-                }
-            },
-            resolve = { resolved ?: it },
-            explain = { receiver, cause -> Stage.Failed("${receiver.displayName} failed", cause.toString()) },
-            reconnectWindow = { window },
-            levelOf = { id -> levels.map { it[id] ?: 50 }.distinctUntilChanged() },
-            onEmpty = { ended.set(it) },
-            log = {},
-            now = { System.nanoTime() / 1_000_000 },
-        )
-    }
-
-    @After
-    fun tearDown() {
-        speakers.close { wavServer?.close() }
-        pumping = false
-        pump.join()
-        fakes.forEach { it.close() }
-        log.close()
     }
 
     @Test
