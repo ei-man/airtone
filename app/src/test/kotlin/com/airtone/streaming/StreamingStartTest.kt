@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import com.airtone.AirToneApplication
+import com.airtone.capture.CaptureSession
 import com.airtone.capture.CaptureSource
 import com.airtone.model.Capabilities
 import com.airtone.model.Receiver
@@ -12,6 +13,7 @@ import com.airtone.model.SessionState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +26,18 @@ class StreamingStartTest {
     private val app = ApplicationProvider.getApplicationContext<AirToneApplication>().container
     private val controller = app.streaming
     private val speaker = Receiver("room", "Room", "127.0.0.1", 7000, Capabilities())
+
+    @Test
+    fun `a failed live switch keeps the previous source on the speaker display`() {
+        val context = ApplicationProvider.getApplicationContext<AirToneApplication>()
+        val capture = CaptureSession(context, CaptureSource.App(context.packageName)) { _, _ ->
+            throw IllegalStateException("Recording unavailable")
+        }
+        val original = capture.title
+        assertTrue(original != CaptureSource.ALL_AUDIO_LABEL)
+        assertNull(capture.startReplacement(CaptureSource.SystemAudio))
+        assertEquals(original, capture.title)
+    }
 
     @Test
     fun `a missing source cannot replace the selection while starting`() = runBlocking {
