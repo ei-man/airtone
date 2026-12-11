@@ -37,6 +37,19 @@ class RaopSessionTest {
     }
 
     @Test
+    fun `a rejected volume change leaves the last accepted level in effect`() {
+        val fake = fake()
+        val session = session(fake)
+        session.open(START_TIMESTAMP, DEPTH_FRAMES, 30)
+        fake.busy = true
+        session.setVolumeLevel(45)
+        assertEquals(30, session.volumeLevel)
+        fake.busy = false
+        session.setVolumeLevel(45)
+        assertEquals(45, session.volumeLevel)
+    }
+
+    @Test
     fun `a session handshakes in order, primes the buffer and streams`() {
         val fake = fake()
         val session = session(fake)
