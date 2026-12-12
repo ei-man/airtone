@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** One entry in the app picker, with its icon already rasterised. */
@@ -41,21 +42,12 @@ object InstalledApps {
     /** The list from the last [refresh]; null until one finishes. */
     val apps: StateFlow<List<InstalledApp>?> = loaded.asStateFlow()
 
-    /**
-     * Reloads the list off the main thread, so the picker opens with it ready
-     * (a full load takes a noticeable moment). A refresh already running is
-     * enough.
-     */
-    suspend fun refresh(context: Context) {
-        if (!loading.tryLock()) return
-        try {
-            val started = SystemClock.elapsedRealtime()
-            val apps = withContext(Dispatchers.IO) { load(context.applicationContext) }
-            loaded.value = apps
-            Log.i(TAG, "app list: ${apps.size} apps in ${SystemClock.elapsedRealtime() - started} ms")
-        } finally {
-            loading.unlock()
-        }
+    /** A reopened picker must still load if its predecessor was cancelled mid-scan. */
+    suspend fun refresh(context: Context): Unit = loading.withLock {
+        val started = SystemClock.elapsedRealtime()
+        val apps = withContext(Dispatchers.IO) { load(context.applicationContext) }
+        loaded.value = apps
+        Log.i(TAG, "app list: ${apps.size} apps in ${SystemClock.elapsedRealtime() - started} ms")
     }
 
     private fun load(context: Context): List<InstalledApp> {

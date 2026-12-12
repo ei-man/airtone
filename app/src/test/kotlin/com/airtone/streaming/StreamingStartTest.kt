@@ -2,6 +2,8 @@ package com.airtone.streaming
 
 import android.app.Activity
 import android.content.Intent
+import android.content.ContextWrapper
+import com.airtone.capture.InstalledApps
 import androidx.test.core.app.ApplicationProvider
 import com.airtone.AirToneApplication
 import com.airtone.capture.CaptureSession
@@ -10,6 +12,10 @@ import com.airtone.model.Capabilities
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus.Stage
 import com.airtone.model.SessionState
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -26,6 +32,27 @@ class StreamingStartTest {
     private val app = ApplicationProvider.getApplicationContext<AirToneApplication>().container
     private val controller = app.streaming
     private val speaker = Receiver("room", "Room", "127.0.0.1", 7000, Capabilities())
+
+    @Test
+    fun `reopening the picker while its first scan is cancelled still loads the app list`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<AirToneApplication>()
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val slow = object : ContextWrapper(context) {
+            override fun getApplicationContext(): android.content.Context {
+                started.countDown()
+                finish.await(3, TimeUnit.SECONDS)
+                return context
+            }
+        }
+        val first = launch(Dispatchers.Default) { InstalledApps.refresh(slow) }
+        assertTrue(started.await(2, TimeUnit.SECONDS))
+        first.cancel()
+        val second = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { InstalledApps.refresh(context) }
+        finish.countDown()
+        second.join()
+        assertTrue(InstalledApps.apps.value != null)
+    }
 
     @Test
     fun `cancelling a queued start cannot send a stop to its replacement`() {
