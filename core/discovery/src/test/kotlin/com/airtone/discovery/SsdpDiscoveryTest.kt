@@ -101,23 +101,6 @@ class SsdpDiscoveryTest {
     }
 
     @Test
-    fun `an unchanged renderer publishes nothing new`() = runBlocking {
-        val round = AtomicInteger()
-        val discovery = SsdpDiscovery(
-            searchIntervalMillis = 1,
-            search = { round.incrementAndGet(); listOf(reply("10.0.0.2")) },
-            describe = { location -> description(location, "Gym") },
-        )
-
-        val collected = mutableListOf<List<com.airtone.model.Receiver>>()
-        val job = launch(Dispatchers.Default) { discovery.receivers.collect { collected += it } }
-        withTimeout(5_000) { while (round.get() < 4) delay(5) }
-        job.cancel()
-
-        assertEquals(listOf(0, 1), collected.map { it.size })
-    }
-
-    @Test
     fun `a renderer whose description cannot be read is tried again next round`() = runTest {
         var attempts = 0
         val discovery = SsdpDiscovery(

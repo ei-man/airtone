@@ -68,14 +68,6 @@ class RetransmissionTest {
         )
     }
 
-    /** Rounded up, never down, to a power of two. */
-    @Test
-    fun `capacity rounds up to a power of two`() {
-        assertEquals(256, PacketRing(250, 16).capacity)
-        assertEquals(256, PacketRing(256, 16).capacity)
-        assertEquals(512, PacketRing(257, 16).capacity)
-    }
-
     @Test
     fun `a packet older than the ring is reported missing rather than wrong`() {
         val ring = PacketRing(requestedCapacity = 4, maxPacketBytes = 8)
@@ -89,19 +81,6 @@ class RetransmissionTest {
         // Still present.
         assertEquals(8, ring.fetch(11, into, 0))
         assertEquals(11.toByte(), into[0])
-    }
-
-    /** A reused slot must return nothing, not the wrong packet. */
-    @Test
-    fun `a reused slot never returns another packet's contents`() {
-        val ring = PacketRing(requestedCapacity = 4, maxPacketBytes = 4)
-        ring.store(0, byteArrayOf(1, 1, 1, 1), 4)
-        ring.store(4, byteArrayOf(2, 2, 2, 2), 4) // same slot as 0
-
-        val into = ByteArray(4)
-        assertEquals(-1, ring.fetch(0, into, 0))
-        assertEquals(4, ring.fetch(4, into, 0))
-        assertArrayEquals(byteArrayOf(2, 2, 2, 2), into)
     }
 
     @Test

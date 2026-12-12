@@ -38,23 +38,20 @@ class MdnsRaopDiscoveryTest {
     }
 
     @Test
-    fun `a speaker survives a missed round and goes after enough of them`() = slow {
+    fun `a returning speaker stays listed while a silent neighbour disappears`() = slow {
+        val other = kitchen.copy(instance = "112233445566@Study", host = "192.0.2.3")
         val round = AtomicInteger()
-        val lists = discovery(misses = 3) { if (round.getAndIncrement() == 0) listOf(kitchen) else emptyList() }
-            .receivers
-            .take(3)
-            .toList()
+        val lists = discovery(misses = 3) {
+            when (round.getAndIncrement()) {
+                0 -> listOf(kitchen, other)
+                3 -> listOf(kitchen)
+                else -> emptyList()
+            }
+        }.receivers.take(4).toList()
 
-        assertEquals(listOf(0, 1, 0), lists.map { it.size })
-        assertTrue(round.get() >= 4)
-    }
-
-    @Test
-    fun `an unchanged speaker publishes nothing new`() = slow {
-        val round = AtomicInteger()
-        val first = discovery { round.incrementAndGet(); listOf(kitchen) }
-        val lists = first.receivers.take(2).toList()
-        assertEquals(listOf(0, 1), lists.map { it.size })
+        assertEquals(listOf(emptyList(), listOf("Kitchen", "Study"), listOf("Kitchen"), emptyList()),
+            lists.map { receivers -> receivers.map { it.name } })
+        assertTrue(round.get() >= 7)
     }
 
     @Test

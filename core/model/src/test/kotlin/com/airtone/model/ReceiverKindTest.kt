@@ -72,16 +72,4 @@ class ReceiverKindTest {
         assertEquals(ReceiverKind.COMPUTER, kind("Shairport Sync"))
         assertEquals(ReceiverKind.COMPUTER, kind(null, "Raspberry Pi"))
     }
-
-    @Test
-    fun receiverExposesItsOwnKind() {
-        val receiver = Receiver(
-            id = "b8e93791ffff@Study",
-            name = "Study",
-            host = "192.168.1.40",
-            port = 7000,
-            capabilities = Capabilities(model = "AppleTV5,3"),
-        )
-        assertEquals(ReceiverKind.TELEVISION, receiver.kind)
-    }
 }

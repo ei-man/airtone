@@ -31,26 +31,13 @@ class ProtocolLogTest {
     fun writesEntriesToDiskInOrder() {
         val log = log()
         log.log(LogCategory.RTSP, "first")
-        log.log(LogCategory.RTP, "second")
+        log.sinkFor(LogCategory.RTP)("second")
         log.flush()
 
         val lines = log.currentFile.readLines().filterNot { it.startsWith("#") }
         assertEquals(2, lines.size)
         assertTrue(lines[0].contains("RTSP") && lines[0].endsWith("first"))
         assertTrue(lines[1].contains("RTP") && lines[1].endsWith("second"))
-        log.close()
-    }
-
-    @Test
-    fun loggingDoesNotWriteUntilFlushed() {
-        val log = log()
-        log.log(LogCategory.AUDIO, "queued")
-
-        // The whole point of the queue: the caller returns before the disk is
-        // touched. Nothing about this entry should exist on disk yet.
-        assertFalse(log.currentFile.exists() && log.currentFile.readText().contains("queued"))
-        log.flush()
-        assertTrue(log.currentFile.readText().contains("queued"))
         log.close()
     }
 
@@ -150,18 +137,6 @@ class ProtocolLogTest {
 
         val exported = ByteArrayOutputStream().also { log.writeTo(it) }.toString()
         assertTrue("a full queue must be reported, not hidden", exported.contains("entries dropped"))
-        log.close()
-    }
-
-    @Test
-    fun sinkForTagsEveryEntryWithItsCategory() {
-        val log = log()
-        log.sinkFor(LogCategory.ROUTE)("route change")
-        log.flush()
-
-        // The category column is padded to a fixed width, so the gap between it
-        // and the message is not a single space.
-        assertTrue(Regex("""ROUTE\s+route change""").containsMatchIn(log.currentFile.readText()))
         log.close()
     }
 

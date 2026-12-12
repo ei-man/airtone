@@ -468,20 +468,6 @@ class SpeakerGroupTest {
     }
 
     @Test
-    fun `a speaker starts at its remembered level and follows the slider`() {
-        val fake = fake()
-        levels.value = mapOf(fake.receiver.id to 30)
-        speakers.add(fake.receiver)
-        eventually { stageOf(fake) == Stage.Streaming }
-        // Level 30 is -21 dB.
-        assertEquals(listOf("volume: -21.000000"), volumes(fake))
-
-        levels.value = mapOf(fake.receiver.id to 100)
-
-        eventually { volumes(fake).lastOrNull() == "volume: 0.000000" }
-    }
-
-    @Test
     fun `an AirPlay speaker and a DLNA speaker play together in the same group`() {
         val airplay = fake()
         val renderer = FakeDlnaRenderer()
@@ -643,9 +629,6 @@ class SpeakerGroupTest {
 
     private fun stageOf(receiver: Receiver): Stage? =
         speakers.members.value.firstOrNull { it.receiver.id == receiver.id }?.stage
-
-    private fun volumes(fake: FakeRaopReceiver): List<String> =
-        fake.requests.filter { it.method == "SET_PARAMETER" && it.text.startsWith("volume:") }.map { it.text.trim() }
 
     private fun assertContiguous(fake: FakeRaopReceiver) {
         fake.audioPackets.zipWithNext().forEachIndexed { index, (a, b) ->

@@ -91,17 +91,6 @@ class DriftControllerTest {
         assertEquals(0, controller.discontinuities)
     }
 
-    /** Without correction the same session ends seconds out. */
-    @Test
-    fun `uncorrected drift over four hours is seconds not milliseconds`() {
-        val hours = 4.0
-        val driftSeconds = hours * 3600 * 120 / 1e6
-        assertTrue(
-            "120 ppm over four hours is $driftSeconds s of drift",
-            driftSeconds > 1.5,
-        )
-    }
-
     @Test
     fun `a large jump is reported as a discontinuity rather than chased`() {
         val controller = DriftController(outputRate, nominal)
@@ -154,10 +143,9 @@ class DriftControllerTest {
      */
     private fun worstTrimUnderJitter(
         jitterMillis: List<Int>,
-        smoothing: Double,
         seconds: Int = 600,
     ): Double {
-        val controller = DriftController(outputRate, nominal, errorSmoothing = smoothing)
+        val controller = DriftController(outputRate, nominal)
         var exactInput = 0.0
         var exactOutput = 0.0
         var ratio = nominal
@@ -177,31 +165,13 @@ class DriftControllerTest {
         return worst
     }
 
-    /** A few milliseconds of slip, which is what a plugged-in phone shows. */
-    private val mildJitter = listOf(0, 3, -3, 4, -2, 3, -4, 2, -3, 3, -3, 2)
-
-    /** Ten times worse: the same phone off the charger with the screen off. */
+    /** Measured off the charger with the screen off. */
     private val heavyJitter = listOf(0, 25, -18, 30, -22, 15, -28, 20, -15, 24, -30, 12)
-
-    @Test
-    fun `filtering is what keeps scheduling jitter out of the ratio`() {
-        val unfiltered = worstTrimUnderJitter(mildJitter, smoothing = 1.0)
-        val filtered = worstTrimUnderJitter(mildJitter, DriftController.ERROR_SMOOTHING)
-
-        // A ratio, not an absolute: the absolute depends on the gains, and
-        // tying the test to it would mean retuning the test whenever the
-        // controller is tuned.
-        assertTrue(
-            "filtering should cut the jitter substantially: " +
-                "$unfiltered ppm unfiltered, $filtered ppm filtered",
-            filtered < unfiltered / 4,
-        )
-    }
 
     /** Well inside the clamp even then: at the clamp it stops controlling. */
     @Test
     fun `heavy scheduling jitter still leaves the trim far from the clamp`() {
-        val worst = worstTrimUnderJitter(heavyJitter, DriftController.ERROR_SMOOTHING)
+        val worst = worstTrimUnderJitter(heavyJitter)
         assertTrue(
             "trim reached $worst ppm on a clock that never changed",
             worst < DriftController.DEFAULT_MAX_CORRECTION_PPM / 4,

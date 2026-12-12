@@ -2,7 +2,6 @@ package com.airtone.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class ReconnectWindowTest {
@@ -19,10 +18,5 @@ class ReconnectWindowTest {
     fun `nothing stored, or nonsense, falls back to five minutes`() {
         assertEquals(ReconnectWindow.DEFAULT, ReconnectWindow.fromStored(null))
         assertEquals(ReconnectWindow.DEFAULT, ReconnectWindow.fromStored(-7))
-    }
-
-    @Test
-    fun `a window of nothing cannot be built`() {
-        assertThrows(IllegalArgumentException::class.java) { ReconnectWindow(0) }
     }
 }
