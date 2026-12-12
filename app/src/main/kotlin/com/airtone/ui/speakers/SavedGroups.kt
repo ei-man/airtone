@@ -38,7 +38,7 @@ internal fun SavedGroup(name: String, ids: List<String>, receivers: List<Receive
             onClick = { controls.onPlayGroup(targets) },
             enabled = reason == null,
             modifier = Modifier.weight(1f),
-        ) { Text(if (reason == null) "Play $name" else "$name · $reason") }
+        ) { Text(if (reason == null) "Play to $name" else "$name · $reason") }
         IconButton(onClick = { removing = true }) {
             Icon(Icons.Outlined.Delete, contentDescription = "Delete group $name")
         }

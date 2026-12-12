@@ -69,7 +69,7 @@ class PlaybackTest {
         tap(By.text("Save"))
         tap(By.res("stop_all"))
         stopped()
-        tap(By.text("Play Downstairs"))
+        tap(By.text("Play to Downstairs"))
         grantCapture()
         find(By.res("stop_all"))
         receiver("sync")
@@ -77,7 +77,7 @@ class PlaybackTest {
         stopped()
         tap(By.desc("Delete group Downstairs"))
         tap(By.text("Delete"))
-        check(lookFor(By.text("Play Downstairs"), 500) == null)
+        check(lookFor(By.text("Play to Downstairs"), 500) == null)
     }
 
     @Test fun calibration() {
