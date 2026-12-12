@@ -128,7 +128,7 @@ internal class RtpStream(
             ntpNow = NtpTime.now(),
             isFirst = syncsSent == 0L,
         )
-        runCatching { controlSocket.send(syncDatagram) }
+        controlSocket.send(syncDatagram)
         syncsSent++
         lastSyncNanos = System.nanoTime()
     }
