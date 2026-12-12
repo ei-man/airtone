@@ -1,4 +1,4 @@
-"""Two independent AirPlay 1 receivers and checks on their decoded stereo output."""
+"""Isolated AirPlay 1 and DLNA receivers and checks on their decoded stereo output."""
 
 import subprocess
 import tempfile
@@ -14,7 +14,9 @@ START = """
 dbus-uuidgen --ensure
 dbus-daemon --system
 avahi-daemon --daemonize --no-chroot >&2
-exec shairport-sync -a "$1" -o stdout
+# Match the 250 ms playout latency this receiver advertises at RECORD.
+echo 'general = { audio_backend_buffer_desired_length_in_seconds = 0.25; };' > /tmp/output.conf
+exec shairport-sync -c /tmp/output.conf -a "$1" -o stdout
 """
 RATE = 44100
 SECOND = RATE * 4  # 16-bit stereo
@@ -25,7 +27,7 @@ def docker(*args):
 
 
 @contextmanager
-def speakers(network):
+def speakers(network, mode):
     with ExitStack() as stack:
         directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         pair = []
@@ -34,9 +36,16 @@ def speakers(network):
             container = name.replace(" ", "-").lower()
             path = directory / letter
             output = stack.enter_context(path.open("wb"))
+            if mode == "dlna" or (mode == "mixed" and letter == "B"):
+                script = Path(__file__).resolve().with_name("renderer.py")
+                command = ["-v", f"{script}:/renderer.py:ro",
+                           "python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e",
+                           "python", "-u", "/renderer.py", name]
+            else:
+                command = ["--entrypoint", "sh", IMAGE, "-ec", START, "speaker", name]
             process = subprocess.Popen([
                 "docker", "run", "--rm", "--name", container, "--network", network,
-                "--entrypoint", "sh", IMAGE, "-ec", START, "speaker", name,
+                *command,
             ], stdout=output)
             stack.callback(process.wait, timeout=10)
             stack.callback(subprocess.run, ["docker", "stop", "-t", "1", container],
@@ -118,7 +127,7 @@ class Listener:
                 if now - start > 10:
                     raise
         if request == "sync":
-            check_sync(self.pair)
+            print("Median decoded offset", check_sync(self.pair), "ms")
         self.levels = levels
         return "OK " + " ".join(f"{level:.1f}" for level in levels)
 
@@ -142,8 +151,9 @@ def check_sync(pair):
         if correlation.max() < 0.6 * RATE * a.std() * b.std() or correlation.max() <= 0:
             raise AssertionError("Speakers are playing different audio")
         lag = correlation.argmax()
-        delays.append(round(1000 * min(lag, RATE - lag) / RATE, 1))
+        delays.append(round(1000 * int(min(lag, RATE - lag)) / RATE, 1))
         time.sleep(0.09)
-    print("Median decoded offset", np.median(delays), "ms")
-    if np.median(delays) > 20:
+    median = float(np.median(delays))
+    if median > 20:
         raise AssertionError(f"Speakers out of sync (ms): {delays}")
+    return median
