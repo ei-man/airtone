@@ -21,13 +21,6 @@ class AuthenticationException(message: String, val rejected: Boolean = true) : E
 /** Any other protocol-level failure. */
 class RaopProtocolException(message: String) : Exception(message)
 
-/**
- * The TCP connection could not be made at all. Says nothing about the codec,
- * so negotiation must not spend a candidate on it.
- */
-class ReceiverUnreachableException(receiverName: String, cause: Throwable) :
-    Exception("Could not connect to $receiverName", cause)
-
 /** The receiver stopped answering keep-alives; see `RaopSession.watchLink`. */
 class ControlChannelSilentException(receiverName: String) :
     Exception("$receiverName stopped answering")
@@ -49,18 +42,14 @@ class RtspClient(
     private val port: Int,
     private val password: String? = null,
     private val log: (String) -> Unit = {},
-    private val userAgent: String = USER_AGENT,
+    private val airPlay2: Boolean = false,
 ) : Closeable {
 
     private lateinit var socket: Socket
     private lateinit var input: BufferedInputStream
     private lateinit var output: OutputStream
 
-    /**
-     * Names the session by our address rather than the receiver's. AirPlay 2
-     * senders do; AirPlay 1 must not (see [announceUrl]).
-     */
-    var addressSessionBySender = false
+    private val userAgent = if (airPlay2) AIRPLAY2_USER_AGENT else USER_AGENT
 
     /** The receiver closed or reset the connection; unlike a timeout, it is final. */
     @Volatile var closedByReceiver = false
@@ -80,11 +69,11 @@ class RtspClient(
     private val sessionId = Random.nextInt(Int.MAX_VALUE).toString()
 
     /**
-     * Named by the *receiver's* IP: some receivers accept ANNOUNCE either way
+     * AirPlay 2 uses our address. Some AirPlay 1 receivers accept ANNOUNCE either way
      * but silently ignore SETUP when the URL names the sender.
      */
     private val announceUrl: String
-        get() = "rtsp://${formatUriHost(if (addressSessionBySender) localAddress else host)}/$sessionId"
+        get() = "rtsp://${formatUriHost(if (airPlay2) localAddress else host)}/$sessionId"
 
     fun connect(connectTimeoutMillis: Int = 5_000, readTimeoutMillis: Int = 10_000) {
         // Not `Socket().apply { ... }`: in there `port` is Socket.getPort(), 0.

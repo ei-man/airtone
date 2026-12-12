@@ -57,9 +57,9 @@ class ShairportSyncInteropTest {
         val ours = session(receiver, log, failures, LinkTimings(keepAliveIntervalMillis = 200, rtspReadTimeoutMillis = 2_000))
         val theirs = session(receiver, log, CopyOnWriteArrayList())
         try {
-            ours.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 20)
+            ours.open(groupTimestamp = { START_TIMESTAMP }, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 20)
             streamTone(ours, seconds = 1)
-            theirs.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 20)
+            theirs.open(groupTimestamp = { START_TIMESTAMP }, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 20)
             val deadline = System.currentTimeMillis() + 5_000
             while (failures.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(50)
             assertTrue("ended with $failures", failures.singleOrNull() is ReceiverHungUpException)
@@ -74,7 +74,7 @@ class ShairportSyncInteropTest {
         val session = session(receiver, log, failures)
         try {
             // Full volume, so the tone comes out at the level it went in.
-            session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 100)
+            session.open(groupTimestamp = { START_TIMESTAMP }, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 100)
             streamTone(session, seconds = TONE_SECONDS)
             // The receiver is still playing the last buffer depth of it.
             Thread.sleep(session.targetLatencyFrames * 1000L / SAMPLE_RATE + 500)
