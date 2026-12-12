@@ -332,6 +332,10 @@ class StreamingService : Service() {
 
         override fun adjustFromKey(direction: Int) = volumeSession.adjustFromKey(direction)
 
+        override val prolongedSilence get() = streamer.prolongedSilence
+
+        override fun playClicks() = streamer.playClicks()
+
         override fun health(): SessionHealth? = health.latest
 
         override fun stop() = whileCurrent(this) { stop(SessionState.Idle) }

@@ -80,6 +80,23 @@ class PlaybackTest {
         check(lookFor(By.text("Play Downstairs"), 500) == null)
     }
 
+    @Test fun calibration() {
+        connect()
+        join()
+        receiver("sync")
+        tap(By.desc("Settings for $second"))
+        tap(By.text("Sync offset"))
+        tap(By.text("Play sync clicks"))
+        receiver("clicks")
+        tap(By.text("Cancel"))
+        tap(By.text("Done"))
+        receiver("sync")
+        device.executeShellCommand("am force-stop com.airtone.music.low")
+        find(By.textStartsWith("No audio detected"))
+        tap(By.res("stop_all"))
+        stopped()
+    }
+
     @Test fun recovery() {
         connect()
         join()

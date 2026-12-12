@@ -87,6 +87,15 @@ def sweep_level(audio, expected):
     return float(audio.std())
 
 
+def click_level(audio):
+    # Two short clicks half a second apart, with silence in between.
+    active = np.abs(audio) > np.abs(audio).max() * .25
+    half = RATE // 2
+    if not 200 < active.sum() < 1300 or np.count_nonzero(active[:half] & active[half:]) < 80:
+        raise AssertionError("Missing calibration clicks")
+    return float(audio.std())
+
+
 class Listener:
     def __init__(self, pair):
         self.pair = pair
@@ -118,7 +127,8 @@ class Listener:
                     if i in active:
                         if ends[i] - initial[i] < SECOND or now - last_write[i] > .2:
                             raise AssertionError(f"{speaker.name} has no fresh audio")
-                        levels[i] = sweep_level(speaker.samples(ends[i]), expected)
+                        pcm = speaker.samples(ends[i])
+                        levels[i] = click_level(pcm) if request == "clicks" else sweep_level(pcm, expected)
                     elif now - last_write[i] < 1:
                         raise AssertionError(f"{speaker.name} still playing")
                 self.check_volume(request, levels)

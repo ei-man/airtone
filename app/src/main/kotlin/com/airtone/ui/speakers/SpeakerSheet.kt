@@ -16,10 +16,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.airtone.R
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
@@ -87,6 +90,10 @@ internal fun SpeakerSheet(receiver: Receiver, controls: SpeakerControls, onDismi
                 receiver = receiver,
                 millis = savedOffset,
                 inSession = inSession,
+                playClicks = controls.playClicks.takeIf {
+                    val streaming = controls.session.streamingReceivers
+                    streaming.size > 1 && streaming.any { it.receiver.sameSpeakerAs(receiver) }
+                },
                 onPreview = { controls.onOffsetPreview(receiver.id, it) },
                 onSave = {
                     if (inSession) controls.onOffsetPreview(receiver.id, it)
@@ -191,6 +198,7 @@ private fun SyncOffsetContent(
     receiver: Receiver,
     millis: Int,
     inSession: Boolean,
+    playClicks: (() -> AutoCloseable?)?,
     onPreview: (Int) -> Unit,
     onSave: (Int) -> Unit,
     onCancel: () -> Unit,
@@ -217,7 +225,24 @@ private fun SyncOffsetContent(
         steps = (2 * OFFSET_RANGE_MILLIS / OFFSET_STEP_MILLIS).toInt() - 1,
         modifier = Modifier.semantics { contentDescription = "Sync offset in milliseconds" },
     )
-    if (inSession) SheetNote("Heard as you move it.")
+    if (playClicks != null) {
+        var clicking by remember { mutableStateOf(false) }
+        if (clicking) {
+            LifecycleResumeEffect(Unit) {
+                val playback = playClicks()
+                onPauseOrDispose {
+                    playback?.close()
+                    clicking = false
+                }
+            }
+        }
+        TextButton(onClick = { clicking = !clicking }) {
+            Text(if (clicking) "Stop clicks" else "Play sync clicks")
+        }
+        SheetNote("Clicks replace the music on all speakers. Adjust until you hear one click per beat.")
+    } else if (inSession) {
+        SheetNote("Heard as you move it.")
+    }
     SheetButtons(
         confirm = "Save",
         onConfirm = { onSave(value.roundToInt()) },
