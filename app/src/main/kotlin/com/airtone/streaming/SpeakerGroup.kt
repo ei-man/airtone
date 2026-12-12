@@ -128,8 +128,9 @@ class SpeakerGroup(
     /** Plays to [receiver] too. A failed one is retried in its place; a live one is left alone. */
     fun add(receiver: Receiver) = onSerial { addNow(memberReceiver(receiver)) }
 
-    fun remove(id: String) = onSerial {
-        speakers.remove(id)?.let(::retire)
+    fun remove(id: String, ifFailed: Stage.Failed? = null) = onSerial {
+        if (ifFailed != null && speakers[id]?.stage !== ifFailed) return@onSerial
+        speakers.remove(id)?.job?.cancel()
         publish()
         endIfNoneAlive()
     }
@@ -139,7 +140,7 @@ class SpeakerGroup(
         val target = memberReceiver(receiver)
         if (!target.canStreamAt(group.sampleRate)) return@onSerial
         addNow(target)
-        speakers.keys.filter { it != target.id }.forEach { id -> speakers.remove(id)?.let(::retire) }
+        speakers.keys.filter { it != target.id }.forEach { id -> speakers.remove(id)?.job?.cancel() }
         publish()
         endIfNoneAlive()
     }
@@ -223,21 +224,6 @@ class SpeakerGroup(
         fun member() = Member(receiver, stage, playing?.session, reconnects, framesMissed)
     }
 
-    /**
-     * Speakers taken out whose sessions may still be closing. A speaker added
-     * back waits for it: its own TEARDOWN racing the new handshake would look
-     * like another device holding the speaker.
-     */
-    private val closing = HashMap<String, Job>()
-
-    private fun retire(speaker: Speaker) {
-        speaker.job.cancel()
-        val id = speaker.receiver.id
-        val job = speaker.job
-        closing[id] = job
-        job.invokeOnCompletion { onSerial { if (closing[id] === job) closing.remove(id) } }
-    }
-
     private fun memberReceiver(candidate: Receiver): Receiver =
         speakers.values.firstOrNull { it.receiver.sameSpeakerAs(candidate) }
             ?.let { ReceiverStatus(it.receiver, it.stage).forSelection(candidate) } ?: candidate
@@ -245,7 +231,6 @@ class SpeakerGroup(
     private fun addNow(receiver: Receiver) {
         val existing = speakers[receiver.id]
         if (existing != null && existing.stage !is Stage.Failed) return
-        val previous = existing?.job ?: closing.remove(receiver.id)
 
         val speaker = Speaker(receiver)
         // Same key: a retried speaker keeps its place in the list.
@@ -263,8 +248,8 @@ class SpeakerGroup(
             return
         }
         speaker.job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            // Rapid remove/add/remove must still wait for the first teardown.
-            if (previous != null) withContext(NonCancellable) { previous.join() }
+            ensureActive()
+            SpeakerHandoff.awaitPrevious(receiver, coroutineContext.job)
             ensureActive()
             val volume = launch { speaker.applyVolumes() }
             val metadata = launch {
@@ -475,5 +460,23 @@ class SpeakerGroup(
     private companion object {
         const val BACKOFF_START_MILLIS = 250L
         const val BACKOFF_MAX_MILLIS = 8_000L
+    }
+}
+
+/**
+ * A new group can start while its predecessor is still sending Stop. Keep every
+ * unfinished job visible, even if an intermediate retry is itself cancelled.
+ */
+private object SpeakerHandoff {
+    private val owners = mutableMapOf<Job, Receiver>()
+
+    suspend fun awaitPrevious(receiver: Receiver, job: Job) {
+        val previous = synchronized(owners) {
+            val matches = owners.filterValues { it.sameSpeakerAs(receiver) }.keys
+            owners[job] = receiver
+            matches
+        }
+        job.invokeOnCompletion { synchronized(owners) { owners.remove(job) } }
+        for (owner in previous) owner.join()
     }
 }

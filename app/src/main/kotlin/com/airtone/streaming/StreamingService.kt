@@ -322,7 +322,7 @@ class StreamingService : Service() {
 
         override fun add(receiver: Receiver) = speakers.add(receiver)
 
-        override fun remove(id: String) = speakers.remove(id)
+        override fun remove(id: String, ifFailed: Stage.Failed?) = speakers.remove(id, ifFailed)
 
         override fun moveTo(receiver: Receiver) = speakers.moveTo(receiver)
 

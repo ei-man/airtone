@@ -36,7 +36,7 @@ class StreamingController(private val context: Context) {
     /** What the service offers while a session runs. */
     internal interface LiveSession : Target {
         fun add(receiver: Receiver)
-        fun remove(id: String)
+        fun remove(id: String, ifFailed: Stage.Failed? = null)
         fun moveTo(receiver: Receiver)
         fun changeSource(source: CaptureSource): Boolean
         fun setDlnaOffset(id: String, millis: Int)
@@ -292,6 +292,10 @@ class StreamingController(private val context: Context) {
         }
     }
 
+    fun dismissFailure(id: String, failure: Stage.Failed) {
+        live?.remove(id, failure)
+    }
+
     fun stop() {
         flattenedSpread = null
         val session = live
@@ -299,11 +303,8 @@ class StreamingController(private val context: Context) {
         if (_state.value is SessionState.Active) {
             _state.value = SessionState.Idle
         }
-        if (session != null) {
-            session.stop()
-        } else {
-            runCatching { context.startService(serviceIntent(StreamingService.ACTION_STOP)) }
-        }
+        // An empty foreground start stops itself. A queued STOP could kill a replacement.
+        session?.stop()
     }
 
     /** Clears a whole-session failure so the list stops showing it. */
