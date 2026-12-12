@@ -89,6 +89,7 @@ internal fun SpeakerSheet(receiver: Receiver, controls: SpeakerControls, onDismi
                 inSession = inSession,
                 onPreview = { controls.onOffsetPreview(receiver.id, it) },
                 onSave = {
+                    if (inSession) controls.onOffsetPreview(receiver.id, it)
                     controls.onOffsetChange(receiver.id, it)
                     close(onDismiss)
                 },
