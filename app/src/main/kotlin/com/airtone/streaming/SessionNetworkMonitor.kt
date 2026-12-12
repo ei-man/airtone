@@ -26,7 +26,16 @@ internal class SessionNetworkMonitor(
      */
     fun start() {
         val addressesByNetwork = LinkedHashMap<Network, Set<String>>()
-        var lastAddresses: Set<String>? = null
+        fun updateAddresses(network: Network, addresses: Set<String>) {
+            val before = addressesByNetwork.values.flatten().toSet()
+            if (addresses.isEmpty()) addressesByNetwork.remove(network) else addressesByNetwork[network] = addresses
+            val after = addressesByNetwork.values.flatten().toSet()
+            if (before.isNotEmpty() && after.isNotEmpty() && before != after) {
+                protocolLog.log(LogCategory.NET, "local IPv4 address changed $before -> $after")
+                speakers.networkLost("local address changed")
+            }
+        }
+
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 protocolLog.log(LogCategory.NET, "network available")
@@ -34,7 +43,7 @@ internal class SessionNetworkMonitor(
             }
 
             override fun onLost(network: Network) {
-                addressesByNetwork.remove(network)
+                updateAddresses(network, emptySet())
                 if (addressesByNetwork.isEmpty()) {
                     protocolLog.log(LogCategory.NET, "network lost")
                     speakers.networkLost("Wi-Fi network lost")
@@ -50,18 +59,7 @@ internal class SessionNetworkMonitor(
                 val current = properties.linkAddresses
                     .mapNotNull { (it.address as? java.net.Inet4Address)?.hostAddress }
                     .toSet()
-                if (current.isEmpty()) {
-                    addressesByNetwork.remove(network)
-                    return
-                }
-                addressesByNetwork[network] = current
-                val union = addressesByNetwork.values.flatten().toSet()
-                val previous = lastAddresses
-                lastAddresses = union
-                if (previous != null && previous != union) {
-                    protocolLog.log(LogCategory.NET, "local IPv4 address changed $previous -> $union")
-                    speakers.networkLost("local address changed")
-                }
+                updateAddresses(network, current)
             }
         }
         runCatching {

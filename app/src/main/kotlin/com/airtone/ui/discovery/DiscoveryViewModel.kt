@@ -35,9 +35,8 @@ class DiscoveryViewModel(private val discovery: ReceiverDiscovery) : ViewModel()
         .catch { emit(DiscoveryUiState.Failed(it.message ?: "Discovery failed")) }
         .stateIn(
             scope = viewModelScope,
-            // Keep scanning briefly across configuration changes, but stop
-            // when the user actually leaves -- discovery costs radio wakeups.
-            started = SharingStarted.WhileSubscribed(5_000),
+            // The shared scanners already stay warm across configuration changes.
+            started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
             initialValue = DiscoveryUiState.Starting,
         )
 

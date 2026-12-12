@@ -43,14 +43,9 @@ internal class ReconnectDiscovery(
      */
     suspend fun resolve(previous: Receiver): Receiver =
         withTimeoutOrNull(RESOLVE_TIMEOUT_MILLIS) {
-            val match: (List<Receiver>) -> Receiver? = { list ->
+            discovery.receivers.mapNotNull { list ->
                 list.firstOrNull { it.sameSpeakerAs(previous) && previous.protocol in it.protocols }
-            }
-            val flow = discovery.receivers
-            match(flow.first()) ?: run {
-                discovery.refresh()
-                flow.mapNotNull(match).first()
-            }
+            }.first()
         } ?: previous.also { log("re-resolve timed out; reusing ${it.host}") }
 
     private companion object {
