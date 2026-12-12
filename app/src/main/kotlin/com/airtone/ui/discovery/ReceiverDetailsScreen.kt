@@ -30,8 +30,7 @@ import com.airtone.ui.DetailScreen
 @Composable
 fun ReceiverDetailsScreen(
     receiver: Receiver,
-    /** True while this receiver is currently live in the session. */
-    isStreamingHere: Boolean = false,
+    canPlay: Boolean,
     /** True while a session is running that this receiver is not already part of. */
     canAdd: Boolean,
     onBack: () -> Unit,
@@ -52,7 +51,7 @@ fun ReceiverDetailsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (receiver.isSupported) {
-                if (!isStreamingHere) {
+                if (canPlay) {
                     item {
                         Button(onClick = onStream, modifier = Modifier.fillMaxWidth()) {
                             Text(if (canAdd) "Play here instead" else "Play here")

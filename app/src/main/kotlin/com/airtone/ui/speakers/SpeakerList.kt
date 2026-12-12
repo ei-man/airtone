@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.airtone.R
 import com.airtone.model.Receiver
+import com.airtone.model.ReceiverStatus
 import com.airtone.streaming.StreamingController
 import com.airtone.ui.Segments
 import com.airtone.ui.theme.LocalLook
@@ -59,8 +60,8 @@ fun SpeakerList(
     val session = controls.session
     // From the session: a speaker that stops advertising mid-stream still plays.
     // The discovered copy where there is one, so a rename shows at once.
-    val playing = session.activeReceivers.map { mergeWithDiscovered(it.receiver, receivers) }
-    val refused = session.failedReceivers.map { mergeWithDiscovered(it.receiver, receivers) }
+    val playing = session.activeReceivers.map { mergeWithDiscovered(it, receivers) }
+    val refused = session.failedReceivers.map { mergeWithDiscovered(it, receivers) }
     val others = receivers.filter { candidate -> session.receivers.none { it.receiver.sameSpeakerAs(candidate) } }
 
     // Failures clear themselves. Timed here, so scrolling a row away doesn't
@@ -153,9 +154,9 @@ internal fun DrawScope.glow(color: Color, shape: Shape, area: Size = size, sprea
 }
 
 /** Uses live address/name from discovery while keeping the protocol running in [member]. */
-private fun mergeWithDiscovered(member: Receiver, receivers: List<Receiver>): Receiver {
-    val discovered = receivers.firstOrNull { it.sameSpeakerAs(member) } ?: return member
-    return member.refreshedFrom(discovered)
+private fun mergeWithDiscovered(member: ReceiverStatus, receivers: List<Receiver>): Receiver {
+    val discovered = receivers.firstOrNull { it.sameSpeakerAs(member.receiver) } ?: return member.receiver
+    return member.forSelection(discovered)
 }
 
 /** One speaker's card on its own, as the list draws it. */

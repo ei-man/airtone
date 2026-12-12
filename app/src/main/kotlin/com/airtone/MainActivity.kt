@@ -21,7 +21,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.airtone.model.AirPlayVersion
-import com.airtone.model.SessionState
 import com.airtone.ui.capture.captureSourceControls
 import com.airtone.ui.discovery.DiscoveryUiState
 import com.airtone.ui.discovery.DiscoveryViewModel
@@ -125,15 +124,13 @@ private fun AirToneApp(
                     .collectAsStateWithLifecycle(initialValue = AirPlayVersion.AUTOMATIC)
                 val airPlay1Only by remember(selected.id) { settings.airPlay1OnlyFor(selected.id) }
                     .collectAsStateWithLifecycle(initialValue = false)
-                val groupRate = (session as? SessionState.Active)?.sampleRate
+                val status = session.statusFor(selected)
                 ReceiverDetailsScreen(
                     airPlayVersion = airPlayVersion,
                     airPlay1Only = airPlay1Only,
                     receiver = selected,
-                    isStreamingHere = session.statusFor(selected)?.isLive == true,
-                    canAdd = session.isActive &&
-                        session.statusFor(selected) == null &&
-                        (groupRate == null || selected.canStreamAt(groupRate)),
+                    canPlay = status?.isLive != true && session.compatibleWith(selected),
+                    canAdd = session.isActive && status == null && session.compatibleWith(selected),
                     onBack = ::back,
                     onStream = {
                         launch.play(selected)

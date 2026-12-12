@@ -8,6 +8,10 @@ data class ReceiverStatus(
     /** True while this receiver is, or is meant to be, playing. */
     val isLive: Boolean get() = stage !is Stage.Failed
 
+    /** Automatic recovery keeps the transport. An explicit retry takes the latest selection. */
+    fun forSelection(discovered: Receiver): Receiver =
+        if (isLive) receiver.refreshedFrom(discovered) else discovered.copy(id = receiver.id)
+
     sealed interface Stage {
 
         data object Connecting : Stage
@@ -39,6 +43,9 @@ sealed interface SessionState {
 
     /** Every receiver the session is holding, in the order they were added. */
     val receivers: List<ReceiverStatus> get() = emptyList()
+
+    fun compatibleWith(receiver: Receiver): Boolean =
+        this !is Active || receiver.canStreamAt(sampleRate)
 
     val isActive: Boolean get() = this is Active
 
