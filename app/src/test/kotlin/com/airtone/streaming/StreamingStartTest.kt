@@ -28,6 +28,23 @@ class StreamingStartTest {
     private val speaker = Receiver("room", "Room", "127.0.0.1", 7000, Capabilities())
 
     @Test
+    fun `speaker controls update the list while waiting for capture to start`() {
+        val kitchen = speaker.copy(id = "kitchen", name = "Kitchen")
+        fun connecting() = controller.state.value.activeReceivers.map { it.receiver }
+
+        controller.start(speaker, Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
+        controller.addReceiver(kitchen)
+        controller.addReceiver(kitchen)
+        assertEquals(listOf(speaker, kitchen), connecting())
+
+        controller.moveTo(kitchen)
+        assertEquals(listOf(kitchen), connecting())
+
+        controller.remove(kitchen.id)
+        assertEquals(SessionState.Idle, controller.state.value)
+    }
+
+    @Test
     fun `a failed live switch keeps the previous source on the speaker display`() {
         val context = ApplicationProvider.getApplicationContext<AirToneApplication>()
         val capture = CaptureSession(context, CaptureSource.App(context.packageName)) { _, _ ->
