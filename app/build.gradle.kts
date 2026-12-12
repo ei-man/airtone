@@ -34,6 +34,7 @@ android {
 
     defaultConfig {
         applicationId = "com.airtone"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionName = appVersion
@@ -225,6 +226,9 @@ androidComponents {
 }
 
 dependencies {
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.uiautomator)
     implementation(project(":native"))
     implementation(project(":core:model"))
     implementation(project(":core:discovery"))

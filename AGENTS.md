@@ -66,7 +66,8 @@ tools/          Desktop helpers; each opens with a docstring
 ./gradlew :app:assembleFossDebug    # the one to test with
 ./gradlew :app:assemblePlayDebug    # build it too; it can break on its own
 ./gradlew test                      # JVM tests, no device
-tools/playback.sh --volume --recovery  # Android 17 emulator and two Shairport receivers
+tools/playback.sh                  # core playback on Android 17, including volume
+tools/playback.sh --all            # six E2E scenarios, three isolated emulators
 ./gradlew releaseChecks             # all tests and lint, and both release builds
 adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
 adb logcat -s AirTone:V             # everything logs under one tag
@@ -106,7 +107,10 @@ adb logcat -s AirTone:V             # everything logs under one tag
   IzzyOnDroid, copied into Play by hand. `StoreListingTest` draws the images.
   Leave them to the release script, not each UI change, as every version stays
   in git.
-- **Connected tests: run them on the phone, not the emulator.** The API 36
+- Run JVM tests and core playback before code commits. Use `--all` for
+  streaming or lifecycle changes and before releases. `--watch` keeps the
+  playback environment warm while developing.
+- **Run connected Gradle tests on the phone.** The API 36
   emulator lacks `ACCESS_LOCAL_NETWORK`. Set `ANDROID_SERIAL`.
   The separate playback scenario uses API 37. See `tools/playback.md` for
   the isolated emulator setup and the same scenario on physical speakers.
