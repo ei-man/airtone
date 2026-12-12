@@ -2,12 +2,25 @@
 
 Play your Android phone's audio on AirPlay and DLNA speakers.
 
-AirTone streams whatever your phone is playing, from any app, to speakers on your Wi-Fi: AirPlay 2 and AirPlay 1 receivers (AV receivers, Sonos, shairport-sync and the like) and UPnP/DLNA renderers. Several speakers can play together in sync.
+AirTone sends music and other app audio over Wi-Fi to AirPlay 2, AirPlay 1 and UPnP/DLNA speakers. You can play on several speakers together, even across protocols.
+
+<p>
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="30%" alt="Discovered speakers">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="30%" alt="Two speakers playing together">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="30%" alt="Quick Settings speaker controls">
+</p>
+
+## Getting started
+
+1. Download the FOSS APK from [Releases](https://github.com/ei-man/airtone/releases) when available, or [build it locally](#building).
+2. Open the APK on your phone. If asked, allow installation from the app that opened it.
+3. Join the speakers' Wi-Fi, open AirTone and grant the requested permissions.
+4. Play music, turn on a speaker in AirTone and accept Android's sharing prompt. Turn on another speaker to join it.
 
 ## Features
 
-- **Any app, or just one.** Stream everything the phone plays, or pick a single app.
-- **Several speakers at once**, kept in step on one shared clock, with a volume slider for each.
+- **Choose the source.** Stream all apps that allow audio capture, or pick just one.
+- **Several speakers at once**, kept in step on one shared clock, with a volume slider for each. Tap **Save group** while playing to start the same speakers together next time.
 - **Lossless.** ALAC over AirPlay, uncompressed WAV over DLNA.
 - **Quick Settings tile**, to start streaming in two taps without opening the app.
 - **Private.** No accounts, no servers, no tracking. See the [privacy policy](PRIVACY.md).
@@ -24,6 +37,29 @@ Android asks for permission to share your screen each time you start. That is th
 - AirPlay 2 speakers that require HomeKit pairing or a PIN, or that only accept PTP timing (which needs root on Android). Many of these still work over AirPlay 1, which AirTone falls back to.
 - Video, screen mirroring and photos.
 - Apps that block audio capture. A few do, mostly for copy-protected content, and they stay silent on the speakers.
+
+### Tested receivers
+
+| Receiver | What we checked |
+|---|---|
+| Shairport Sync | AirPlay 1 playback, volume, joining in sync and reconnecting on Android emulators |
+| Sonos One | AirPlay 2 handover to another sender on hardware |
+| Denon AVC-X3800H and Sonos One | DLNA discovery using device descriptions captured from these models |
+| Virtual DLNA renderer | Live WAV playback and volume, including a mixed group with Shairport Sync |
+
+The [playback tests](tools/e2e/README.md) compare decoded audio. Actual output delay depends on the speaker.
+
+## Troubleshooting
+
+| Symptom | Try this |
+|---|---|
+| No speakers appear | Check Wi-Fi, local network access and whether guest Wi-Fi isolates devices. Pull down to search again. |
+| Speakers appear but won't connect | Check that your VPN allows local traffic. If the speaker offers both protocols, stop it and try the other in its settings. |
+| Connected but silent | Check the selected audio source. Try another app that allows playback capture. |
+| A DLNA speaker sounds early or late | While two speakers play, open the DLNA speaker’s **Sync offset** and choose **Play sync clicks**. Adjust until the clicks sound like one. |
+
+For a reproducible problem, [report a bug](https://github.com/ei-man/airtone/issues/new?template=bug.md).
+Remove personal information from any log excerpts before sharing them.
 
 ## Two builds
 
@@ -44,6 +80,7 @@ cd airtone
 ./gradlew :app:assemblePlayDebug
 ```
 
+The FOSS debug APK is at `app/build/outputs/apk/foss/debug/app-foss-debug.apk`.
 Gradle needs the JDK bundled with Android Studio, and the SDK location in `local.properties`.
 
 With [just](https://just.systems/) installed, run `just` to list the development commands.
