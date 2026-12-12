@@ -35,6 +35,7 @@ class DlnaSessionTest {
         val http: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val actions = CopyOnWriteArrayList<String>()
         val fetched = ByteArrayOutputStream()
+        var beforeTransportInfo: () -> Unit = {}
         val fetchDone = CountDownLatch(1)
         @Volatile var uri: String? = null
         @Volatile var wanted = 0
@@ -53,6 +54,7 @@ class DlnaSessionTest {
                 if (action == "Play") thread { fetch() }
                 val payload = when (action) {
                     "GetTransportInfo" -> buildString {
+                        beforeTransportInfo()
                         if (transportState.isNotEmpty()) {
                             append("<CurrentTransportState>${Xml.escape(transportState)}</CurrentTransportState>")
                         }
@@ -406,6 +408,38 @@ class DlnaSessionTest {
 
         session.close()
         assertTrue(renderer.fetchDone.await(2, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `a fetch that recovers during the transport check keeps playing`() {
+        val checking = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        renderer.beforeTransportInfo = {
+            checking.countDown()
+            resume.await(3, TimeUnit.SECONDS)
+        }
+        renderer.wanted = 1000
+        renderer.transportState = "PLAYING"
+        val failures = CopyOnWriteArrayList<Throwable>()
+        val pcm = ShortArray(352 * 2)
+        DlnaSession(receiver(), server, 44_100, log, onLinkFailure = { failures += it }, fetchGraceMillis = 200).use { session ->
+            session.open(0, 4410, 10)
+            for (i in 1..400) {
+                session.sendFrames(pcm, 352, session.nextTimestamp)
+                if (checking.await(8, TimeUnit.MILLISECONDS)) break
+            }
+            assertEquals(0L, checking.count)
+            URL(renderer.uri!!).openConnection().apply { readTimeout = 3000 }.getInputStream().use { input ->
+                assertEquals(1000, input.readNBytes(1000).size)
+                resume.countDown()
+                repeat(50) {
+                    session.sendFrames(pcm, 352, session.nextTimestamp)
+                    Thread.sleep(8)
+                }
+                assertEquals(20000, input.readNBytes(20000).size)
+                assertTrue("Recovered stream reported $failures", failures.isEmpty())
+            }
+        }
     }
 
     /** Fetches the leading silence only, then closes the stream, as one told to play something else does. */

@@ -13,7 +13,6 @@ import java.net.InetAddress
 import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -86,8 +85,6 @@ class DlnaSession(
     private val ringLock = Object()
     private var writePos = 0L
     private var readPos = 0L
-    private var fetchSerial = 0
-    private var activeFetch = 0
     private var activeConnection: StreamConnection? = null
     private var fetchedAtNanos = 0L
     private var firstAudioAtNanos = 0L
@@ -96,7 +93,6 @@ class DlnaSession(
     private var stalled = false
 
     private val firstFetch = CountDownLatch(1)
-    private val linkLost = AtomicBoolean()
     @Volatile private var shouldSendStop = false
     private var watchdog: Thread? = null
     private var token: String? = null
@@ -140,7 +136,7 @@ class DlnaSession(
             synchronized(ringLock) {
                 // If an initial SetAVTransportURI probe opened and closed before Play returned,
                 // start the lost-fetch grace window from now so slow AVRs aren't dropped on arrival.
-                if (activeFetch == 0 && fetchLostAtNanos != 0L) {
+                if (activeConnection == null && fetchLostAtNanos != 0L) {
                     fetchLostAtNanos = System.nanoTime()
                 }
             }
@@ -169,10 +165,10 @@ class DlnaSession(
             nextTimestamp = rtpTimestamp + frames
             if (writePos - readPos + bytes > ring.size) {
                 // A renderer that stopped reading: paused, or gone with the socket open.
-                if (activeFetch != 0) stalled = true
+                if (activeConnection != null) stalled = true
                 return
             }
-            if (activeFetch != 0 && firstAudioAtNanos == 0L) {
+            if (activeConnection != null && firstAudioAtNanos == 0L) {
                 firstAudioAtNanos = System.nanoTime()
             }
             var at = (writePos % ring.size).toInt()
@@ -212,7 +208,6 @@ class DlnaSession(
         synchronized(ringLock) {
             fetch = activeConnection
             activeConnection = null
-            activeFetch = 0
             ringLock.notifyAll()
         }
         fetch?.close()
@@ -234,20 +229,16 @@ class DlnaSession(
      */
     private fun serve(connection: StreamConnection) {
         val rangeHeader = connection.headers["range"]
-        val secondaryProbe = synchronized(ringLock) {
-            activeConnection != null && startsPastZero(rangeHeader)
-        }
-        if (secondaryProbe) {
-            // Some renderers open a second GET past the end of the WAV header while keeping the first live;
-            // superseding the primary GET for a non-zero Range probe would cut off playback.
-            log.log(LogCategory.HTTP, "${receiver.displayName} probed $rangeHeader while streaming; ignoring")
-            return
-        }
         val serial: Int
         val superseded: StreamConnection?
         synchronized(ringLock) {
-            serial = ++fetchSerial
-            activeFetch = serial
+            if (!isActive) return
+            // A secondary range probe must never evict a live GET.
+            if (activeConnection != null && startsPastZero(rangeHeader)) {
+                log.log(LogCategory.HTTP, "${receiver.displayName} probed $rangeHeader while streaming; ignoring")
+                return
+            }
+            serial = ++fetches
             superseded = activeConnection
             activeConnection = connection
             readPos = writePos
@@ -255,7 +246,6 @@ class DlnaSession(
             firstAudioAtNanos = 0L
             fetchLostAtNanos = 0L
             stalled = false
-            fetches++
             ringLock.notifyAll()
         }
         superseded?.close()
@@ -276,8 +266,8 @@ class DlnaSession(
                 val wanted: Int
                 var initialGapNanos = 0L
                 synchronized(ringLock) {
-                    while (isActive && activeFetch == serial && readPos == writePos) ringLock.wait()
-                    if (!isActive || activeFetch != serial) return
+                    while (isActive && activeConnection === connection && readPos == writePos) ringLock.wait()
+                    if (!isActive || activeConnection !== connection) return
                     wanted = clampedTrimFrames()
                     if (wanted < trim) {
                         val skip = minOf((trim - wanted).toLong() * BYTES_PER_FRAME, writePos - readPos)
@@ -323,8 +313,7 @@ class DlnaSession(
         } catch (e: IOException) {
             var lost = false
             synchronized(ringLock) {
-                if (activeFetch == serial) {
-                    activeFetch = 0
+                if (activeConnection === connection) {
                     activeConnection = null
                     fetchLostAtNanos = System.nanoTime()
                     lost = true
@@ -366,40 +355,42 @@ class DlnaSession(
             } catch (e: InterruptedException) {
                 return
             }
-            val (nowStalled, lostAt) = synchronized(ringLock) { stalled to fetchLostAtNanos }
-            val stopped = when {
-                nowStalled -> "stopped reading the stream"
-                lostAt != 0L && System.nanoTime() - lostAt > fetchGraceMillis * 1_000_000L -> "stopped fetching the stream"
-                else -> continue
+            val (fetch, reason) = synchronized(ringLock) { fetches to stopReason() }
+            if (reason == null) continue
+            val stopped = IOException("${receiver.displayName} $reason")
+            val result = checkTransport()
+            val current = synchronized(ringLock) {
+                if (phase.get() != Phase.OPEN) return
+                // The renderer can reopen the stream while the SOAP requests are in flight.
+                if (fetch != fetches || stopReason() != reason) return@synchronized false
+                shouldSendStop = result == Transport.OURS
+                true
             }
-            reportLinkFailure(whyStopped(IOException("${receiver.displayName} $stopped")))
+            if (!current) continue
+            val cause = if (result == Transport.RELEASED) ReceiverHungUpException(receiver.displayName, stopped) else stopped
+            log.log(LogCategory.NET, "link to ${receiver.displayName} lost: ${cause.message}")
+            onLinkFailure(cause)
             return
         }
     }
 
-    /**
-     * Distinguishes takeover/stop from a speaker-side Wi-Fi drop: silent or ERROR_OCCURRED /
-     * still trying to play our URI reconnects; another URI or stopped clears [shouldSendStop]
-     * so close() does not send Stop and cut off the new device's music.
-     */
-    private fun whyStopped(stopped: IOException): IOException {
-        val info = runCatching { transport.transportInfo() }.getOrElse {
-            shouldSendStop = false
-            return stopped
-        }
-        val uri = runCatching { transport.currentUri() }.getOrNull()
-        val stillTryingOurs = ((uri.isNullOrBlank() || uri == streamUrl) &&
-            info.status.equals("ERROR_OCCURRED", ignoreCase = true)) ||
-            (uri == streamUrl && info.state.uppercase() in ACTIVE_STATES)
-        if (stillTryingOurs) return stopped
-        shouldSendStop = false
-        return ReceiverHungUpException(receiver.displayName, stopped)
+    private fun stopReason(): String? = when {
+        stalled -> "stopped reading the stream"
+        fetchLostAtNanos != 0L && System.nanoTime() - fetchLostAtNanos > fetchGraceMillis * 1_000_000L ->
+            "stopped fetching the stream"
+        else -> null
     }
 
-    private fun reportLinkFailure(cause: Throwable) {
-        if (phase.get() != Phase.OPEN || !linkLost.compareAndSet(false, true)) return
-        log.log(LogCategory.NET, "link to ${receiver.displayName} lost: ${cause.message}")
-        onLinkFailure(cause)
+    private enum class Transport { OURS, RELEASED, UNREACHABLE }
+
+    /** Never send Stop to a renderer that has moved on to another source. */
+    private fun checkTransport(): Transport {
+        val info = runCatching { transport.transportInfo() }.getOrNull() ?: return Transport.UNREACHABLE
+        val uri = runCatching { transport.currentUri() }.getOrNull()
+        if (!uri.isNullOrBlank() && uri != streamUrl) return Transport.RELEASED
+        if (info.status.equals("ERROR_OCCURRED", ignoreCase = true)) return Transport.OURS
+        if (uri == streamUrl && info.state.uppercase() in ACTIVE_STATES) return Transport.OURS
+        return Transport.RELEASED
     }
 
     /** The address the renderer can reach this phone at. */
