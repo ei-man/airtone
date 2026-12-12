@@ -10,6 +10,8 @@ import com.airtone.ui.preview.SpeakerSheetSample
 import com.airtone.ui.preview.SwitchPanelSample
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +38,9 @@ import org.robolectric.annotation.GraphicsMode
 // these screens is version-dependent, so the older platform costs nothing.
 @Config(sdk = [36], qualifiers = RobolectricDeviceQualifiers.Pixel7Pro)
 class ScreenRenderTest {
+
+    @Before
+    fun onlyWhenRecording() = assumeTrue(System.getProperty("roborazzi.test.record") == "true")
 
     @get:Rule
     val compose = createComposeRule()

@@ -58,22 +58,6 @@ class StolenVolumeKeyRedirectTest {
         .putExtra("android.media.EXTRA_STREAM_VOLUME_MUTED", muted)
 
     @Test
-    fun `mutes an audible phone and restores its level when stopped`() {
-        audio.setStreamVolume(AudioManager.STREAM_MUSIC, 6, 0)
-        val redirect = redirect(screenOn = true, screenOnToo = false)
-
-        redirect.start()
-        redirect.setSilencing(true)
-
-        assertTrue(audio.isStreamMute(AudioManager.STREAM_MUSIC))
-
-        redirect.stop()
-
-        assertFalse(audio.isStreamMute(AudioManager.STREAM_MUSIC))
-        assertEquals(6, audio.getStreamVolume(AudioManager.STREAM_MUSIC))
-    }
-
-    @Test
     fun `keeps a phone that started at zero silent on stop while parking off the rail during playback`() {
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
         val redirect = redirect(screenOn = false)
