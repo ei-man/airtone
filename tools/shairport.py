@@ -51,14 +51,6 @@ class Speaker:
         self.container = container
         self.path = path
 
-    @contextmanager
-    def offline(self):
-        docker("pause", self.container)
-        try:
-            yield
-        finally:
-            docker("unpause", self.container)
-
     def size(self):
         return self.path.stat().st_size
 
@@ -68,36 +60,75 @@ class Speaker:
         return left - left.mean()
 
 
-def sweep_level(audio):
-    # TestMusic sweeps 400–1200 Hz at 200 Hz/s. Check pitch over time, including
-    # loops, so silence, arbitrary noise or a stuck note cannot pass.
+def sweep_level(audio, expected):
+    # Both music apps sweep 800 Hz in four seconds, in distinct bands.
     blocks = audio.reshape(10, -1)
     spectrum = abs(np.fft.rfft(blocks * np.hanning(blocks.shape[1])))
-    pitch = spectrum.argmax(axis=1) * 10
-    steps = np.diff(pitch) % 800
-    if not (np.all((390 <= pitch) & (pitch <= 1210)) and
-            np.count_nonzero(abs(steps - 20) <= 10) >= 8):
-        raise AssertionError(f"Expected test music, heard peaks at {pitch} Hz")
+    peak = spectrum.max(axis=1)
+    for name, start in (("low", 400), ("high", 1800)):
+        band = spectrum[:, start // 10 - 1:start // 10 + 82]
+        strength = band.max(axis=1)
+        if expected not in (name, "bothSources"):
+            if np.any(strength > peak * 0.1):
+                raise AssertionError(f"Unselected {name} source is audible")
+            continue
+        steps = np.diff(band.argmax(axis=1)) % 80
+        if not np.all(strength > peak * 0.3) or np.count_nonzero(abs(steps - 2) <= 1) < 8:
+            raise AssertionError(f"Missing {name} sweep")
     return float(audio.std())
 
 
-def listen(pair, active):
-    # Read both ends on the same host clock. Only accept newly decoded audio.
-    starts = [s.size() for s in pair]
-    time.sleep(1.2)
-    ends = [s.size() for s in pair]
-    levels = {}
-    for speaker, start, end in zip(pair, starts, ends):
-        if speaker in active:
-            if end - start < SECOND:
-                raise AssertionError(f"{speaker.name} stopped playing")
-            levels[speaker] = sweep_level(speaker.samples(end))
-        elif end != start:
-            raise AssertionError(f"{speaker.name} is still playing")
-    if len(active) == 2:
-        check_sync(pair)
-    print("Decoded levels", [round(levels.get(s, 0), 2) for s in pair])
-    return levels
+class Listener:
+    def __init__(self, pair):
+        self.pair = pair
+        self.levels = None
+
+    def __call__(self, request):
+        if request in ("pause", "resume"):
+            docker("pause" if request == "pause" else "unpause", self.pair[0].container)
+            return "OK"
+
+        # Wait for an entire fresh second after a change. An idle receiver
+        # must stop producing bytes for that same interval.
+        start = time.monotonic()
+        initial = ends = [s.size() for s in self.pair]
+        last_write = [start, start]
+        expected = request if request in ("high", "bothSources") else "low"
+        active = {"silent": (), "first": (0,), "second": (1,), "louder": (0,),
+                  "low": (0,), "high": (0,), "bothSources": (0,)}.get(request, (0, 1))
+        while True:
+            time.sleep(.1)
+            now = time.monotonic()
+            previous = ends
+            ends = [s.size() for s in self.pair]
+            try:
+                levels = [0., 0.]
+                for i, speaker in enumerate(self.pair):
+                    if previous[i] != ends[i]:
+                        last_write[i] = now
+                    if i in active:
+                        if ends[i] - initial[i] < SECOND or now - last_write[i] > .2:
+                            raise AssertionError(f"{speaker.name} has no fresh audio")
+                        levels[i] = sweep_level(speaker.samples(ends[i]), expected)
+                    elif now - last_write[i] < 1:
+                        raise AssertionError(f"{speaker.name} still playing")
+                self.check_volume(request, levels)
+                break
+            except AssertionError:
+                if now - start > 10:
+                    raise
+        if request == "sync":
+            check_sync(self.pair)
+        self.levels = levels
+        return "OK " + " ".join(f"{level:.1f}" for level in levels)
+
+    def check_volume(self, request, levels):
+        if request in ("individual", "louder") and levels[0] < self.levels[0] * 1.15:
+            raise AssertionError("First speaker did not get louder")
+        if request == "individual" and abs(levels[1] / self.levels[1] - 1) > .15:
+            raise AssertionError("Second speaker changed volume")
+        if request == "group" and any(v >= .8 * old for v, old in zip(levels, self.levels)):
+            raise AssertionError("Both speakers should get quieter")
 
 
 def check_sync(pair):

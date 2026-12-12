@@ -1,0 +1,202 @@
+package com.airtone
+
+import android.media.AudioManager
+import android.os.SystemClock
+import android.view.KeyEvent
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Configurator
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import java.net.Socket
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+
+/** Drive only visible controls. The desktop checks the audio at the receivers. */
+class PlaybackTest {
+    private val args = InstrumentationRegistry.getArguments()
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(instrumentation)
+    private val automatic = args.getString("emulator") == "true"
+    private val physical = args.getString("physical") == "true"
+    private lateinit var first: String
+    private lateinit var second: String
+
+    @Before fun discover() {
+        assumeTrue("Run through tools/playback.sh", args.containsKey("receiverPort"))
+        Configurator.getInstance().waitForIdleTimeout = 100
+        val names = receiver("names").split('\t')
+        first = names[0]
+        second = names[1]
+        device.executeShellCommand("am start -W -n com.airtone/.MainActivity")
+        find(By.desc("Start playing to $first"), 30_000)
+        find(By.desc("Start playing to $second"), 30_000)
+        volume(first, if (physical) .21 else .55)
+        volume(second, if (physical) .21 else .55)
+    }
+
+    @Test fun playback() {
+        connect()
+        receiver("first")
+        join()
+        receiver("sync")
+        volume(first, if (physical) .13 else .80)
+        receiver("individual")
+        volume("all speakers", if (physical) .08 else .44)
+        receiver("group")
+        tap(By.desc("Stop playing to $first"))
+        find(By.desc("Also play on $first"))
+        receiver("second")
+        stop(second)
+    }
+
+    @Test fun recovery() {
+        connect()
+        join()
+        receiver("sync")
+        receiver("pause")
+        try {
+            find(By.textStartsWith("Reconnecting"), 70_000)
+            receiver("second")
+        } finally {
+            receiver("resume")
+        }
+        val deadline = SystemClock.elapsedRealtime() + 60_000
+        while (lookFor(By.textStartsWith("Reconnecting"), 300) != null) {
+            check(SystemClock.elapsedRealtime() < deadline) { "Still reconnecting" }
+            SystemClock.sleep(300)
+        }
+        receiver("sync")
+        tap(By.res("stop_all"))
+        stopped()
+    }
+
+    @Test fun cancelAndRetry() {
+        connect(cancel = true)
+        stopped()
+        connect()
+        receiver("first")
+        stop(first)
+    }
+
+    @Test fun switchSource() {
+        connect()
+        receiver("bothSources")
+        for ((label, sound) in listOf("A Test low" to "low", "A Test high" to "high", "All audio" to "bothSources")) {
+            tap(By.res("capture_source"))
+            tap(By.text(label))
+            receiver(sound)
+        }
+        stop(first)
+    }
+
+    @Test fun phoneVolume() {
+        val audio = instrumentation.targetContext.getSystemService(AudioManager::class.java)
+        val original = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        check(original > 0) { "Start with audible phone media" }
+        connect()
+        receiver("first")
+        check(audio.isStreamMute(AudioManager.STREAM_MUSIC)) { "Phone is still audible" }
+        repeat(3) { device.pressKeyCode(KeyEvent.KEYCODE_VOLUME_UP) }
+        receiver("louder")
+        stop(first)
+        check(audio.getStreamVolume(AudioManager.STREAM_MUSIC) == original) { "Phone volume wasn't restored" }
+    }
+
+    @Test fun background() {
+        connect()
+        receiver("first")
+        device.pressHome()
+        device.sleep()
+        try {
+            receiver("first")
+        } finally {
+            device.wakeUp()
+            device.executeShellCommand("wm dismiss-keyguard")
+        }
+        device.openNotification()
+        find(By.text(first))
+        tap(By.text("Stop"))
+        device.executeShellCommand("cmd statusbar collapse")
+        receiver("silent")
+    }
+
+    private fun connect(cancel: Boolean = false) {
+        tap(By.desc("Start playing to $first"))
+        if (automatic) {
+            val mode = By.text("Share one app")
+            val share = By.text("Share screen")
+            val intro = By.text("Continue")
+            val prompt = By.res("com.android.systemui", "screen_share_dialog_title")
+            val deadline = SystemClock.elapsedRealtime() + 15_000
+            while (!device.hasObject(prompt)) {
+                if (lookFor(intro, 250) != null) {
+                    tap(intro)
+                    break
+                }
+                check(SystemClock.elapsedRealtime() < deadline) { "Android did not ask for consent" }
+            }
+            if (cancel) {
+                tap(By.text("Cancel"))
+                return
+            }
+            if (lookFor(mode, 2500) != null) {
+                tap(mode)
+                tap(By.text("Share entire screen"))
+            }
+            tap(share)
+        }
+        find(By.desc("Stop playing to $first"), if (automatic) 10_000 else 90_000)
+    }
+
+    private fun join() {
+        tap(By.desc("Also play on $second"))
+        find(By.res("stop_all"))
+    }
+
+    private fun stop(name: String) {
+        tap(By.desc("Stop playing to $name"))
+        stopped()
+    }
+
+    private fun stopped() {
+        find(By.desc("Start playing to $first"))
+        receiver("silent")
+    }
+
+    private fun volume(name: String, fraction: Double) {
+        val bounds = find(By.desc("Volume for $name")).visibleBounds
+        device.click(bounds.left + (fraction * bounds.width()).toInt(), bounds.centerY())
+    }
+
+    private fun find(selector: BySelector, timeout: Long = 15_000) =
+        checkNotNull(lookFor(selector, timeout)) { "Missing $selector" }
+
+    // Compose can reuse a row while the accessibility cache still has the old name.
+    private fun lookFor(selector: BySelector, timeout: Long): UiObject2? {
+        val deadline = SystemClock.elapsedRealtime() + timeout
+        do {
+            if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
+            device.findObject(selector)?.let { return it }
+            SystemClock.sleep(100)
+        } while (SystemClock.elapsedRealtime() < deadline)
+        return null
+    }
+
+    private fun tap(selector: BySelector) {
+        // Compose can move controls while the speaker group animates into place.
+        SystemClock.sleep(250)
+        find(selector).click()
+    }
+
+    private fun receiver(request: String): String =
+        Socket("127.0.0.1", args.getString("receiverPort")!!.toInt()).use { socket ->
+            socket.soTimeout = if (physical) 120_000 else 20_000
+            socket.getOutputStream().write("$request\n".toByteArray())
+            val reply = checkNotNull(socket.getInputStream().bufferedReader().readLine())
+            check(!reply.startsWith("FAIL")) { "$request: $reply" }
+            reply
+        }
+}

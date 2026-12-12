@@ -1,146 +1,109 @@
 #!/usr/bin/env python3
-"""Exercise the installed app through Android's UI. See tools/playback.md."""
+"""Run PlaybackTest against Docker or two named speakers. See playback.md."""
 
 import argparse
+import socket
+import subprocess
 import time
 from contextlib import nullcontext
 
-import ui
+SCENARIOS = ["playback", "cancelAndRetry", "phoneVolume", "background", "switchSource", "recovery"]
+PROMPTS = {
+    "first": "Only the first speaker plays",
+    "sync": "Both play in sync",
+    "individual": "Only the first gets quieter",
+    "group": "Both get quieter",
+    "second": "Only the second plays",
+    "silent": "Both are silent",
+}
 
 
-def wait_for(*labels, timeout=30):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        nodes = ui.screen(serial)
-        matches = [ui.find(nodes, label, exact=True) for label in labels]
-        if all(len(found) == 1 for found in matches):
-            return [found[0] for found in matches]
-    ui.print_screen(nodes, serial)
-    raise AssertionError(f"Expected one of each control: {labels}")
+def listen(request):
+    if input(PROMPTS[request] + "? [y/N] ").lower() != "y":
+        raise AssertionError(PROMPTS[request])
+    return "OK"
 
 
-def shell(*args):
-    return ui.adb(["shell", *args], serial).decode()
+def adb(*command):
+    return subprocess.check_output(["adb", "-s", args.serial, *command], text=True, timeout=30).strip()
 
 
-def tap(node):
-    x, y = node.nearest_clickable().centre
-    shell("input", "tap", str(x), str(y))
+def run(test, server, names, verify):
+    start = time.monotonic()
+    print(f"Running {test}")
+    for pitch in (["low", "high"] if test == "switchSource" else ["low"]):
+        adb("shell", "am", "start", "-W", "-n", f"com.airtone.music.{pitch}/com.airtone.test.TestMusic")
+    command = ["adb", "-s", args.serial, "shell", "am", "instrument", "-w",
+               "-e", "receiverPort", str(server.getsockname()[1]),
+               "-e", "physical", str(bool(args.speakers)).lower(),
+               "-e", "emulator", str(args.serial.startswith("emulator-")).lower(),
+               "-e", "class", f"com.airtone.PlaybackTest#{test}",
+               "com.airtone.test/androidx.test.runner.AndroidJUnitRunner"]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as process:
+        while process.poll() is None:
+            if time.monotonic() - start > 200 and args.network:
+                process.kill()
+                raise TimeoutError(test)
+            try:
+                client, _ = server.accept()
+            except TimeoutError:
+                continue
+            with client:
+                client.settimeout(5)
+                with client.makefile() as stream:
+                    request = stream.readline().strip()
+                try:
+                    result = "\t".join(names) if request == "names" else verify(request)
+                except AssertionError as error:
+                    result = f"FAIL {error}"
+                client.sendall((result + "\n").encode())
+                print(f"  {time.monotonic()-start:5.1f}s {request} {result}")
+        output = process.stdout.read()
+        if process.returncode or "OK (1 test)" not in output:
+            raise SystemExit(output or f"{test} failed")
+    print(f"PASS {test} {time.monotonic()-start:.1f}s")
 
 
-def consent():
-    if not automatic:
-        print("Accept the sharing prompt on Android if shown.")
-        wait_for("Stop playing to " + first, timeout=90)
-        return
-    for _ in range(7):
-        nodes = ui.screen(serial)
-        if ui.find(nodes, "Stop playing to " + first, exact=True):
-            return
-        for label in ["Continue", "Share screen", "Share entire screen", "Share one app"]:
-            found = ui.find(nodes, label, exact=True)
-            if found:
-                tap(found[0])
+def suite(pair, server):
+    names = [s.name for s in pair] if pair else args.speakers
+    verify = shairport.Listener(pair) if pair else listen
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    server.settimeout(.2)
+    port = f"tcp:{server.getsockname()[1]}"
+    adb("reverse", port, port)
+    try:
+        while True:
+            for test in args.tests * args.repeat:
+                try:
+                    run(test, server, names, verify)
+                finally:
+                    for package in ["com.airtone.music.high", "com.airtone.music.low", "com.airtone"]:
+                        adb("shell", "am", "force-stop", package)
+            if not args.watch or input("Enter to rebuild and repeat, q to quit: "):
                 break
-    raise AssertionError("Streaming did not start after consent")
-
-
-def volume(name, fraction):
-    slider, = wait_for("Volume for " + name)
-    x, y, right, bottom = slider.bounds
-    shell("input", "tap", str(round(x + (right - x) * fraction)), str((y + bottom) // 2))
-
-
-def verify(message, *active):
-    print(message)
-    if pair:
-        time.sleep(2)
-        return shairport.listen(pair, active)
-    if input("Does that match what you hear? [y/N] ").lower() != "y":
-        raise AssertionError(message)
-
-
-def playback():
-    a, b = pair or (first, second)
-    print("Discover both speakers")
-    wait_for("Start playing to " + first, "Start playing to " + second)
-    level = 0.55 if pair else 0.21
-    volume(first, level)
-    volume(second, level)
-    start, = wait_for("Start playing to " + first)
-    tap(start)
-    consent()
-    verify("Only the first speaker plays", a)
-
-    add, = wait_for("Also play on " + second)
-    tap(add)
-    wait_for("Stop playing to " + first, "Stop playing to " + second)
-    before = verify("Both play the same sound in sync", a, b)
-
-    if args.volume:
-        volume(first, 0.8 if pair else 0.12)
-        changed = verify("First gets louder, second unchanged" if pair else
-                         "First gets quieter, second unchanged", a, b)
-        if pair and not (changed[a] > 1.5 * before[a] and 0.85 < changed[b] / before[b] < 1.15):
-            raise AssertionError("Individual volume failed")
-        volume("all speakers", 0.35 if pair else 0.09)
-        group = verify("Both get quieter", a, b)
-        if pair and not all(group[s] < 0.8 * changed[s] for s in pair):
-            raise AssertionError("Group volume failed")
-
-    if args.recovery:
-        print("Waiting for the first speaker to lose its connection")
-        with a.offline():
-            deadline = time.monotonic() + 70
-            while not ui.find(ui.screen(serial), "Reconnecting"):
-                if time.monotonic() > deadline:
-                    raise AssertionError("Missing reconnect indication")
-            verify("Second keeps playing through the outage", b)
-        deadline = time.monotonic() + 60
-        while ui.find(ui.screen(serial), "Reconnecting"):
-            if time.monotonic() > deadline:
-                raise AssertionError("Speaker did not reconnect")
-        verify("Both play in sync after recovery", a, b)
-
-    remove, = wait_for("Stop playing to " + first)
-    tap(remove)
-    wait_for("Also play on " + first, "Stop playing to " + second)
-    verify("Only the second keeps playing", b)
-    stop, = wait_for("Stop playing to " + second)
-    tap(stop)
-    wait_for("Start playing to " + first, "Start playing to " + second)
-    verify("Both are silent")
+            subprocess.run(["tools/playback.sh", "--refresh"], check=True)
+    finally:
+        adb("reverse", "--remove", port)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
     target = parser.add_mutually_exclusive_group(required=True)
-    target.add_argument("--network", help="Docker network reachable from Android")
-    target.add_argument("--speakers", nargs=2, metavar=("FIRST", "SECOND"))
+    target.add_argument("--network")
+    target.add_argument("--speakers", nargs=2)
+    parser.add_argument("--watch", action="store_true")
     parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument("--volume", action="store_true")
-    parser.add_argument("--recovery", action="store_true")
+    parser.add_argument("tests", nargs="*", default=["playback"])
     args = parser.parse_args()
-    serial = args.serial
-    automatic = args.network and serial.startswith("emulator-")
-    if args.repeat < 1 or (args.recovery and not args.network):
-        parser.error("Use a positive repeat count. Recovery requires Docker.")
-    if args.speakers and len(set(args.speakers)) != 2:
-        parser.error("Choose two distinct speakers.")
+    if args.repeat < 1 or set(args.tests) - set(SCENARIOS):
+        parser.error(f"Choose a positive repeat count and scenarios from {SCENARIOS}")
+    if args.speakers and (len(set(args.speakers)) != 2 or set(args.tests) != {"playback"}):
+        parser.error("Choose two distinct speakers for playback")
+    if args.watch and (args.serial != "emulator-5582" or args.speakers):
+        parser.error("--watch runs one emulator")
     if args.network:
         import shairport
-    with shairport.speakers(args.network) if args.network else nullcontext() as pair:
-        first, second = [s.name for s in pair] if pair else args.speakers
-        try:
-            for activity in ("com.airtone.test/.TestMusic", "com.airtone/.MainActivity"):
-                result = shell("am", "start", "-W", "-n", activity)
-                if "Status: ok" not in result:
-                    raise RuntimeError(result)
-            for iteration in range(args.repeat):
-                print("Run", iteration + 1)
-                playback()
-        finally:
-            shell("am", "force-stop", "com.airtone.test")
-            shell("am", "force-stop", "com.airtone")
-    print("PASS")
+    with shairport.speakers(args.network) if args.network else nullcontext() as pair, socket.socket() as server:
+        suite(pair, server)
