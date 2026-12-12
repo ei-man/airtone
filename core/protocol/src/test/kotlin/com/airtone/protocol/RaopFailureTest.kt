@@ -173,26 +173,19 @@ class RaopFailureTest {
         assertNull(fix(ReceiverBusyException()))
     }
 
-    /**
-     * As it happened: an AirPlay session wraps every failed connect in
-     * [ReceiverUnreachableException], and the cause inside was never looked at,
-     * so a switched-off speaker or a missing permission read "Could not stream".
-     */
     @Test
     fun `a failed connect is explained by what stopped it`() {
-        fun unreachable(cause: Throwable) = ReceiverUnreachableException("Kitchen", cause)
-
         assertEquals(
             Fix.LOCAL_NETWORK,
             RaopFailure.explain(
                 "Kitchen",
-                unreachable(ConnectException("failed to connect to /192.168.2.124 (port 7000): EPERM (Operation not permitted)")),
+                ConnectException("failed to connect to /192.168.2.124 (port 7000): EPERM (Operation not permitted)"),
             ).fix,
         )
-        assertTrue(describe(unreachable(ConnectException("ECONNREFUSED"))).contains("refused"))
+        assertTrue(describe(ConnectException("ECONNREFUSED")).contains("refused"))
         assertEquals(
             Fix.VPN,
-            RaopFailure.explain("Kitchen", unreachable(SocketTimeoutException("failed to connect after 5000ms")), throughVpn = true).fix,
+            RaopFailure.explain("Kitchen", SocketTimeoutException("failed to connect after 5000ms"), throughVpn = true).fix,
         )
     }
 }

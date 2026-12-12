@@ -39,14 +39,14 @@ class RaopSessionTest {
     @Test
     fun `spaces before SETUP ports still route the first sync to control`() {
         val fake = fake().apply { portSeparator = "; " }
-        session(fake).open(START_TIMESTAMP, DEPTH_FRAMES, 30)
+        session(fake).open({ START_TIMESTAMP }, DEPTH_FRAMES, 30)
         eventually { fake.syncs.any { it.first } }
     }
 
     @Test
     fun `a speaker with an unusable control port cannot start playback`() {
         val fake = fake().apply { advertisedControlPort = 0 }
-        val result = runCatching { session(fake).open(START_TIMESTAMP, DEPTH_FRAMES, 30) }
+        val result = runCatching { session(fake).open({ START_TIMESTAMP }, DEPTH_FRAMES, 30) }
         assertTrue("Expected a failed sync", result.exceptionOrNull() is java.io.IOException)
         assertTrue(fake.audioPackets.isEmpty())
     }
@@ -55,7 +55,7 @@ class RaopSessionTest {
     fun `a rejected volume change leaves the last accepted level in effect`() {
         val fake = fake()
         val session = session(fake)
-        session.open(START_TIMESTAMP, DEPTH_FRAMES, 30)
+        session.open({ START_TIMESTAMP }, DEPTH_FRAMES, 30)
         fake.busy = true
         session.setVolumeLevel(45)
         assertEquals(30, session.volumeLevel)
@@ -68,7 +68,7 @@ class RaopSessionTest {
     fun `a session handshakes in order, primes the buffer and streams`() {
         val fake = fake()
         val session = session(fake)
-        session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
+        session.open(groupTimestamp = { START_TIMESTAMP }, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
 
         assertEquals(listOf("OPTIONS", "ANNOUNCE", "SETUP", "RECORD", "SET_PARAMETER", "SET_PARAMETER", "SET_PARAMETER"), fake.methods)
         // Progress first: a receiver that never gets it can accept the session and stay silent.
@@ -100,7 +100,7 @@ class RaopSessionTest {
     fun `a new source name reaches the speaker without a new handshake`() {
         val fake = fake()
         val session = session(fake)
-        session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
+        session.open(groupTimestamp = { START_TIMESTAMP }, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
         stream(session, packets = 10)
 
         session.setSourceName("Radio app")
@@ -117,7 +117,7 @@ class RaopSessionTest {
     fun `a resend request gets the original packet back on the control channel`() {
         val fake = fake()
         val session = session(fake)
-        session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
+        session.open(groupTimestamp = { START_TIMESTAMP }, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
         stream(session, packets = 20)
         eventually { fake.audioPackets.size >= 20 }
 
@@ -137,7 +137,7 @@ class RaopSessionTest {
     fun `the receiver hanging up ends the session as hung up`() {
         val fake = fake()
         val session = session(fake, quick)
-        session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
+        session.open(groupTimestamp = { START_TIMESTAMP }, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
 
         fake.hangUp()
 
@@ -149,7 +149,7 @@ class RaopSessionTest {
     fun `one unanswered keep-alive is not a link failure`() {
         val fake = fake()
         val session = session(fake, quick)
-        session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
+        session.open(groupTimestamp = { START_TIMESTAMP }, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
 
         val before = fake.requests.size
         fake.answersRtsp = false
@@ -164,7 +164,7 @@ class RaopSessionTest {
     fun `a receiver that stops answering is a link failure`() {
         val fake = fake()
         val session = session(fake, quick)
-        session.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
+        session.open(groupTimestamp = { START_TIMESTAMP }, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
 
         fake.answersRtsp = false
 
@@ -177,10 +177,10 @@ class RaopSessionTest {
         val first = fake()
         val joiner = fake()
         val leader = session(first)
-        leader.open(groupTimestamp = START_TIMESTAMP, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
+        leader.open(groupTimestamp = { START_TIMESTAMP }, groupLatencyFrames = DEPTH_FRAMES, initialVolumeLevel = 30)
         val member = session(joiner)
         member.open(
-            groupTimestamp = leader.nextTimestamp,
+            groupTimestamp = { leader.nextTimestamp },
             groupLatencyFrames = leader.targetLatencyFrames,
             initialVolumeLevel = 30,
         )
@@ -217,7 +217,7 @@ class RaopSessionTest {
         val session = RaopSession.open(
             receiver = receiver,
             version = AirPlayVersion.AUTOMATIC,
-            groupTimestamp = START_TIMESTAMP,
+            groupTimestamp = { START_TIMESTAMP },
             groupLatencyFrames = DEPTH_FRAMES,
             initialVolumeLevel = 30,
             log = log,
@@ -233,6 +233,8 @@ class RaopSessionTest {
 
         assertEquals(1, session.protocolVersion)
         assertNotNull(session.airPlay2FallbackReason)
+        assertTrue(fake.requests.first { it.method == "GET" }.headers.getValue("user-agent").startsWith("AirPlay/"))
+        assertTrue(fake.requests.first { it.method == "ANNOUNCE" }.headers.getValue("user-agent").startsWith("iTunes/"))
         stream(session, packets = 20)
         val primed = session.targetLatencyFrames / RaopPackets.FRAMES_PER_PACKET
         eventually { fake.audioPackets.size == primed + 20 }
@@ -259,7 +261,7 @@ class RaopSessionTest {
             RaopSession.open(
                 receiver = receiver,
                 version = AirPlayVersion.AUTOMATIC,
-                groupTimestamp = START_TIMESTAMP,
+                groupTimestamp = { START_TIMESTAMP },
                 groupLatencyFrames = DEPTH_FRAMES,
                 initialVolumeLevel = 30,
                 log = log,
@@ -312,7 +314,7 @@ class RaopSessionTest {
             RaopSession.open(
                 receiver = receiver,
                 version = AirPlayVersion.AUTOMATIC,
-                groupTimestamp = START_TIMESTAMP,
+                groupTimestamp = { START_TIMESTAMP },
                 groupLatencyFrames = DEPTH_FRAMES,
                 initialVolumeLevel = 30,
                 log = log,

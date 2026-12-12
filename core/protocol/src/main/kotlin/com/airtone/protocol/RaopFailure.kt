@@ -26,9 +26,7 @@ object RaopFailure {
      * Names the receiver and, where the cause allows, what to try. [throughVpn]:
      * a VPN carries the traffic, which explains a receiver that never answers.
      */
-    fun explain(receiverName: String, failure: Throwable, throughVpn: Boolean = false): Explanation {
-        // Only a marker that the connect itself failed; the reason is inside.
-        val cause = (failure as? ReceiverUnreachableException)?.cause ?: failure
+    fun explain(receiverName: String, cause: Throwable, throughVpn: Boolean = false): Explanation {
         // Silence, or a subnet router that carries the handshake from the
         // tunnel's address, which the speaker turns down (Tailscale: 400, then
         // 520 over AirPlay 1).

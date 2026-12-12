@@ -63,7 +63,7 @@ class RaopSession(
 
     private val client = RtspClient(
         receiver.host, receiver.port, password, log.sinkFor(LogCategory.RTSP),
-        userAgent = if (airPlay2) RtspClient.AIRPLAY2_USER_AGENT else RtspClient.USER_AGENT,
+        airPlay2 = airPlay2,
     )
     private val rtspLock = Any()
     private val resourceLock = Any()
@@ -165,13 +165,10 @@ class RaopSession(
         val keepAlive: RtspClient.() -> Unit,
     )
 
-    fun open(groupTimestamp: Int, groupLatencyFrames: Int, initialVolumeLevel: Int) =
-        open({ groupTimestamp }, groupLatencyFrames, initialVolumeLevel)
-
     /**
      * Runs the full handshake and starts streaming. Throws
      * [ReceiverBusyException], [AuthenticationException],
-     * [ReceiverUnreachableException] or [RaopProtocolException] on failure, and
+     * [IOException] or [RaopProtocolException] on failure, and
      * is closed by then.
      *
      * Samples [groupTimestamp] after the handshake settles so SYNC reflects current
@@ -239,11 +236,7 @@ class RaopSession(
     }
 
     private fun ensureSockets() {
-        val resolved = try {
-            InetAddress.getByName(receiver.host)
-        } catch (e: IOException) {
-            throw ReceiverUnreachableException(receiver.displayName, e)
-        }
+        val resolved = InetAddress.getByName(receiver.host)
         synchronized(resourceLock) {
             checkOpenPhase()
             address = resolved
@@ -317,7 +310,6 @@ class RaopSession(
             throw RaopProtocolException("AirPlay 2 is only spoken at $AIRPLAY2_SAMPLE_RATE Hz")
         }
         connect()
-        client.addressSessionBySender = true
 
         val info = client.info()
         @Suppress("UNCHECKED_CAST")
@@ -416,14 +408,7 @@ class RaopSession(
         ) { feedback() }
     }
 
-    private fun connect() {
-        try {
-            client.connect(readTimeoutMillis = linkTimings.rtspReadTimeoutMillis)
-        } catch (e: IOException) {
-            // A link fault, so falling back to AirPlay 1 cannot help.
-            throw ReceiverUnreachableException(receiver.displayName, e)
-        }
-    }
+    private fun connect() = client.connect(readTimeoutMillis = linkTimings.rtspReadTimeoutMillis)
 
     private fun logNegotiated(seal: PayloadSeal) {
         val rate = sampleRate
@@ -622,18 +607,6 @@ class RaopSession(
         fun open(
             receiver: Receiver,
             version: AirPlayVersion,
-            groupTimestamp: Int,
-            groupLatencyFrames: Int,
-            initialVolumeLevel: Int,
-            log: ProtocolLog,
-            session: (airPlay2: Boolean) -> RaopSession,
-        ): RaopSession = open(
-            receiver, version, { groupTimestamp }, groupLatencyFrames, initialVolumeLevel, log, session,
-        )
-
-        fun open(
-            receiver: Receiver,
-            version: AirPlayVersion,
             groupTimestamp: () -> Int,
             groupLatencyFrames: Int,
             initialVolumeLevel: Int,
@@ -647,11 +620,6 @@ class RaopSession(
             }
             val reason = try {
                 return session(airPlay2).apply { open(groupTimestamp, groupLatencyFrames, initialVolumeLevel) }
-            } catch (e: ReceiverBusyException) {
-                throw e
-            } catch (e: ReceiverUnreachableException) {
-                // A link fault: AirPlay 1 would meet the same one.
-                throw e
             } catch (e: AuthenticationException) {
                 if (!airPlay2 || version == AirPlayVersion.AIRPLAY_2 || receiver.requiresPassword) throw e
                 e.message ?: e::class.simpleName

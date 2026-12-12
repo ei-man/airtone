@@ -49,7 +49,7 @@ class LiveReceiverTest {
             id = "live@$host", name = "live $host", host = host!!, port = 7000,
             capabilities = TxtRecordParser.parse(txt),
         )
-        val session = RaopSession.open(receiver, version, START_TIMESTAMP, DEPTH_FRAMES, levels.first(), log) { airPlay2 ->
+        val session = RaopSession.open(receiver, version, { START_TIMESTAMP }, DEPTH_FRAMES, levels.first(), log) { airPlay2 ->
             RaopSession(
                 receiver = receiver,
                 log = log,
