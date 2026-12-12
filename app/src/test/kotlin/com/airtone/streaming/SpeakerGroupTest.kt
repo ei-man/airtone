@@ -107,7 +107,7 @@ class SpeakerGroupTest {
             resolve = { resolved ?: it },
             explain = { receiver, cause -> Stage.Failed("${receiver.displayName} failed", cause.toString()) },
             reconnectWindow = { window },
-            levelOf = { id -> levels.map { it[id] ?: 50 }.distinctUntilChanged() },
+            levelOf = { receiver -> levels.map { receiver.savedValue(it) ?: 50 }.distinctUntilChanged() },
             onEmpty = { ended.set(it) },
             log = {},
             now = { System.nanoTime() / 1_000_000 },

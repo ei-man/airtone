@@ -70,6 +70,10 @@ data class Receiver(
             Protocol.DLNA -> AudioCodec.PCM.displayName
         }
 
+    /** A DLNA-only listing uses its UDN before AirPlay discovery supplies the merged id. */
+    fun <T> savedValue(values: Map<String, T>): T? =
+        values[id] ?: dlna?.let { values[it.udn] }
+
     fun withProtocol(choice: Protocol?): Receiver =
         if (choice == preferredProtocol) this else copy(preferredProtocol = choice)
 

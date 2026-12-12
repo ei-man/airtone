@@ -41,7 +41,7 @@ internal class ReceiverSessionFactory(
                 server = wavServer,
                 sampleRate = sampleRate,
                 log = protocolLog,
-                initialOffsetMillis = settings.currentDlnaOffset(target.id),
+                initialOffsetMillis = settings.currentDlnaOffset(target),
                 onLinkFailure = handshake.onLinkLost,
                 title = phoneName,
                 album = captureTitle(),

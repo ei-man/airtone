@@ -72,7 +72,7 @@ class SpeakerGroup(
     private val explain: (Receiver, Throwable) -> Stage.Failed,
     private val reconnectWindow: suspend () -> ReconnectWindow,
     /** Each speaker's remembered level; the only writer of volume is its owner. */
-    private val levelOf: (String) -> Flow<Int>,
+    private val levelOf: (Receiver) -> Flow<Int>,
     /** Every speaker has stopped or failed; the session should end in this state. */
     private val onEmpty: (SessionState) -> Unit,
     private val log: (String) -> Unit,
@@ -169,7 +169,7 @@ class SpeakerGroup(
     fun updateNicknames(nicknames: Map<String, String>) = onSerial {
         var changed = false
         speakers.values.forEach { speaker ->
-            val updated = speaker.receiver.withNickname(nicknames[speaker.receiver.id])
+            val updated = speaker.receiver.withNickname(speaker.receiver.savedValue(nicknames)?.ifBlank { null })
             if (updated != speaker.receiver) {
                 speaker.receiver = updated
                 changed = true
@@ -374,7 +374,7 @@ class SpeakerGroup(
         val handshake = Handshake(
             groupTimestamp = group::timestamp,
             groupLatencyFrames = group.latencyFrames,
-            volumeLevel = levelOf(target.id).first(),
+            volumeLevel = levelOf(target).first(),
             onLinkLost = { lost.complete(it) },
         )
         var acquired: ReceiverSession? = null
@@ -403,7 +403,7 @@ class SpeakerGroup(
         return joined
     }
 
-    private suspend fun Speaker.applyVolumes() = follow(levelOf(receiver.id)) { level ->
+    private suspend fun Speaker.applyVolumes() = follow(levelOf(receiver)) { level ->
         if (volumeLevel != level) setVolumeLevel(level)
     }
 

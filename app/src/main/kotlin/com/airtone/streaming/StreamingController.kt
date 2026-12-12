@@ -95,15 +95,17 @@ class StreamingController(private val context: Context) {
      * the handshake can't disagree. Never read from the speaker: RAOP only
      * reports it inside a session.
      */
-    internal fun levelFor(receiverId: String): Int =
-        _volumeLevels.value[receiverId] ?: AirPlayVolume.DEFAULT_LEVEL
+    internal fun levelFor(receiver: Receiver): Int = levelFor(receiver, _volumeLevels.value)
 
-    internal fun levelOf(receiverId: String): Flow<Int> =
-        _volumeLevels.map { it[receiverId] ?: AirPlayVolume.DEFAULT_LEVEL }.distinctUntilChanged()
+    internal fun levelOf(receiver: Receiver): Flow<Int> =
+        _volumeLevels.map { levelFor(receiver, it) }.distinctUntilChanged()
 
     /** Sets one speaker's level; a playing one follows at once, any other at its handshake. */
     fun setVolume(receiverId: String, level: Int) {
-        updateVolumes(listOf(receiverId)) { level }
+        val clamped = level.coerceIn(0, 100)
+        writeLevels { current ->
+            if (current[receiverId] == clamped) emptyMap() else mapOf(receiverId to clamped)
+        }
     }
 
     /**
@@ -113,12 +115,11 @@ class StreamingController(private val context: Context) {
      */
     fun setVolumeFromSlider(receiverId: String, level: Int, scaleVolume: Boolean): Boolean {
         setVolume(receiverId, level)
-        val brokeSameMode = !scaleVolume && liveIds.size > 1 && receiverId in liveIds
+        val live = state.value.activeReceivers
+        val brokeSameMode = !scaleVolume && live.size > 1 && live.any { it.receiver.id == receiverId }
         if (brokeSameMode) flattenedSpread = null
         return brokeSameMode
     }
-
-    private val liveIds: List<String> get() = _state.value.activeReceivers.map { it.receiver.id }
 
     /**
      * Sets every live speaker from the group slider. [scale] moves them all by
@@ -127,16 +128,7 @@ class StreamingController(private val context: Context) {
      */
     fun setGroupVolume(level: Int, scale: Boolean) {
         val target = level.coerceIn(0, 100)
-        val live = liveIds
-        if (live.isEmpty()) return
-        if (!scale) {
-            updateVolumes(live) { target }
-            return
-        }
-        val state = _state.value
-        updateVolumes(live, state) { id, current, mean ->
-            (current[id] ?: AirPlayVolume.DEFAULT_LEVEL) + (target - mean)
-        }
+        updateGroup { _, current, mean -> if (scale) current + (target - mean) else target }
     }
 
     /**
@@ -145,9 +137,7 @@ class StreamingController(private val context: Context) {
      */
     fun moveGroup(delta: Int) {
         if (delta == 0) return
-        val live = liveIds
-        if (live.isEmpty()) return
-        updateVolumes(live) { id, current, _ -> (current[id] ?: AirPlayVolume.DEFAULT_LEVEL) + delta }
+        updateGroup { _, current, _ -> current + delta }
     }
 
     /** Each speaker's offset from the mean when last flattened, to restore it. */
@@ -159,44 +149,40 @@ class StreamingController(private val context: Context) {
      * the spread around wherever the group slider is.
      */
     fun setGroupVolumeSpread(scale: Boolean) {
-        val live = liveIds
-        if (live.isEmpty()) return
         if (!scale) {
-            val mean = groupLevel(_state.value, _volumeLevels.value)
-            flattenedSpread = live.associateWith { levelFor(it) - mean }
-            updateVolumes(live) { mean }
+            val session = state.value
+            val levels = volumeLevels.value
+            val mean = groupLevel(session, levels)
+            flattenedSpread = session.activeReceivers.associate { it.receiver.id to levelFor(it.receiver, levels) - mean }
+            updateGroup { _, _, _ -> mean }
         } else {
             val offsets = flattenedSpread ?: return
             flattenedSpread = null
-            val targets = live.filter { it in offsets }
-            val state = _state.value
-            updateVolumes(targets, state) { id, _, mean ->
-                mean + offsets.getValue(id)
+            updateGroup { id, _, mean -> offsets[id]?.plus(mean) }
+        }
+    }
+
+    private inline fun updateGroup(compute: (id: String, current: Int, mean: Int) -> Int?) {
+        val session = state.value
+        val live = session.activeReceivers
+        if (live.isEmpty()) return
+        writeLevels { levels ->
+            val mean = groupLevel(session, levels)
+            buildMap {
+                for ((receiver) in live) {
+                    val level = compute(receiver.id, levelFor(receiver, levels), mean) ?: continue
+                    val clamped = level.coerceIn(0, 100)
+                    if (levels[receiver.id] != clamped) put(receiver.id, clamped)
+                }
             }
         }
     }
 
-    private inline fun updateVolumes(
-        ids: List<String>,
-        crossinline compute: (id: String) -> Int,
-    ) = updateVolumes(ids) { id, _, _ -> compute(id) }
-
-    private inline fun updateVolumes(
-        ids: List<String>,
-        group: SessionState? = null,
-        crossinline compute: (id: String, current: Map<String, Int>, mean: Int) -> Int,
-    ) {
-        if (ids.isEmpty()) return
+    private inline fun writeLevels(changesFor: (Map<String, Int>) -> Map<String, Int>) {
         var changes: Map<String, Int> = emptyMap()
         _volumeLevels.update { current ->
-            val mean = group?.let { groupLevel(it, current) } ?: 0
-            val changed = LinkedHashMap<String, Int>()
-            ids.forEach { id ->
-                val clamped = compute(id, current, mean).coerceIn(0, 100)
-                if (current[id] != clamped) changed[id] = clamped
-            }
-            changes = changed
-            if (changed.isEmpty()) current else current + changed
+            changes = changesFor(current)
+            if (changes.isEmpty()) current else current + changes
         }
         changes.forEach { (id, level) -> persistVolume?.invoke(id, level) }
     }
@@ -332,11 +318,14 @@ class StreamingController(private val context: Context) {
         Intent(context, StreamingService::class.java).setAction(action)
 
     companion object {
+        fun levelFor(receiver: Receiver, levels: Map<String, Int>): Int =
+            receiver.savedValue(levels) ?: AirPlayVolume.DEFAULT_LEVEL
+
         /** Mean level of live speakers, counting untouched ones at [AirPlayVolume.DEFAULT_LEVEL]. */
         fun groupLevel(session: SessionState, levels: Map<String, Int>): Int {
             val live = session.activeReceivers
             if (live.isEmpty()) return AirPlayVolume.DEFAULT_LEVEL
-            return live.map { levels[it.receiver.id] ?: AirPlayVolume.DEFAULT_LEVEL }.average().roundToInt()
+            return live.map { levelFor(it.receiver, levels) }.average().roundToInt()
         }
     }
 }
