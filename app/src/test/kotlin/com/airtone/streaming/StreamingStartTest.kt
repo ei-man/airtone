@@ -58,9 +58,9 @@ class StreamingStartTest {
     fun `cancelling a queued start cannot send a stop to its replacement`() {
         val context = ApplicationProvider.getApplicationContext<AirToneApplication>()
         val android = org.robolectric.Shadows.shadowOf(context)
-        controller.start(speaker, Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
+        controller.start(listOf(speaker), Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
         controller.remove(speaker.id)
-        controller.start(speaker.copy(id = "next"), Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
+        controller.start(listOf(speaker.copy(id = "next")), Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
         val actions = generateSequence { android.nextStartedService }.map { it.action }.toList()
         assertTrue("Unexpected stop in $actions", StreamingService.ACTION_STOP !in actions)
         assertTrue(StreamingService.ACTION_START in actions)
@@ -71,7 +71,7 @@ class StreamingStartTest {
         val kitchen = speaker.copy(id = "kitchen", name = "Kitchen")
         fun connecting() = controller.state.value.activeReceivers.map { it.receiver }
 
-        controller.start(speaker, Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
+        controller.start(listOf(speaker), Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
         controller.addReceiver(kitchen)
         controller.addReceiver(kitchen)
         assertEquals(listOf(speaker, kitchen), connecting())
@@ -98,7 +98,7 @@ class StreamingStartTest {
     @Test
     fun `a missing source cannot replace the selection while starting`() = runBlocking {
         app.selectCaptureSource(CaptureSource.SystemAudio)
-        controller.start(speaker, Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
+        controller.start(listOf(speaker), Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
         assertTrue(controller.state.value.isActive)
         app.selectCaptureSource(CaptureSource.App("missing.player"))
         assertEquals(CaptureSource.SystemAudio, app.settings.captureChoice.first().source)
@@ -106,7 +106,7 @@ class StreamingStartTest {
 
     @Test
     fun `a late failure from a stopped session leaves the new speaker connecting`() {
-        controller.start(speaker, Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
+        controller.start(listOf(speaker), Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
         controller.update(SessionState.Failed(null, Stage.Failed("Old session ended")))
         assertEquals(Stage.Connecting, controller.state.value.statusFor(speaker)?.stage)
     }

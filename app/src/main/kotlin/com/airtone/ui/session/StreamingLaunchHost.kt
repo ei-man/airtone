@@ -38,18 +38,19 @@ import kotlinx.coroutines.launch
  * password the receiver refused.
  */
 class StreamingLaunch internal constructor(
-    private val onPlay: (Receiver) -> Unit,
-    private val onAdd: (Receiver) -> Unit,
+    private val begin: (List<Receiver>, Boolean) -> Unit,
     private val onPasswordRetry: (Receiver, Boolean) -> Unit,
     private val onChooseSource: () -> Unit,
     /** True while a permission, password, explanation, or source sheet is shown. */
     val overlayOpen: Boolean,
 ) {
     /** Plays to this receiver, moving a live session there without a consent dialog. */
-    fun play(receiver: Receiver) = onPlay(receiver)
+    fun play(receiver: Receiver) = begin(listOf(receiver), false)
+
+    fun playGroup(receivers: List<Receiver>) = begin(receivers, false)
 
     /** Plays to this receiver as well, leaving the rest of the session alone. */
-    fun add(receiver: Receiver) = onAdd(receiver)
+    fun add(receiver: Receiver) = begin(listOf(receiver), true)
 
     /**
      * Clears the refused password and asks again, so a reconnect can't retry it.
@@ -94,7 +95,7 @@ fun StreamingLaunchHost(
         val consent = step as? LaunchStep.Consent
         val data = result.data
         if (result.resultCode == Activity.RESULT_OK && data != null && consent != null) {
-            controller.start(consent.receiver, result.resultCode, data, consent.source)
+            controller.start(consent.targets, result.resultCode, data, consent.source)
             step = LaunchStep.Idle
             started()
         } else {
@@ -113,7 +114,7 @@ fun StreamingLaunchHost(
         } else {
             if (consent != null) {
                 controller.failStart(
-                    consent.receiver,
+                    consent.targets.first(),
                     ReceiverStatus.Stage.Failed("AirTone needs microphone access to capture audio.", fix = Fix.MICROPHONE),
                 )
             }
@@ -121,8 +122,8 @@ fun StreamingLaunchHost(
         }
     }
 
-    fun askForConsent(receiver: Receiver, source: CaptureSource) {
-        step = LaunchStep.Consent(receiver, source)
+    fun askForConsent(targets: List<Receiver>, source: CaptureSource) {
+        step = LaunchStep.Consent(targets, source)
         val missing = Grants.of(context).missingForCapture()
         if (missing.isEmpty()) {
             projectionLauncher.launch(captureIntent(context))
@@ -131,36 +132,26 @@ fun StreamingLaunchHost(
         }
     }
 
-    /**
-     * Password first (advertised as `pw`), since a wrong one after the
-     * per-session capture consent would waste it. A receiver joining a live
-     * session stops there: it reuses the session's capture. Otherwise the
-     * capture explanation, once, before Android's screen-capture warning.
-     * [started] fires for a move, not an add: it closes the picker, and adding
-     * is something you may do twice.
-     */
-    suspend fun continueAfterPassword(receiver: Receiver, add: Boolean) {
-        val joined = if (add) controller.addReceiver(receiver) else controller.moveTo(receiver)
+    // Resolve every password before spending the one capture grant.
+    suspend fun prepare(targets: List<Receiver>, add: Boolean) {
+        val missing = targets.firstOrNull { it.requiresPassword && passwords.get(it.id) == null }
+        if (missing != null) {
+            step = LaunchStep.Password(missing, targets, wasRejected = false, add = add)
+            return
+        }
+        val first = targets.first()
+        val joined = if (add) controller.addReceiver(first) else controller.moveTo(first)
         if (joined) {
+            targets.drop(1).forEach(controller::addReceiver)
             step = LaunchStep.Idle
             if (!add) started()
             return
         }
         val source = settings.captureChoice.first().source
         if (settings.captureExplained.first()) {
-            askForConsent(receiver, source)
+            askForConsent(targets, source)
         } else {
-            step = LaunchStep.Explain(receiver, source)
-        }
-    }
-
-    fun beginStreaming(receiver: Receiver, add: Boolean) {
-        scope.launch {
-            if (receiver.requiresPassword && passwords.get(receiver.id) == null) {
-                step = LaunchStep.Password(receiver, wasRejected = false, add = add)
-            } else {
-                continueAfterPassword(receiver, add)
-            }
+            step = LaunchStep.Explain(targets, source)
         }
     }
 
@@ -192,16 +183,16 @@ fun StreamingLaunchHost(
             onSubmit = { password ->
                 scope.launch {
                     passwords.put(current.receiver.id, password)
-                    continueAfterPassword(current.receiver, current.add)
+                    prepare(current.targets, current.add)
                 }
             },
             onDismiss = ::abandon,
         )
         is LaunchStep.Explain -> CaptureExplanationSheet(
-            receiverName = current.receiver.displayName,
+            receiverName = current.targets.joinToString { it.displayName },
             onContinue = {
                 scope.launch { settings.setCaptureExplained(true) }
-                askForConsent(current.receiver, current.source)
+                askForConsent(current.targets, current.source)
             },
             onDismiss = ::abandon,
         )
@@ -211,12 +202,11 @@ fun StreamingLaunchHost(
     // Not remembered: it closes over this composition's launchers and state.
     content(
         StreamingLaunch(
-            onPlay = { receiver -> beginStreaming(receiver, add = false) },
-            onAdd = { receiver -> beginStreaming(receiver, add = true) },
+            begin = { targets, add -> scope.launch { prepare(targets, add) } },
             onPasswordRetry = { receiver, join ->
                 scope.launch { passwords.forget(receiver.id) }
                 controller.dismissError()
-                step = LaunchStep.Password(receiver, wasRejected = true, add = join)
+                step = LaunchStep.Password(receiver, listOf(receiver), wasRejected = true, add = join)
             },
             onChooseSource = { launch.pickingSource = true },
             overlayOpen = step != LaunchStep.Idle || launch.pickingSource,
@@ -264,11 +254,16 @@ internal sealed interface LaunchStep {
     data object Idle : LaunchStep
 
     /** [wasRejected]: a stored password was just refused. [add]: join, don't move or start. */
-    data class Password(val receiver: Receiver, val wasRejected: Boolean, val add: Boolean) : LaunchStep
+    data class Password(
+        val receiver: Receiver,
+        val targets: List<Receiver>,
+        val wasRejected: Boolean,
+        val add: Boolean,
+    ) : LaunchStep
 
     /** The one-time explanation before Android's screen-capture warning. */
-    data class Explain(val receiver: Receiver, val source: CaptureSource) : LaunchStep
+    data class Explain(val targets: List<Receiver>, val source: CaptureSource) : LaunchStep
 
     /** Waiting on Android: runtime permissions, then capture consent. */
-    data class Consent(val receiver: Receiver, val source: CaptureSource) : LaunchStep
+    data class Consent(val targets: List<Receiver>, val source: CaptureSource) : LaunchStep
 }
