@@ -1,10 +1,8 @@
 package com.airtone.ui.session
 
-import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -18,7 +16,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -31,7 +28,7 @@ import com.airtone.model.ReceiverStatus
 import com.airtone.ui.RefreshOnResume
 import com.airtone.ui.capture.SourcePickerDialog
 import com.airtone.ui.permission.CaptureExplanationSheet
-import com.airtone.ui.permission.NotificationPermission
+import com.airtone.ui.permission.Grants
 import com.airtone.ui.permission.PasswordPromptSheet
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -67,13 +64,11 @@ class StreamingLaunch internal constructor(
 /**
  * Everything between "play here" and audio flowing, shared by the receiver list
  * and the Quick Settings picker. It needs an activity (permissions, capture
- * consent), hence a composable. [onStarted] and [onCancelled] let the picker
- * close itself.
+ * consent), hence a composable. [onStarted] lets the picker close itself.
  */
 @Composable
 fun StreamingLaunchHost(
     onStarted: () -> Unit = {},
-    onCancelled: () -> Unit = {},
     content: @Composable (StreamingLaunch) -> Unit,
 ) {
     val context = LocalContext.current
@@ -85,14 +80,12 @@ fun StreamingLaunchHost(
 
     // The result callbacks outlive this composition.
     val started by rememberUpdatedState(onStarted)
-    val cancelled by rememberUpdatedState(onCancelled)
 
     val launch: LaunchState = viewModel()
     var step by launch::step
 
     fun abandon() {
         step = LaunchStep.Idle
-        cancelled()
     }
 
     val projectionLauncher = rememberLauncherForActivityResult(
@@ -115,7 +108,7 @@ fun StreamingLaunchHost(
         // Notifications are optional; without RECORD_AUDIO there is nothing to send.
         // Read real permission state: an empty grant map on activity recreation isn't a grant.
         val consent = step as? LaunchStep.Consent
-        if (context.isGranted(Manifest.permission.RECORD_AUDIO)) {
+        if (Grants.of(context).microphone) {
             projectionLauncher.launch(captureIntent(context))
         } else {
             if (consent != null) {
@@ -130,7 +123,7 @@ fun StreamingLaunchHost(
 
     fun askForConsent(receiver: Receiver, source: CaptureSource) {
         step = LaunchStep.Consent(receiver, source)
-        val missing = REQUIRED_PERMISSIONS.filterNot { context.isGranted(it) }
+        val missing = Grants.of(context).missingForCapture()
         if (missing.isEmpty()) {
             projectionLauncher.launch(captureIntent(context))
         } else {
@@ -279,11 +272,3 @@ internal sealed interface LaunchStep {
     /** Waiting on Android: runtime permissions, then capture consent. */
     data class Consent(val receiver: Receiver, val source: CaptureSource) : LaunchStep
 }
-
-private val REQUIRED_PERMISSIONS = buildList {
-    add(Manifest.permission.RECORD_AUDIO)
-    if (NotificationPermission.isRequired) add(NotificationPermission.NAME)
-}
-
-private fun Context.isGranted(permission: String): Boolean =
-    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED

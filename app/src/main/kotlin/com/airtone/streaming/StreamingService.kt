@@ -46,7 +46,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
@@ -374,20 +376,18 @@ class StreamingService : Service() {
         /** Publishes the session from one place: the list, the notification and the volume bar move together. */
         private fun publishWhileRunning() {
             scope.launch {
-                combine(speakers.members, controller.volumeLevels) { members, levels -> members to levels }
-                    .collect { (members, levels) ->
-                        if (members.isEmpty()) return@collect
-                        val activeState = SessionState.Active(
-                            members.map { it.status },
-                            speakers.latencyFrames,
-                            speakers.sampleRate,
-                        )
-                        controller.update(activeState)
-                        val alive = members.filter { it.stage !is Stage.Failed }
-                        volumeSession.updateLabel(groupLabel(alive))
-                        volumeSession.updateLevel(StreamingController.groupLevel(activeState, levels))
-                        notification.update(alive)
-                    }
+                speakers.members.collect { members ->
+                    if (members.isEmpty()) return@collect
+                    controller.update(SessionState.Active(members.map { it.status }, speakers.latencyFrames, speakers.sampleRate))
+                    val alive = members.filter { it.stage !is Stage.Failed }
+                    volumeSession.updateLabel(groupLabel(alive))
+                    notification.update(alive)
+                }
+            }
+            scope.launch {
+                combine(controller.state.filterIsInstance<SessionState.Active>(), controller.volumeLevels) { active, levels ->
+                    StreamingController.groupLevel(active, levels)
+                }.distinctUntilChanged().collect(volumeSession::updateLevel)
             }
         }
 
