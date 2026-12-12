@@ -39,10 +39,6 @@ class SinkGroup(
     @Volatile var timestamp: Int = startTimestamp
         private set
 
-    /** Frames produced while no receiver was attached; never replayed. */
-    @Volatile var framesUnheard: Long = 0L
-        private set
-
     /**
      * Pads [sink] up to the group clock and adds it, so its first live packet
      * is the group's next one.
@@ -101,10 +97,6 @@ class SinkGroup(
             ts = timestamp
             timestamp = ts + AudioSink.FRAMES_PER_PACKET
             sinks
-        }
-        if (current.isEmpty()) {
-            framesUnheard += AudioSink.FRAMES_PER_PACKET
-            return
         }
         for (i in current.indices) {
             current[i].sendFrames(pcm, AudioSink.FRAMES_PER_PACKET, ts)

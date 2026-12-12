@@ -32,11 +32,12 @@
 #define HAVE_UNISTD_H 1
 #define HAVE_VISIBILITY 1
 
-/* AudioStreamer uses SRC_SINC_MEDIUM_QUALITY; the other two are kept for
- * A/B testing and for a low-power fallback. */
-#define ENABLE_SINC_BEST_CONVERTER 1
 #define ENABLE_SINC_MEDIUM_CONVERTER 1
+/* Keep alternate filter tables available for debug audio experiments only. */
+#ifndef NDEBUG
+#define ENABLE_SINC_BEST_CONVERTER 1
 #define ENABLE_SINC_FAST_CONVERTER 1
+#endif
 
 #define SIZEOF_INT 4
 #ifdef __LP64__
