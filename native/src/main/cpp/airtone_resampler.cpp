@@ -22,24 +22,11 @@ struct ResamplerCtx {
 
 extern "C" {
 
-// quality: 0 = SRC_SINC_BEST_QUALITY, 1 = SRC_SINC_MEDIUM_QUALITY,
-//          2 = SRC_SINC_FASTEST. Anything else is rejected -- the lossy
-//          converters (linear, zero-order-hold) are deliberately unreachable.
 JNIEXPORT jlong JNICALL
-Java_com_airtone_dsp_Resampler_nativeCreate(JNIEnv *, jobject, jint channels, jint quality) {
+Java_com_airtone_dsp_Resampler_nativeCreate(JNIEnv *, jobject, jint channels) {
     if (channels <= 0) return 0;
-    int converter;
-    switch (quality) {
-        case 0: converter = SRC_SINC_BEST_QUALITY; break;
-        case 1: converter = SRC_SINC_MEDIUM_QUALITY; break;
-        case 2: converter = SRC_SINC_FASTEST; break;
-        default:
-            LOGE("unsupported resampler quality: %d", quality);
-            return 0;
-    }
-
     int error = 0;
-    SRC_STATE *state = src_new(converter, channels, &error);
+    SRC_STATE *state = src_new(SRC_SINC_MEDIUM_QUALITY, channels, &error);
     if (state == nullptr) {
         LOGE("src_new failed: %s", src_strerror(error));
         return 0;

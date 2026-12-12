@@ -26,7 +26,7 @@ class NativeDspTest {
         val inFrames = 48_000
         val ratio = 44_100.0 / 48_000.0
 
-        Resampler(channels = 2, quality = Resampler.Quality.BEST).use { resampler ->
+        Resampler(channels = 2).use { resampler ->
             val input = directFloats(inFrames * 2)
             fillSine(input, inFrames, channels = 2, freqHz = 1_000.0, rateHz = 48_000.0)
 
@@ -53,7 +53,7 @@ class NativeDspTest {
         val inFrames = 8_192
         val ratio = 44_100.0 / 48_000.0
 
-        Resampler(channels = 1, quality = Resampler.Quality.BEST).use { resampler ->
+        Resampler(channels = 1).use { resampler ->
             val input = directFloats(inFrames)
             fillSine(input, inFrames, channels = 1, freqHz = 1_000.0, rateHz = 48_000.0)
 

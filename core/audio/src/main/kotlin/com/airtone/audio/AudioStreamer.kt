@@ -42,7 +42,7 @@ class AudioStreamer(
      * (~98 dB), so BEST's extra is below what the wire carries, and resampling
      * is the app's largest CPU cost. FASTEST (~97 dB) would be audible.
      */
-    private val resampler = Resampler(channels = channels, quality = Resampler.Quality.MEDIUM)
+    private val resampler = Resampler(channels = channels)
 
     /** Holds the output rate at [outputSampleRate] against the clock SYNC uses. */
     val drift = DriftController(
@@ -70,7 +70,6 @@ class AudioStreamer(
     @Volatile var framesCaptured: Long = 0L
         private set
 
-    private var inputFramesTotal = 0L
     private var outputFramesTotal = 0L
 
     fun start() {
@@ -163,7 +162,6 @@ class AudioStreamer(
 
             val framesRead = read / channels
             framesCaptured += framesRead
-            inputFramesTotal += framesRead
             scrubAndReportLevel(read)
 
             outputFramesTotal += processResampledChunk(
@@ -199,7 +197,7 @@ class AudioStreamer(
         lastDriftNanos = now
 
         val before = drift.discontinuities
-        ratio = drift.update(inputFramesTotal, outputFramesTotal, now)
+        ratio = drift.update(framesCaptured, outputFramesTotal, now)
 
         if (drift.discontinuities > before) {
             // A real gap, not drift: each one is a dropout the user may have heard.

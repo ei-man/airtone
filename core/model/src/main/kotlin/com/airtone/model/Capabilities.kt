@@ -1,11 +1,11 @@
 package com.airtone.model
 
 /** A codec advertised in the `cn` TXT key. */
-enum class AudioCodec(val txtValue: Int, val displayName: String, val isLossless: Boolean) {
-    PCM(0, "Uncompressed PCM", true),
-    ALAC(1, "Apple Lossless (ALAC)", true),
-    AAC(2, "AAC", false),
-    AAC_ELD(3, "AAC-ELD", false),
+enum class AudioCodec(val txtValue: Int, val displayName: String) {
+    PCM(0, "Uncompressed PCM"),
+    ALAC(1, "Apple Lossless (ALAC)"),
+    AAC(2, "AAC"),
+    AAC_ELD(3, "AAC-ELD"),
     ;
 
     companion object {

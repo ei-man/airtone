@@ -6,27 +6,12 @@ import java.nio.ByteBuffer
  * Variable-ratio sample rate converter (libsamplerate). The ratio drifts a few
  * ppm to correct clock difference, inaudibly. Not thread-safe.
  */
-class Resampler(
-    private val channels: Int = 2,
-    quality: Quality = Quality.BEST,
-) : AutoCloseable {
-
-    enum class Quality(internal val nativeValue: Int) {
-        /** ~145 dB SNR. */
-        BEST(0),
-
-        /** ~120 dB SNR, roughly a third of the CPU cost. */
-        MEDIUM(1),
-
-        /** ~97 dB SNR. */
-        FASTEST(2),
-    }
-
+class Resampler(private val channels: Int = 2) : AutoCloseable {
     private var handle: Long
 
     init {
         NativeLibrary.ensureLoaded()
-        handle = nativeCreate(channels, quality.nativeValue)
+        handle = nativeCreate(channels)
         check(handle != 0L) { "resampler init failed" }
     }
 
@@ -74,7 +59,7 @@ class Resampler(
         }
     }
 
-    private external fun nativeCreate(channels: Int, quality: Int): Long
+    private external fun nativeCreate(channels: Int): Long
 
     private external fun nativeProcess(
         handle: Long,
