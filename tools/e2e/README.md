@@ -5,7 +5,7 @@ just e2e                 # core flow including volume
 just e2e-watch           # keep the lab, Enter to rebuild and rerun
 just e2e --repeat 3      # three fresh sessions
 just e2e recovery        # run one named test
-just e2e-all             # six scenarios on three isolated emulators
+just e2e-all             # all scenarios on three isolated emulators
 ```
 
 The direct equivalent of `just e2e` is `tools/e2e/emulator.sh`.
@@ -28,6 +28,7 @@ after `just e2e` to run them sequentially on one emulator.
 | phoneVolume | Mute phone output, route volume keys to the speaker, restore phone volume |
 | background | Keep streaming with the screen off and stop from the notification |
 | switchSource | Hear two apps, select each alone, return to both |
+| savedGroup | Save the pair, stop, start together with one grant, hear sync and delete the preset |
 | recovery | Keep playing on one speaker during an outage on the other, then regain sync |
 
 The desktop starts two Shairport Sync receivers per emulator. The Android test

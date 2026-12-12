@@ -61,6 +61,25 @@ class PlaybackTest {
         stop(second)
     }
 
+    @Test fun savedGroup() {
+        connect()
+        join()
+        tap(By.text("Save group"))
+        find(By.clazz("android.widget.EditText")).text = "Downstairs"
+        tap(By.text("Save"))
+        tap(By.res("stop_all"))
+        stopped()
+        tap(By.text("Play Downstairs"))
+        grantCapture()
+        find(By.res("stop_all"))
+        receiver("sync")
+        tap(By.res("stop_all"))
+        stopped()
+        tap(By.desc("Delete group Downstairs"))
+        tap(By.text("Delete"))
+        check(lookFor(By.text("Play Downstairs"), 500) == null)
+    }
+
     @Test fun recovery() {
         connect()
         join()
@@ -134,6 +153,11 @@ class PlaybackTest {
 
     private fun connect(cancel: Boolean = false) {
         tap(By.desc("Start playing to $first"))
+        grantCapture(cancel)
+        if (!cancel) find(By.desc("Stop playing to $first"), if (automatic) 10_000 else 90_000)
+    }
+
+    private fun grantCapture(cancel: Boolean = false) {
         if (automatic && android.os.Build.VERSION.SDK_INT <= 33) {
             if (lookFor(By.text("Continue"), 2500) != null) tap(By.text("Continue"))
             tap(By.res("android", if (cancel) "button2" else "button1"))
@@ -161,7 +185,6 @@ class PlaybackTest {
             }
             tap(share)
         }
-        find(By.desc("Stop playing to $first"), if (automatic) 10_000 else 90_000)
     }
 
     private fun join() {

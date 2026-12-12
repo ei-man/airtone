@@ -37,6 +37,10 @@ class SpeakerControls(
     /** Heard at once on a playing speaker, not saved. */
     val onOffsetPreview: (String, Int) -> Unit,
     val onNicknameChange: (String, String) -> Unit,
+    val groups: Map<String, List<String>> = emptyMap(),
+    val onPlayGroup: (List<Receiver>) -> Unit = {},
+    val onSaveGroup: (String, List<String>) -> Unit = { _, _ -> },
+    val onDeleteGroup: (String) -> Unit = {},
     val onDismissFailure: (String, Stage.Failed) -> Unit = { _, _ -> },
     val onDismissError: () -> Unit = {},
     val onInspect: ((Receiver) -> Unit)? = null,
@@ -57,6 +61,7 @@ fun speakerControls(
     val scope = rememberCoroutineScope()
 
     val session by controller.state.collectAsStateWithLifecycle()
+    val groups by settings.groups.collectAsStateWithLifecycle(initialValue = emptyMap())
     val volumeLevels by controller.volumeLevels.collectAsStateWithLifecycle()
     val scaleVolume by settings.scaleGroupVolume
         .collectAsStateWithLifecycle(initialValue = settings.currentScaleGroupVolume())
@@ -80,6 +85,10 @@ fun speakerControls(
             controller.setGroupVolumeSpread(it)
             scope.launch { settings.setScaleGroupVolume(it) }
         },
+        groups = groups,
+        onPlayGroup = launch::playGroup,
+        onSaveGroup = { name, ids -> scope.launch { settings.saveGroup(name, ids) } },
+        onDeleteGroup = { name -> scope.launch { settings.deleteGroup(name) } },
         onPlay = launch::play,
         onAdd = launch::add,
         onRemove = controller::remove,
