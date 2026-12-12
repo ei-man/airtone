@@ -21,6 +21,7 @@ class PlaybackTest {
     private val device = UiDevice.getInstance(instrumentation)
     private val automatic = args.getString("emulator") == "true"
     private val physical = args.getString("physical") == "true"
+    private val soakSeconds = args.getString("soakSeconds")?.toInt() ?: 0
     private lateinit var first: String
     private lateinit var second: String
 
@@ -42,6 +43,14 @@ class PlaybackTest {
         receiver("first")
         join()
         receiver("sync")
+        if (soakSeconds > 0) {
+            receiver("soak")
+            if (automatic && !device.isScreenOn) {
+                device.wakeUp()
+                device.executeShellCommand("wm dismiss-keyguard")
+            }
+            receiver("sync")
+        }
         volume(first, if (physical) .13 else .80)
         receiver("individual")
         volume("all speakers", if (physical) .08 else .44)
@@ -125,7 +134,11 @@ class PlaybackTest {
 
     private fun connect(cancel: Boolean = false) {
         tap(By.desc("Start playing to $first"))
-        if (automatic) {
+        if (automatic && android.os.Build.VERSION.SDK_INT <= 33) {
+            if (lookFor(By.text("Continue"), 2500) != null) tap(By.text("Continue"))
+            tap(By.res("android", if (cancel) "button2" else "button1"))
+            if (cancel) return
+        } else if (automatic) {
             val mode = By.text("Share one app")
             val share = By.text("Share screen")
             val intro = By.text("Continue")
@@ -193,7 +206,11 @@ class PlaybackTest {
 
     private fun receiver(request: String): String =
         Socket("127.0.0.1", args.getString("receiverPort")!!.toInt()).use { socket ->
-            socket.soTimeout = if (physical) 120_000 else 20_000
+            socket.soTimeout = when {
+                request == "soak" -> soakSeconds * 1000 + 90_000
+                physical -> 120_000
+                else -> 20_000
+            }
             socket.getOutputStream().write("$request\n".toByteArray())
             val reply = checkNotNull(socket.getInputStream().bufferedReader().readLine())
             check(!reply.startsWith("FAIL")) { "$request: $reply" }

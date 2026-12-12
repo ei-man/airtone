@@ -33,18 +33,28 @@ e2e *args:
 e2e-all:
     tools/e2e/emulator.sh --all
 
+# Check Play on Android 10, two DLNA speakers, then AirPlay with DLNA
+e2e-matrix:
+    AVD=airtone-29 FLAVOR=play tools/e2e/emulator.sh playback
+    tools/e2e/emulator.sh --mode dlna playback
+    tools/e2e/emulator.sh --mode mixed playback
+
+# Monitor a continuous two-speaker stream for an hour or a chosen number of seconds
+soak seconds="3600":
+    tools/e2e/emulator.sh --soak "$1"
+
 # Keep the emulator and receivers ready between edits
 e2e-watch:
     tools/e2e/emulator.sh --watch
 
 # Install on ANDROID_SERIAL and check playback on two real speakers by ear
-e2e-phone first second:
+e2e-phone first second *options:
     : "${ANDROID_SERIAL:?Set ANDROID_SERIAL to select the phone}"
     ./gradlew -q :app:assembleFossDebug :app:assembleFossDebugAndroidTest :tools:e2e:music:assembleLowDebug
     adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
     adb install -r -t app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk
     adb install -r tools/e2e/music/build/outputs/apk/low/debug/music-low-debug.apk
-    python3 tools/e2e/playback.py --serial "$ANDROID_SERIAL" --speakers "$1" "$2"
+    python3 tools/e2e/playback.py --serial "$ANDROID_SERIAL" --speakers "$@"
 
 # Run JVM tests and core playback before committing
 check: test e2e

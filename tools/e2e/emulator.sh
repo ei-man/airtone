@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# Run the shipping audio path on a disposable Android 17 emulator and two Docker receivers.
+# Run the shipping audio path on a disposable Android emulator and two Docker receivers.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
+flavor=${FLAVOR:-foss}
+case $flavor in foss|play) ;; *) echo "Use FLAVOR=foss or play" >&2; exit 2 ;; esac
 build() {
-    ./gradlew -q :app:assembleFossDebug :app:assembleFossDebugAndroidTest :tools:e2e:music:assembleDebug
+    ./gradlew -q :app:assemble${flavor^}Debug :app:assemble${flavor^}DebugAndroidTest :tools:e2e:music:assembleDebug
 }
 
 install_apps() {
-    for apk in app/build/outputs/apk/foss/debug/app-foss-debug.apk \
-        app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk \
+    for apk in app/build/outputs/apk/"$flavor"/debug/app-"$flavor"-debug.apk \
+        app/build/outputs/apk/androidTest/"$flavor"/debug/app-"$flavor"-debug-androidTest.apk \
         tools/e2e/music/build/outputs/apk/{low,high}/debug/music-*-debug.apk; do
         adb install -r -t -g "$apk" >/dev/null
     done
@@ -78,10 +80,13 @@ sudo nsenter -t "$(docker inspect -f '{{.State.Pid}}' "$dhcp")" -n dnsmasq \
     -C /dev/null -p 0 --dhcp-range=$subnet.200,$subnet.210,1h \
     --leasefile-ro --pid-file="$work/dhcp.pid"
 
+# Android 10 routes emulated Wi-Fi through NAT even with a Wi-Fi tap.
+link=wifi
+if [[ ${AVD:-} == airtone-29 ]]; then link=net; fi
 # Netsim's default packet streamer silently bypasses -wifi-tap.
 "$sdk/emulator/emulator" "@${AVD:-airtone-demo}" -feature -WiFiPacketStream \
     -port "$port" -no-window -no-snapshot -read-only -gpu swiftshader -no-audio -cores 4 -skin 540x1200 -dpi-device 200 \
-    -wifi-tap "$tap" -wifi-tap-script-up /bin/true -wifi-tap-script-down /bin/true \
+    -"$link"-tap "$tap" -"$link"-tap-script-up /bin/true -"$link"-tap-script-down /bin/true \
     >"$work/emulator.log" 2>&1 &
 emulator_pid=$!
 until [[ $(adb shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; do
@@ -91,7 +96,7 @@ until [[ $(adb shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; do
     fi
     sleep 1
 done
-adb shell svc data disable
+if [[ $link == net ]]; then adb shell svc wifi disable; else adb shell svc data disable; fi
 adb shell wm density 200
 adb shell settings put global captive_portal_mode 0
 adb shell settings put system screen_off_timeout 1800000

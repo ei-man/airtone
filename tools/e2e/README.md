@@ -60,3 +60,43 @@ For automated decoder checks on a phone with these APKs installed, run
 on an existing Docker network where each container has its own address
 reachable from the phone and multicast discovery works. The emulator's
 private bridge is isolated from the phone.
+
+## Receiver and Android coverage
+
+`just e2e-matrix` repeats the core flow on Play on Android 10, two DLNA
+renderers, and one AirPlay 1 plus one DLNA renderer. The latter two runs use
+FOSS on Android 17. Run individual cases with:
+
+```bash
+AVD=airtone-29 FLAVOR=play just e2e
+just e2e --mode dlna
+just e2e --mode mixed
+just e2e-phone "Office" "Kitchen" --airplay2
+```
+
+Create an English API 29 Google APIs x86_64 AVD named `airtone-29` for the
+first case. It uses a network tap because the older emulated Wi-Fi uses NAT.
+The DLNA stand-in answers SSDP, handles UPnP transport and volume, and pulls
+the real WAV at its declared rate. Run it only on the private test bridge.
+Shairport's stdout buffer is set to the 250 ms latency it advertises so
+the receivers expose comparable playback positions.
+
+The last command needs an AirPlay 2 speaker first. It checks the current
+app process's negotiated protocol before accepting the listening check.
+An AirPlay 1 fallback fails the test. The second speaker can use any
+supported protocol.
+
+## Sustained playback
+
+`just soak` holds the core flow at two speakers for an hour. Use
+`just soak 90` for a short run. Allow about 1.3 GB of temporary storage per
+hour for the two decoded streams. The runner samples sweep continuity and
+relative timing, reports interruptions and time to recover, and prints
+process memory and AirTone's half-minute health readings including CPU,
+capture gaps, drift, reconnects and lost audio. Sampling can miss short
+glitches. A detected receiver failure makes the test fail after monitoring.
+
+For whole-phone battery readings, use wireless adb with the phone unplugged
+and `just e2e-phone "Office" "Kitchen" --soak 3600`. Keep the phone unlocked
+for the controls at the end. Real speakers require listening checks before
+and after the interval. Only virtual receivers provide decoded measurements.
