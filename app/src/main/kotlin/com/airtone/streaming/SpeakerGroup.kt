@@ -146,7 +146,7 @@ class SpeakerGroup(
     /** The Wi-Fi went away or the phone's address changed: every link is gone. */
     fun networkLost(reason: String) = onSerial {
         val cause = IllegalStateException(reason)
-        speakers.values.forEach { it.lost?.complete(cause) }
+        speakers.values.forEach { it.playing?.lost?.complete(cause) }
     }
 
     fun networkAvailable() {
@@ -160,7 +160,7 @@ class SpeakerGroup(
 
     /** Not saved: a reconnect goes back to the setting. */
     fun setDlnaOffset(id: String, millis: Int) = onSerial {
-        (speakers[id]?.session as? DlnaSession)?.offsetMillis = millis
+        (speakers[id]?.playing?.session as? DlnaSession)?.offsetMillis = millis
     }
 
     /** Keeps active cards, notifications and volume labels in sync when the user renames a speaker. */
@@ -193,16 +193,14 @@ class SpeakerGroup(
 
     private sealed interface State {
         val stage: Stage
-        val session: ReceiverSession? get() = null
-        val lost: CompletableDeferred<Throwable>? get() = null
 
         data object Connecting : State {
             override val stage = Stage.Connecting
         }
 
         class Playing(
-            override val session: ReceiverSession,
-            override val lost: CompletableDeferred<Throwable>,
+            val session: ReceiverSession,
+            val lost: CompletableDeferred<Throwable>,
         ) : State {
             override val stage = Stage.Streaming
         }
@@ -219,10 +217,9 @@ class SpeakerGroup(
         var job: Job = Job().apply { complete() }
 
         val stage: Stage get() = state.value.stage
-        val session: ReceiverSession? get() = state.value.session
-        val lost: CompletableDeferred<Throwable>? get() = state.value.lost
+        val playing: State.Playing? get() = state.value as? State.Playing
 
-        fun member() = Member(receiver, stage, session, reconnects, framesMissed)
+        fun member() = Member(receiver, stage, playing?.session, reconnects, framesMissed)
     }
 
     /**
@@ -277,7 +274,7 @@ class SpeakerGroup(
             } finally {
                 volume.cancel()
                 metadata.cancel()
-                speaker.session?.let { activeSession ->
+                speaker.playing?.session?.let { activeSession ->
                     speaker.state.value = State.Connecting
                     leaveAndClose(activeSession)
                 }
@@ -287,7 +284,7 @@ class SpeakerGroup(
     }
 
     private suspend fun Speaker.live() {
-        var lost = try {
+        var active = try {
             handshake(receiver)
         } catch (e: CancellationException) {
             throw e
@@ -296,15 +293,14 @@ class SpeakerGroup(
             return
         }
         while (true) {
-            val cause = lost.await()
-            val dead = session
+            val cause = active.lost.await()
             if (cause is ReceiverHungUpException) {
                 val failure = explain(receiver, cause)
                 // Publish immediately so UI cards leave Streaming before socket teardown finishes.
                 state.value = State.Failed(failure)
                 publish()
                 try {
-                    dead?.let { leaveAndClose(it) }
+                    leaveAndClose(active.session)
                 } finally {
                     fail(failure)
                 }
@@ -318,24 +314,24 @@ class SpeakerGroup(
             )
             state.value = State.Reconnecting(reconnecting)
             publish()
-            lost = recover(dead, reconnecting.givesUpAt, window) ?: return
+            active = recover(active.session, reconnecting.givesUpAt, window) ?: return
         }
     }
 
     /** Publish expiry even when a blocking handshake is still unwinding on IO. */
     private suspend fun Speaker.recover(
-        dead: ReceiverSession?,
+        dead: ReceiverSession,
         deadline: Long?,
         window: ReconnectWindow,
-    ): CompletableDeferred<Throwable>? = coroutineScope {
+    ): State.Playing? = coroutineScope {
         val retry = async(start = CoroutineStart.UNDISPATCHED) {
-            val leftAt = dead?.let { leaveAndClose(it) }
+            val leftAt = leaveAndClose(dead)
             reconnect(deadline, leftAt)
         }
         val link = if (deadline == null) retry.await() else withTimeoutOrNull(deadline - now()) { retry.await() }
         if (link != null) return@coroutineScope link
         // A successful join may already have published while the timeout was dispatched.
-        lost?.let { return@coroutineScope it }
+        playing?.let { return@coroutineScope it }
         retry.cancel()
         if (stage !is Stage.Failed) {
             fail(
@@ -348,7 +344,7 @@ class SpeakerGroup(
         null
     }
 
-    private suspend fun Speaker.reconnect(givesUpAt: Long?, leftAt: Int?): CompletableDeferred<Throwable>? {
+    private suspend fun Speaker.reconnect(givesUpAt: Long?, leftAt: Int): State.Playing? {
         var backoff = BACKOFF_START_MILLIS
         var attempt = 0
         while (true) {
@@ -387,7 +383,7 @@ class SpeakerGroup(
         target: Receiver,
         leftAt: Int? = null,
         deadline: Long? = null,
-    ): CompletableDeferred<Throwable> {
+    ): State.Playing {
         val lost = CompletableDeferred<Throwable>()
         val handshake = Handshake(
             groupTimestamp = group::timestamp,
@@ -415,9 +411,10 @@ class SpeakerGroup(
             val missed = RtpClock.framesBetween(leftAt, joinedAt)
             if (missed > 0) framesMissed += missed
         }
-        state.value = State.Playing(fresh, lost)
+        val joined = State.Playing(fresh, lost)
+        state.value = joined
         publish()
-        return lost
+        return joined
     }
 
     private suspend fun Speaker.applyVolumes() = follow(levelOf(receiver.id)) { level ->
@@ -426,7 +423,8 @@ class SpeakerGroup(
 
     /** Serialize writes per speaker and property. Slow requests skip intermediate values. */
     private suspend fun <T> Speaker.follow(values: Flow<T>, send: ReceiverSession.(T) -> Unit) {
-        combine(values, state.map { it.session }.distinctUntilChanged()) { value, session -> value to session }
+        val sessions = state.map { (it as? State.Playing)?.session }.distinctUntilChanged()
+        combine(values, sessions) { value, session -> value to session }
             .conflate()
             .collect { (value, session) ->
                 if (session != null) withContext(Dispatchers.IO) { runCatching { session.send(value) } }
