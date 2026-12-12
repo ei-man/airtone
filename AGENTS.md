@@ -63,15 +63,19 @@ tools/          Desktop helpers; each opens with a docstring
 ## Build and test
 
 ```bash
-./gradlew :app:assembleFossDebug    # the one to test with
-./gradlew :app:assemblePlayDebug    # build it too; it can break on its own
-./gradlew test                      # JVM tests, no device
-tools/playback.sh                  # core playback on Android 17, including volume
-tools/playback.sh --all            # six E2E scenarios, three isolated emulators
-./gradlew releaseChecks             # all tests and lint, and both release builds
-adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
-adb logcat -s AirTone:V             # everything logs under one tag
+just                  # list the commands
+just build            # both debug builds
+just test             # JVM tests
+just check            # JVM tests and core playback
+just e2e-all          # six scenarios on three isolated emulators
+just release-check    # releaseChecks, Shairport interop and all playback scenarios
+just install          # update the selected device with FOSS debug
+just logs             # follow the AirTone tag
 ```
+
+The Gradle wrapper still works directly. CI runs `./gradlew releaseChecks`.
+The justfile finds Android Studio's JDK at `/opt/android-studio/jbr` when
+`JAVA_HOME` is unset.
 
 - **Gradle needs the JDK bundled with Android Studio (JBR)**, via `JAVA_HOME`
   or `org.gradle.java.home`. The SDK path is in the untracked
@@ -95,7 +99,7 @@ adb logcat -s AirTone:V             # everything logs under one tag
 - Get the changelog number with `./gradlew -q :app:printVersionCode -PappVersion=X.Y.Z`.
   Minor and patch each have two decimal places (0–99).
 - **Releases: write `changelogs/<versionCode>.txt`, which the stores and the
-  GitHub Release show, then run `tools/release.sh X.Y.Z`.** It runs
+  GitHub Release show, then run `just release X.Y.Z`.** It runs
   `releaseChecks`, sets `appVersion` in `gradle.properties`, redraws the store
   images, commits both and pushes. That change starts
   `.github/workflows/release.yml`: it fails if the images don't match, runs
@@ -107,12 +111,12 @@ adb logcat -s AirTone:V             # everything logs under one tag
   IzzyOnDroid, copied into Play by hand. `StoreListingTest` draws the images.
   Leave them to the release script, not each UI change, as every version stays
   in git.
-- Run JVM tests and core playback before code commits. Use `--all` for
-  streaming or lifecycle changes and before releases. `--watch` keeps the
+- Run `just check` before code commits. Use `just e2e-all` for streaming or
+  lifecycle changes and before releases. `just e2e-watch` keeps the
   playback environment warm while developing.
 - **Run connected Gradle tests on the phone.** The API 36
   emulator lacks `ACCESS_LOCAL_NETWORK`. Set `ANDROID_SERIAL`.
-  The separate playback scenario uses API 37. See `tools/playback.md` for
+  The separate playback scenario uses API 37. See `tools/e2e/README.md` for
   the isolated emulator setup and the same scenario on physical speakers.
 
 ### `play` and `foss`
@@ -138,7 +142,7 @@ releases.
 
 ## Testing on the phone
 
-- **Wireless adb:** `export ANDROID_SERIAL=$(./tools/adb_wifi.sh <serial>)`.
+- **Wireless adb:** `export ANDROID_SERIAL=$(just wifi <serial>)`.
   The TLS port changes whenever adbd restarts.
 - **Grant local network access first** (Android 17). Without it, discovery
   still works but every LAN socket fails, which looks like a network fault:
@@ -148,7 +152,7 @@ releases.
 - **A VPN that routes the LAN** (Tailscale subnet router, exit node) breaks
   streaming but not discovery, and the app can't route around it. `VpnRoute`
   detects it; the fix is excluding AirTone from the VPN.
-- **Drive the UI with `tools/ui.py`**, which works through the accessibility
+- **Drive the UI with `just ui`**, which works through the accessibility
   tree. Prefer `testTag`s (they surface as `resource-id`). Tags don't reach
   inside a `Dialog` or sheet; match its buttons by label there.
 - **`cmd statusbar set-tiles` replaces the whole Quick Settings shade** and
@@ -159,7 +163,7 @@ releases.
   on the real network: `./gradlew :core:discovery:connectedDebugAndroidTest`.
 - **Look at the UI without deploying:** `ScreenSamples.kt` (debug source set)
   renders in Android Studio's preview, or run
-  `./gradlew :app:recordRoborazziFossDebug && tools/contact_sheet.py`.
+  `just screenshots`.
 
 **`RaopSessionTest` drives a real `RaopSession` against `FakeRaopReceiver`
 on loopback**: handshake, priming, resends, link failure and a group join, in
@@ -184,7 +188,7 @@ then never answers, so allow inbound UDP from the receiver.
 AIRTONE_LIVE_RECEIVER=<ip> ./gradlew :core:protocol:test --tests '*LiveReceiverTest' --rerun
 ```
 
-`tools/raop_probe.py` is a fake receiver that requests retransmissions. Its UDP
+`tools/diagnostics/raop_probe.py` is a fake receiver that requests retransmissions. Its UDP
 ports must be open in the host firewall, or every audio packet is silently
 dropped.
 

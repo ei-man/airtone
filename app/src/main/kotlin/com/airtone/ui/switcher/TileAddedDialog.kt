@@ -89,7 +89,7 @@ fun TileAddedDialog(added: Boolean, onDismiss: () -> Unit) {
     }
 }
 
-/** The gesture, looping; light and dark recordings by `tools/uidemo.py`. */
+/** The gesture, looping; light and dark recordings by `tools/screenshots/uidemo.py`. */
 @Composable
 private fun MoveTileVideo(modifier: Modifier = Modifier) {
     // Follow AirTone's own appearance setting, which can differ from the phone's system theme.
@@ -162,5 +162,5 @@ private class LoopingVideoView(context: Context) :
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
 }
 
-/** The clip's aspect, from `tools/uidemo.py`: `TextureView` stretches to its box. */
+/** The clip's aspect, from `tools/screenshots/uidemo.py`: `TextureView` stretches to its box. */
 private const val CLIP_ASPECT = 720f / 1018f

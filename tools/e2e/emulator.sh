@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Run the shipping audio path on a disposable Android 17 emulator and two Docker receivers.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
 build() {
-    ./gradlew -q :app:assembleFossDebug :app:assembleFossDebugAndroidTest :tools:music:assembleDebug
+    ./gradlew -q :app:assembleFossDebug :app:assembleFossDebugAndroidTest :tools:e2e:music:assembleDebug
 }
 
 install_apps() {
     for apk in app/build/outputs/apk/foss/debug/app-foss-debug.apk \
         app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk \
-        tools/music/build/outputs/apk/{low,high}/debug/music-*-debug.apk; do
+        tools/e2e/music/build/outputs/apk/{low,high}/debug/music-*-debug.apk; do
         adb install -r -t -g "$apk" >/dev/null
     done
 }
@@ -24,11 +24,11 @@ if [[ ${1:-} == --all ]]; then
     shift
     build
     # Keep one network, emulator and pair of decoders per worker.
-    tools/playback.sh --worker 0 "$@" recovery &
+    tools/e2e/emulator.sh --worker 0 "$@" recovery &
     a=$!
-    tools/playback.sh --worker 1 "$@" playback switchSource &
+    tools/e2e/emulator.sh --worker 1 "$@" playback switchSource &
     b=$!
-    tools/playback.sh --worker 2 "$@" cancelAndRetry phoneVolume background &
+    tools/e2e/emulator.sh --worker 2 "$@" cancelAndRetry phoneVolume background &
     c=$!
     status=0
     for worker in "$a" "$b" "$c"; do wait "$worker" || status=1; done
@@ -96,4 +96,4 @@ adb shell wm density 200
 adb shell settings put global captive_portal_mode 0
 adb shell settings put system screen_off_timeout 1800000
 install_apps
-python3 -u tools/playback.py --serial "$ANDROID_SERIAL" --network "$lab" "$@"
+python3 -u tools/e2e/playback.py --serial "$ANDROID_SERIAL" --network "$lab" "$@"

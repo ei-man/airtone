@@ -82,7 +82,7 @@ def suite(pair, server):
                         adb("shell", "am", "force-stop", package)
             if not args.watch or input("Enter to rebuild and repeat, q to quit: "):
                 break
-            subprocess.run(["tools/playback.sh", "--refresh"], check=True)
+            subprocess.run(["tools/e2e/emulator.sh", "--refresh"], check=True)
     finally:
         adb("reverse", "--remove", port)
 

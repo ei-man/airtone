@@ -25,7 +25,7 @@ class PlaybackTest {
     private lateinit var second: String
 
     @Before fun discover() {
-        assumeTrue("Run through tools/playback.sh", args.containsKey("receiverPort"))
+        assumeTrue("Run through tools/e2e/emulator.sh", args.containsKey("receiverPort"))
         Configurator.getInstance().waitForIdleTimeout = 100
         val names = receiver("names").split('\t')
         first = names[0]

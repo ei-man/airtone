@@ -2,7 +2,7 @@
 #
 # Played in the "Tile added" dialog. Recorded on the `airtone-demo` AVD (Pixel 8
 # Pro, API 37, the app's splash as wallpaper, notifications snoozed). See
-# tools/uidemo.py.
+# tools/screenshots/uidemo.py.
 #
 # Fixed coordinates are device pixels at 1344x2992. What the demo is about is
 # found with `locate` (`$NAME` expands to it), only during setup: each dump

@@ -2,7 +2,7 @@
 #
 # Played in the "Tile added" dialog. Recorded on the `airtone-demo` AVD (Pixel 8
 # Pro, API 37, the app's splash as wallpaper, notifications snoozed). See
-# tools/uidemo.py.
+# tools/screenshots/uidemo.py.
 #
 # The ring is dark and the dim is lighter than the dark script's: a white
 # ring on a white shade is not a ring, and black at 0.5 over a light surface
