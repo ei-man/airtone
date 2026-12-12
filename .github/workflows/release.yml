@@ -85,6 +85,6 @@ jobs:
         run: |
           apk="AirTone-$VERSION.apk"
           cp app/build/outputs/apk/foss/release/app-foss-release.apk "$apk"
-          IFS=. read -r major minor patch <<< "$VERSION"
-          notes="fastlane/metadata/android/en-US/changelogs/$((major * 10000 + minor * 100 + patch)).txt"
+          code=$(jq -er '.elements[0].versionCode' app/build/outputs/apk/foss/release/output-metadata.json)
+          notes="fastlane/metadata/android/en-US/changelogs/$code.txt"
           gh release create "v$VERSION" "$apk" --target "$GITHUB_SHA" --title "AirTone $VERSION" --notes-file "$notes"
