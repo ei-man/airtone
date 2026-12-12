@@ -37,6 +37,8 @@ class SpeakerControls(
     /** Heard at once on a playing speaker, not saved. */
     val onOffsetPreview: (String, Int) -> Unit,
     val onNicknameChange: (String, String) -> Unit,
+    val prolongedSilence: Boolean = false,
+    val playClicks: () -> AutoCloseable? = { null },
     val groups: Map<String, List<String>> = emptyMap(),
     val onPlayGroup: (List<Receiver>) -> Unit = {},
     val onSaveGroup: (String, List<String>) -> Unit = { _, _ -> },
@@ -72,6 +74,9 @@ fun speakerControls(
 
     return SpeakerControls(
         session = session,
+        prolongedSilence = session.streamingReceivers.isNotEmpty() &&
+            controller.prolongedSilence.collectAsStateWithLifecycle(initialValue = false).value,
+        playClicks = controller::playClicks,
         volumeLevels = volumeLevels,
         scaleVolume = scaleVolume,
         showTechnicalDetails = showTechnicalDetails,

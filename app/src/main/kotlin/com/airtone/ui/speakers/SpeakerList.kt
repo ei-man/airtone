@@ -17,6 +17,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -234,6 +235,13 @@ private fun PlayingPanel(
         playing.forEachIndexed { index, receiver ->
             if (index > 0) Separator()
             key(receiver.id) { row(receiver) }
+        }
+        if (controls.prolongedSilence) {
+            Text(
+                "No audio detected. Start playback or check the selected app. Some apps block recording.",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(16.dp),
+            )
         }
         if (groupLevel != null && controls.session.streamingReceivers.size == playing.size) {
             key(playing.map { it.id }) { SaveGroup(playing, controls) }

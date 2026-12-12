@@ -11,6 +11,8 @@ import java.nio.FloatBuffer
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * Moves captured audio to the receiver: read, resample, convert, packetise.
@@ -68,6 +70,34 @@ class AudioStreamer(
 
     @Volatile var framesCaptured: Long = 0L
         private set
+
+    @Volatile private var lastAudibleFrame = 0L
+    val prolongedSilence: Boolean
+        get() = framesCaptured - lastAudibleFrame >= 8L * captureSampleRate
+
+    // Create the pulse off the audio thread. Closing an older sheet must not stop a newer preview.
+    private val calibration = AtomicReference<FloatArray?>(null)
+
+    fun playClicks(): AutoCloseable {
+        val pulse = FloatArray(captureSampleRate / 100) { i ->
+            val t = i.toDouble() / captureSampleRate
+            (0.06 * (1 - 100 * t) * sin(2 * PI * 1000 * t)).toFloat()
+        }
+        calibration.set(pulse)
+        return AutoCloseable { calibration.compareAndSet(pulse, null) }
+    }
+
+    private fun replaceWithClicks(pulse: FloatArray, frames: Int) {
+        captureBuffer.fill(0f, 0, frames * channels)
+        val interval = captureSampleRate / 2
+        var position = (framesCaptured % interval).toInt()
+        for (frame in 0 until frames) {
+            if (position < pulse.size) {
+                for (channel in 0 until channels) captureBuffer[frame * channels + channel] = pulse[position]
+            }
+            if (++position == interval) position = 0
+        }
+    }
 
     private var outputFramesTotal = 0L
 
@@ -160,6 +190,7 @@ class AudioStreamer(
             if (read == 0) continue
 
             val framesRead = read / channels
+            calibration.get()?.let { replaceWithClicks(it, framesRead) }
             framesCaptured += framesRead
             scrubAndReportLevel(read)
 
@@ -245,6 +276,7 @@ class AudioStreamer(
             val magnitude = kotlin.math.abs(s)
             if (magnitude > peak) peak = magnitude
         }
+        if (peak >= 1e-6f) lastAudibleFrame = framesCaptured
         if (peak > windowPeak) windowPeak = peak
         lastPeak = windowPeak
 

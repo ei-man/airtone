@@ -5,7 +5,7 @@ just e2e                 # core flow including volume
 just e2e-watch           # keep the lab, Enter to rebuild and rerun
 just e2e --repeat 3      # three fresh sessions
 just e2e recovery        # run one named test
-just e2e-all             # all scenarios on three isolated emulators
+just e2e-all             # AirPlay scenarios on three isolated emulators
 ```
 
 The direct equivalent of `just e2e` is `tools/e2e/emulator.sh`.
@@ -29,9 +29,10 @@ after `just e2e` to run them sequentially on one emulator.
 | background | Keep streaming with the screen off and stop from the notification |
 | switchSource | Hear two apps, select each alone, return to both |
 | savedGroup | Save the pair, stop, start together with one grant, hear sync and delete the preset |
+| calibration (mixed or DLNA) | Hear clicks on both receivers, cancel to restore music and see guidance when the source goes silent |
 | recovery | Keep playing on one speaker during an outage on the other, then regain sync |
 
-The desktop starts two Shairport Sync receivers per emulator. The Android test
+By default the desktop starts two Shairport Sync receivers per emulator. The Android test
 asks the desktop over adb reverse to verify each checkpoint. The listener
 waits for a fresh second of decoded AirPlay 1 audio, identifies each music
 app by its pitch sweep and checks that excluded audio disappears. To estimate
@@ -84,7 +85,7 @@ the receivers expose comparable playback positions.
 
 The last command needs an AirPlay 2 speaker first. It checks the current
 app process's negotiated protocol before accepting the listening check.
-An AirPlay 1 fallback fails the test. The second speaker can use any
+An AirPlay 1 fallback fails the test. [Shairport Sync’s AirPlay 2 receiver](https://github.com/mikebrady/shairport-sync/blob/master/rtsp.c) rejects NTP streams, so it cannot cover that case. The second speaker can use any
 supported protocol.
 
 ## Sustained playback

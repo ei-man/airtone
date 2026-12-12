@@ -9,7 +9,7 @@ from contextlib import nullcontext
 
 import soak
 
-SCENARIOS = ["playback", "savedGroup", "cancelAndRetry", "phoneVolume", "background", "switchSource", "recovery"]
+SCENARIOS = ["playback", "calibration", "savedGroup", "cancelAndRetry", "phoneVolume", "background", "switchSource", "recovery"]
 PROMPTS = {
     "first": "Only the first speaker plays",
     "sync": "Both play in sync",
@@ -118,6 +118,8 @@ if __name__ == "__main__":
         parser.error(f"Choose a positive repeat count and scenarios from {SCENARIOS}")
     if args.speakers and (len(set(args.speakers)) != 2 or set(args.tests) != {"playback"}):
         parser.error("Choose two distinct speakers for playback")
+    if "calibration" in args.tests and args.mode == "airplay":
+        parser.error("calibration needs --mode mixed or --mode dlna")
     if args.soak and (not 1 <= args.soak <= 86400 or args.tests != ["playback"]):
         parser.error("--soak requires playback and 1 to 86400 seconds")
     if args.airplay2 and not args.speakers:

@@ -29,7 +29,7 @@ test:
 e2e *args:
     tools/e2e/emulator.sh "$@"
 
-# Run all scenarios on three emulators
+# Run the AirPlay scenarios on three emulators
 e2e-all:
     tools/e2e/emulator.sh --all
 
@@ -37,7 +37,7 @@ e2e-all:
 e2e-matrix:
     AVD=airtone-29 FLAVOR=play tools/e2e/emulator.sh playback
     tools/e2e/emulator.sh --mode dlna playback
-    tools/e2e/emulator.sh --mode mixed playback
+    tools/e2e/emulator.sh --mode mixed playback calibration
 
 # Monitor a continuous two-speaker stream for an hour or a chosen number of seconds
 soak seconds="3600":
@@ -63,6 +63,7 @@ check: test e2e
 release-check:
     AIRTONE_SHAIRPORT=1 ./gradlew releaseChecks
     tools/e2e/emulator.sh --all
+    just e2e-matrix
 
 # Prepare X.Y.Z and ask before committing and pushing the release
 release version:

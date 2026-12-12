@@ -13,11 +13,13 @@ import com.airtone.model.SessionHealth
 import com.airtone.model.SessionState
 import com.airtone.model.SessionStats
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
@@ -42,6 +44,8 @@ class StreamingController(private val context: Context) {
         fun setDlnaOffset(id: String, millis: Int)
         /** A volume-key step (-1 or +1), through the media session so it matches the media-button route. */
         fun adjustFromKey(direction: Int)
+        val prolongedSilence: Boolean
+        fun playClicks(): AutoCloseable
         fun stats(): SessionStats
         fun health(): SessionHealth?
         fun stop()
@@ -203,6 +207,15 @@ class StreamingController(private val context: Context) {
     fun stats(): SessionStats? = live?.stats()
 
     fun health(): SessionHealth? = live?.health()
+
+    fun playClicks(): AutoCloseable? = live?.playClicks()
+
+    val prolongedSilence = flow {
+        while (true) {
+            emit(live?.prolongedSilence == true)
+            delay(1_000)
+        }
+    }
 
     /**
      * Starts a session, which needs a capture grant and so an activity. [source]

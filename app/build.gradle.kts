@@ -226,7 +226,7 @@ androidComponents {
 }
 
 dependencies {
-    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.uiautomator)
     implementation(project(":native"))
