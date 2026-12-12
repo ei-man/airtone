@@ -234,6 +234,7 @@ dependencies {
     implementation(project(":core:discovery"))
     implementation(project(":core:dlna"))
     implementation(project(":core:audio"))
+    implementation(project(":core:protocol"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

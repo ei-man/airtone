@@ -1,5 +1,6 @@
 package com.airtone.protocol
 
+import com.airtone.model.RtpClock
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

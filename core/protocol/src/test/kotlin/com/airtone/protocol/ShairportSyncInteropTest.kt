@@ -3,6 +3,7 @@ package com.airtone.protocol
 import com.airtone.log.ProtocolLog
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverHungUpException
+import com.airtone.model.RtpClock
 import com.airtone.model.TxtRecordParser
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -33,7 +34,7 @@ import org.junit.Test
  * Docker's bridge a default-deny firewall drops the clock queries.
  *
  * ```
- * AIRTONE_SHAIRPORT=1 ./gradlew :core:protocol:testDebugUnitTest --tests '*ShairportSyncInteropTest' --rerun
+ * AIRTONE_SHAIRPORT=1 ./gradlew :core:protocol:test --tests '*ShairportSyncInteropTest' --rerun
  * ```
  */
 class ShairportSyncInteropTest {

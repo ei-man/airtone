@@ -1,22 +1,22 @@
 package com.airtone.streaming
 
+import com.airtone.audio.SinkGroup
 import com.airtone.dlna.DlnaSession
-import com.airtone.model.ReceiverStatus.Stage
-import com.airtone.model.ReconnectWindow
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverHungUpException
 import com.airtone.model.ReceiverSession
 import com.airtone.model.ReceiverStatus
+import com.airtone.model.ReceiverStatus.Stage
+import com.airtone.model.ReconnectWindow
+import com.airtone.model.RtpClock
 import com.airtone.model.SessionState
 import com.airtone.protocol.AuthenticationException
 import com.airtone.protocol.ReceiverBusyException
-import com.airtone.protocol.RtpClock
-import com.airtone.protocol.SinkGroup
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -25,7 +25,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +34,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull

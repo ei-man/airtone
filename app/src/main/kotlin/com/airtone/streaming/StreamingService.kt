@@ -22,6 +22,7 @@ import android.util.Log
 import com.airtone.AirToneApplication
 import com.airtone.AppContainer
 import com.airtone.audio.AudioStreamer
+import com.airtone.audio.SinkGroup
 import com.airtone.capture.CaptureSession
 import com.airtone.capture.CaptureSource
 import com.airtone.capture.uidOrNull
@@ -30,6 +31,7 @@ import com.airtone.model.Receiver
 import com.airtone.model.ReceiverHungUpException
 import com.airtone.model.ReceiverStats
 import com.airtone.model.ReceiverStatus.Stage
+import com.airtone.model.RtpClock
 import com.airtone.model.SessionHealth
 import com.airtone.model.SessionState
 import com.airtone.model.SessionStats
@@ -37,8 +39,6 @@ import com.airtone.protocol.AuthenticationException
 import com.airtone.protocol.NtpTime
 import com.airtone.protocol.RaopFailure
 import com.airtone.protocol.ReceiverBusyException
-import com.airtone.protocol.RtpClock
-import com.airtone.protocol.SinkGroup
 import com.airtone.settings.AirToneSettings
 import com.airtone.volumekeys.VolumeKeyInterception
 import kotlinx.coroutines.CoroutineScope

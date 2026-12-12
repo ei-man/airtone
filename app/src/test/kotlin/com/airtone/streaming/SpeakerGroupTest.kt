@@ -1,5 +1,6 @@
 package com.airtone.streaming
 
+import com.airtone.audio.SinkGroup
 import com.airtone.discovery.MdnsRaopDiscovery
 import com.airtone.discovery.MdnsService
 import com.airtone.discovery.MergedDiscovery
@@ -13,12 +14,11 @@ import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus.Stage
 import com.airtone.model.ReconnectWindow
+import com.airtone.model.RtpClock
 import com.airtone.model.SessionState
 import com.airtone.protocol.FakeRaopReceiver
 import com.airtone.protocol.LinkTimings
 import com.airtone.protocol.RaopSession
-import com.airtone.protocol.RtpClock
-import com.airtone.protocol.SinkGroup
 import com.airtone.protocol.UncompressedAlacEncoder
 import com.sun.net.httpserver.HttpServer
 import java.io.ByteArrayOutputStream

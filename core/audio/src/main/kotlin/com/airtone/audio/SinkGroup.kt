@@ -1,6 +1,7 @@
-package com.airtone.protocol
+package com.airtone.audio
 
 import com.airtone.model.AudioSink
+import com.airtone.model.RtpClock
 
 /**
  * The group clock and the fan-out: every receiver gets the same packet at the

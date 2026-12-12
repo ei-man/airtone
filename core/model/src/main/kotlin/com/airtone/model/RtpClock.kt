@@ -1,4 +1,4 @@
-package com.airtone.protocol
+package com.airtone.model
 
 /**
  * Arithmetic on the 32-bit RTP frame counter.
@@ -10,7 +10,7 @@ package com.airtone.protocol
  * 1. **Never compare timestamps with `<` or `>`**; use [framesBetween].
  * 2. **Never widen before subtracting:** `a.toLong() - b.toLong()` turns a
  *    small gap across the boundary into four billion.
- * 3. **Terminate on equality, not ordering**, as [RaopSession.primeTo] does.
+ * 3. **Terminate on equality, not ordering**, as [AudioSink.primeTo] requires.
  */
 object RtpClock {
 
@@ -20,7 +20,7 @@ object RtpClock {
      */
     fun alignDown(latencyFrames: Int): Int {
         require(latencyFrames >= 0) { "latency cannot be negative: $latencyFrames" }
-        return latencyFrames / RaopPackets.FRAMES_PER_PACKET * RaopPackets.FRAMES_PER_PACKET
+        return latencyFrames / AudioSink.FRAMES_PER_PACKET * AudioSink.FRAMES_PER_PACKET
     }
 
     /** Where a joiner starts so priming [alignedLatencyFrames] lands on [groupTimestamp]. */

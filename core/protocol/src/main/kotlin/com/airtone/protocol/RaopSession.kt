@@ -9,6 +9,7 @@ import com.airtone.model.Receiver
 import com.airtone.model.ReceiverHungUpException
 import com.airtone.model.ReceiverSession
 import com.airtone.model.ReceiverStats
+import com.airtone.model.RtpClock
 import java.io.IOException
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -51,8 +52,8 @@ class RaopSession(
     private val senderName: String = "AirTone",
     /** Shown as the album, under [senderName]: what is being captured. */
     @Volatile private var sourceName: String? = null,
-    /** Builds the payload encoder for a sample rate. A seam for JVM tests, where the native ALAC encoder cannot load. */
-    private val encoderFactory: (Int) -> PayloadEncoder = { sampleRate -> AlacPayloadEncoder(sampleRate = sampleRate) },
+    /** Builds the payload encoder for a sample rate. The caller supplies the ALAC implementation. */
+    private val encoderFactory: (Int) -> PayloadEncoder,
     /** How patient to be with a quiet receiver. A seam for tests; the defaults are the real ones. */
     private val linkTimings: LinkTimings = LinkTimings(),
 ) : ReceiverSession {

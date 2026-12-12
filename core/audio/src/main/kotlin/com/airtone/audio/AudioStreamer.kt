@@ -5,7 +5,6 @@ import android.os.Process
 import com.airtone.dsp.Resampler
 import com.airtone.model.AudioSink
 import com.airtone.model.DriftController
-import com.airtone.protocol.SinkGroup
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer

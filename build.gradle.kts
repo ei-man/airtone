@@ -14,7 +14,6 @@ tasks.register("releaseChecks") {
         ":app:lintPlayRelease",
         ":core:discovery:lintDebug",
         ":core:audio:lintDebug",
-        ":core:protocol:lintDebug",
         ":native:lintDebug",
         ":app:assembleFossRelease",
         ":app:bundlePlayRelease",
