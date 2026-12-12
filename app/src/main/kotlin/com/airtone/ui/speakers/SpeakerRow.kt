@@ -68,8 +68,7 @@ private fun intentFor(
     status: ReceiverStatus?,
     session: SessionState,
 ): RowIntent {
-    val groupRate = (session as? SessionState.Active)?.sampleRate
-    if (!receiver.isSupported || (groupRate != null && !receiver.canStreamAt(groupRate))) return RowIntent.NONE
+    if (!receiver.isSupported || !session.compatibleWith(receiver)) return RowIntent.NONE
 
     val failure = status?.stage as? ReceiverStatus.Stage.Failed
         ?: (session as? SessionState.Failed)?.takeIf { it.receiver?.sameSpeakerAs(receiver) == true }?.failure
@@ -89,8 +88,7 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
     val status = session.statusFor(receiver)
     val intent = intentFor(receiver, status, session)
     // A receiver at another rate can't join, but plays on its own.
-    val groupSampleRate = (session as? SessionState.Active)?.sampleRate
-    val compatible = groupSampleRate == null || receiver.canStreamAt(groupSampleRate)
+    val compatible = session.compatibleWith(receiver)
     val member = status?.isLive == true
 
     // The row and its switch are one gesture. Adding a failed receiver retries it.

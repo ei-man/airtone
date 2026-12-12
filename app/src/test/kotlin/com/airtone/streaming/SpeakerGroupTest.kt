@@ -352,6 +352,36 @@ class SpeakerGroupTest {
     }
 
     @Test
+    fun `moving to an incompatible speaker leaves the group playing`() {
+        val first = fake()
+        speakers.add(first.receiver)
+        eventually { stageOf(first) == Stage.Streaming }
+        val other = fake().receiver
+        val incompatible = other.copy(capabilities = other.capabilities.copy(sampleRate = 48_000))
+        speakers.moveTo(incompatible)
+        // The next add runs behind the move on the group dispatcher.
+        speakers.add(other)
+        eventually { stageOf(other) == Stage.Streaming }
+        assertEquals(Stage.Streaming, stageOf(first))
+        assertNull(ended.get())
+    }
+
+    @Test
+    fun `a failed AirPlay speaker can be retried over DLNA while others play`() {
+        val first = fake()
+        speakers.add(first.receiver)
+        eventually { stageOf(first) == Stage.Streaming }
+        FakeDlnaRenderer().use { renderer ->
+            val other = deadReceiver().copy(dlna = renderer.receiver.dlna, preferredProtocol = Protocol.AIRPLAY)
+            speakers.add(other)
+            eventually { stageOf(other) is Stage.Failed }
+            speakers.add(other.withProtocol(Protocol.DLNA))
+            eventually { renderer.fetchedSize() > 0 }
+            assertEquals(Stage.Streaming, stageOf(first))
+        }
+    }
+
+    @Test
     fun `moving to one speaker keeps it and drops the rest`() {
         val leaving = fake()
         val staying = fake()

@@ -137,6 +137,7 @@ class SpeakerGroup(
     /** Plays to [receiver] alone. Adds first: removing first would end the session. */
     fun moveTo(receiver: Receiver) = onSerial {
         val target = memberReceiver(receiver)
+        if (!target.canStreamAt(group.sampleRate)) return@onSerial
         addNow(target)
         speakers.keys.filter { it != target.id }.forEach { id -> speakers.remove(id)?.let(::retire) }
         publish()
@@ -239,7 +240,7 @@ class SpeakerGroup(
 
     private fun memberReceiver(candidate: Receiver): Receiver =
         speakers.values.firstOrNull { it.receiver.sameSpeakerAs(candidate) }
-            ?.receiver?.refreshedFrom(candidate) ?: candidate
+            ?.let { ReceiverStatus(it.receiver, it.stage).forSelection(candidate) } ?: candidate
 
     private fun addNow(receiver: Receiver) {
         val existing = speakers[receiver.id]
