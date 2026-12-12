@@ -1,13 +1,11 @@
 package com.airtone.discovery
 
+import com.airtone.network.receiveReplies
+import com.airtone.network.sendQuery
 import java.io.ByteArrayOutputStream
-import java.net.DatagramPacket
-import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.MulticastSocket
-import java.net.NetworkInterface
-import java.net.SocketTimeoutException
 import java.util.TreeMap
 
 /** One advertised service, with everything needed to reach it. */
@@ -44,22 +42,11 @@ object Mdns {
                 if (new.isEmpty()) return
                 for (chunk in new.chunked(MAX_QUESTIONS_PER_QUERY)) {
                     val query = MdnsWire.query(chunk)
-                    sendMulticastQuery(socket, query, group)
+                    socket.sendQuery(query, group)
                 }
             }
             ask(answers.unanswered())
-            val buffer = ByteArray(MAX_PACKET)
-            val packet = DatagramPacket(buffer, buffer.size)
-            val deadline = System.nanoTime() + windowMillis * 1_000_000L
-            while (true) {
-                val remaining = (deadline - System.nanoTime()) / 1_000_000L
-                if (remaining <= 0) break
-                socket.soTimeout = remaining.toInt()
-                try {
-                    socket.receive(packet)
-                } catch (e: SocketTimeoutException) {
-                    break
-                }
+            socket.receiveReplies(windowMillis, MAX_PACKET) { packet ->
                 answers.add(MdnsWire.parse(packet.data, packet.length), packet.address.hostAddress.orEmpty())
                 ask(answers.unanswered())
             }
@@ -70,33 +57,6 @@ object Mdns {
     /** RFC 6762 §17: 9000 bytes is the most a responder should send. */
     private const val MAX_PACKET = 9000
     private const val MAX_QUESTIONS_PER_QUERY = 15
-
-    /**
-     * Sends multicast queries over every active IPv4 multicast interface: on an
-     * isolated speaker Wi-Fi without internet, Android keeps cellular or a VPN
-     * as the default route, so an unbound multicast never reaches the Wi-Fi LAN.
-     */
-    private fun sendMulticastQuery(socket: MulticastSocket, query: ByteArray, group: InetSocketAddress) {
-        if (group.address.isLoopbackAddress) {
-            socket.send(DatagramPacket(query, query.size, group))
-            return
-        }
-        var sent = false
-        val interfaces = runCatching { NetworkInterface.getNetworkInterfaces()?.toList() }.getOrNull().orEmpty()
-        for (nif in interfaces) {
-            val usable = runCatching {
-                nif.isUp && !nif.isLoopback && nif.supportsMulticast() &&
-                    nif.interfaceAddresses.any { it.address is Inet4Address }
-            }.getOrDefault(false)
-            if (!usable) continue
-            runCatching {
-                socket.networkInterface = nif
-                socket.send(DatagramPacket(query, query.size, group))
-                sent = true
-            }
-        }
-        if (!sent) socket.send(DatagramPacket(query, query.size, group))
-    }
 }
 
 internal data class MdnsQuestion(val name: List<String>, val type: Int)
