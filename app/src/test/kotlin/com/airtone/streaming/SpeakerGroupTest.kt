@@ -1,5 +1,8 @@
 package com.airtone.streaming
 
+import com.airtone.discovery.MdnsRaopDiscovery
+import com.airtone.discovery.MdnsService
+import com.airtone.discovery.MergedDiscovery
 import com.airtone.discovery.SsdpDiscovery
 import com.airtone.dlna.DlnaSession
 import com.airtone.dlna.LiveWavServer
@@ -243,6 +246,19 @@ class SpeakerGroupTest {
             assertTrue(closed.await(3, TimeUnit.SECONDS))
             assertTrue("renderer still playing", !renderer.playing)
         }
+    }
+
+    @Test
+    fun `a fresh AirPlay address is usable while DLNA search is still busy`() = runBlocking {
+        val old = fake().receiver
+        val mdns = MdnsRaopDiscovery(search = {
+            kotlinx.coroutines.delay(100)
+            listOf(MdnsService(old.id, "127.0.0.2", old.port, emptyMap()))
+        })
+        val dlna = SsdpDiscovery(search = { awaitCancellation() })
+        val lookup = ReconnectDiscovery(MergedDiscovery(mdns, dlna)) {}
+        val fresh = kotlinx.coroutines.withTimeout(2_000) { lookup.resolve(old) }
+        assertEquals("127.0.0.2", fresh.host)
     }
 
     @Test

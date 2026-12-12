@@ -91,7 +91,7 @@ class NsdRaopDiscovery(
 
             val callback = object : NsdManager.ServiceInfoCallback {
                 override fun onServiceUpdated(info: NsdServiceInfo) {
-                    if (closed) return
+                    if (closed || serviceCallbacks[serviceName] !== this) return
                     val receiver = info.toReceiver()
                     if (receiver == null) {
                         log("ignoring $serviceName: no usable address or port")
@@ -103,11 +103,14 @@ class NsdRaopDiscovery(
                     publish()
                 }
 
-                override fun onServiceLost() = stopTracking(serviceName)
+                override fun onServiceLost() {
+                    if (serviceCallbacks[serviceName] === this) stopTracking(serviceName)
+                }
 
                 override fun onServiceInfoCallbackUnregistered() = Unit
 
                 override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
+                    if (serviceCallbacks[serviceName] !== this) return
                     log("callback registration failed for $serviceName: $errorCode")
                     stopTracking(serviceName)
                 }
