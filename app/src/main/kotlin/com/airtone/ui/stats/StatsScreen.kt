@@ -8,16 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -35,6 +28,7 @@ import com.airtone.model.SessionHealth
 import com.airtone.model.SessionStats
 import com.airtone.model.bitrateBetween
 import com.airtone.streaming.SessionHealthMonitor
+import com.airtone.ui.DetailScreen
 import kotlinx.coroutines.delay
 
 private const val SAMPLE_INTERVAL_MILLIS = 500L
@@ -44,7 +38,6 @@ private const val SAMPLE_INTERVAL_MILLIS = 500L
  * says so in words rather than a zero. The stream's figures first, then a block
  * per receiver.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -74,18 +67,7 @@ fun StatsScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Session stats") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-            )
-        },
-    ) { insets ->
+    DetailScreen("Session stats", onBack) { insets ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
