@@ -25,6 +25,9 @@ import kotlin.concurrent.thread
  */
 class FakeRaopReceiver(private val audioLatency: Int? = null) : AutoCloseable {
 
+    var portSeparator = ";"
+    var advertisedControlPort: Int? = null
+
     class Request(val method: String, val headers: Map<String, String>, val body: ByteArray) {
         val text: String get() = body.toString(Charsets.UTF_8)
     }
@@ -166,8 +169,8 @@ class FakeRaopReceiver(private val audioLatency: Int? = null) : AutoCloseable {
                         senderTiming = InetSocketAddress(socket.inetAddress, port("timing_port"))
                         reply.append("Session: 1\r\n")
                         reply.append(
-                            "Transport: RTP/AVP/UDP;unicast;mode=record;server_port=${audio.localPort};" +
-                                "control_port=${control.localPort};timing_port=${timing.localPort}\r\n",
+                            "Transport: RTP/AVP/UDP;unicast;mode=record${portSeparator}server_port=${audio.localPort}$portSeparator" +
+                                "control_port=${advertisedControlPort ?: control.localPort}${portSeparator}timing_port=${timing.localPort}\r\n",
                         )
                     }
                     "RECORD" -> audioLatency?.let { reply.append("Audio-Latency: $it\r\n") }

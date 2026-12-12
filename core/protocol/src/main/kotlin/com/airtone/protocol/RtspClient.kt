@@ -157,7 +157,8 @@ class RtspClient(
         val transport = response.header("Transport")
             ?: throw RaopProtocolException("SETUP returned no Transport header")
 
-        fun portOf(key: String): Int? = transport.split(';')
+        val fields = transport.split(';').map { it.trim() }
+        fun portOf(key: String): Int? = fields
             .firstOrNull { it.startsWith("$key=") }
             ?.substringAfter('=')
             ?.trim()

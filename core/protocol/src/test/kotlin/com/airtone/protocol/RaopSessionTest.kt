@@ -37,6 +37,21 @@ class RaopSessionTest {
     }
 
     @Test
+    fun `spaces before SETUP ports still route the first sync to control`() {
+        val fake = fake().apply { portSeparator = "; " }
+        session(fake).open(START_TIMESTAMP, DEPTH_FRAMES, 30)
+        eventually { fake.syncs.any { it.first } }
+    }
+
+    @Test
+    fun `a speaker with an unusable control port cannot start playback`() {
+        val fake = fake().apply { advertisedControlPort = 0 }
+        val result = runCatching { session(fake).open(START_TIMESTAMP, DEPTH_FRAMES, 30) }
+        assertTrue("Expected a failed sync", result.exceptionOrNull() is java.io.IOException)
+        assertTrue(fake.audioPackets.isEmpty())
+    }
+
+    @Test
     fun `a rejected volume change leaves the last accepted level in effect`() {
         val fake = fake()
         val session = session(fake)
