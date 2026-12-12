@@ -30,8 +30,11 @@ import kotlinx.coroutines.flow.update
  */
 class StreamingController(private val context: Context) {
 
+    /** Commands go to the queued start until the service takes over. */
+    internal sealed interface Target
+
     /** What the service offers while a session runs. */
-    interface LiveSession {
+    internal interface LiveSession : Target {
         fun add(receiver: Receiver)
         fun remove(id: String)
         fun moveTo(receiver: Receiver)
@@ -46,13 +49,11 @@ class StreamingController(private val context: Context) {
 
     /** A start waiting for the service to take it: Intent extras would drag Android types into `:core:model`. */
     internal class StartRequest(
-        receivers: List<Receiver>,
+        var receivers: List<Receiver>,
         val resultCode: Int,
         val resultData: Intent,
         var source: CaptureSource,
-    ) {
-        var receivers: List<Receiver> = receivers
-    }
+    ) : Target
 
     private val _state = MutableStateFlow<SessionState>(SessionState.Idle)
     val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -69,17 +70,11 @@ class StreamingController(private val context: Context) {
     @Volatile
     internal var persistVolume: ((String, Int) -> Unit)? = null
 
-    private sealed interface Target {
-        class Pending(val request: StartRequest) : Target
-        class Running(val session: LiveSession) : Target
-    }
-
     @Volatile private var target: Target? = null
-    private val live get() = (target as? Target.Running)?.session
-    private val pendingStart get() = (target as? Target.Pending)?.request
+    private val live get() = target as? LiveSession
 
     internal fun attach(session: LiveSession) {
-        target = Target.Running(session)
+        target = session
     }
 
     internal fun detach(session: LiveSession) {
@@ -230,7 +225,7 @@ class StreamingController(private val context: Context) {
     fun start(receiver: Receiver, projectionResultCode: Int, projectionData: Intent, source: CaptureSource) {
         val request = StartRequest(listOf(receiver), projectionResultCode, projectionData, source)
         flattenedSpread = null
-        target = Target.Pending(request)
+        target = request
         publishPending(request)
         runCatching {
             context.startForegroundService(serviceIntent(StreamingService.ACTION_START))
@@ -248,51 +243,53 @@ class StreamingController(private val context: Context) {
     }
 
     /** Collected by the service once. */
-    internal fun takeStart(): StartRequest? = pendingStart?.also { target = null }
+    internal fun takeStart(): StartRequest? = (target as? StartRequest)?.also { target = null }
 
     /** Plays to [receiver] too. False when there is no session, so the caller must [start]. */
     fun addReceiver(receiver: Receiver): Boolean {
-        live?.let {
-            it.add(receiver)
-            return true
-        }
-        val pending = pendingStart ?: return false
-        if (pending.receivers.none { it.sameSpeakerAs(receiver) }) {
-            pending.receivers = pending.receivers + receiver
-            publishPending(pending)
+        when (val current = target) {
+            null -> return false
+            is LiveSession -> current.add(receiver)
+            is StartRequest -> if (current.receivers.none { it.sameSpeakerAs(receiver) }) {
+                current.receivers += receiver
+                publishPending(current)
+            }
         }
         return true
     }
 
-    /** Moves the whole session to [receiver] without a consent dialog. False when nothing is live. */
+    /** Moves the whole session to [receiver] without a consent dialog. */
     fun moveTo(receiver: Receiver): Boolean {
-        live?.let {
-            it.moveTo(receiver)
-            return true
+        when (val current = target) {
+            null -> return false
+            is LiveSession -> current.moveTo(receiver)
+            is StartRequest -> {
+                current.receivers = listOf(receiver)
+                publishPending(current)
+            }
         }
-        val pending = pendingStart ?: return false
-        pending.receivers = listOf(receiver)
-        publishPending(pending)
         return true
     }
 
     /** Captures [source] from now on, if a session is running; the next start reads it from settings. */
     internal fun changeSource(source: CaptureSource): Boolean {
-        live?.let { return it.changeSource(source) }
+        val current = target
+        if (current is LiveSession) return current.changeSource(source)
         if (source is CaptureSource.App && source.uidOrNull(context) == null) return false
-        pendingStart?.source = source
+        if (current is StartRequest) current.source = source
         return true
     }
 
     /** Takes a playing or failed speaker out; the session ends with the last. */
     fun remove(receiverId: String) {
-        live?.let {
-            it.remove(receiverId)
-            return
+        when (val current = target) {
+            null -> return
+            is LiveSession -> current.remove(receiverId)
+            is StartRequest -> {
+                current.receivers = current.receivers.filterNot { it.id == receiverId }
+                if (current.receivers.isEmpty()) stop() else publishPending(current)
+            }
         }
-        val pending = pendingStart ?: return
-        pending.receivers = pending.receivers.filterNot { it.id == receiverId }
-        if (pending.receivers.isEmpty()) stop() else publishPending(pending)
     }
 
     fun stop() {
@@ -316,7 +313,7 @@ class StreamingController(private val context: Context) {
 
     internal fun update(state: SessionState) {
         // Do not let a tearing-down session clobber a queued replacement start.
-        if (pendingStart != null) return
+        if (target is StartRequest) return
         if (!state.isActive) flattenedSpread = null
         _state.value = state
     }
