@@ -1,12 +1,15 @@
 # Playback tests
 
 ```bash
-tools/playback.sh                          # core flow including volume
-tools/playback.sh --watch                  # keep the lab, Enter to rebuild and rerun
-tools/playback.sh --repeat 3               # three fresh sessions
-tools/playback.sh recovery                 # run one named test
-tools/playback.sh --all                    # six scenarios on three isolated emulators
+just e2e                 # core flow including volume
+just e2e-watch           # keep the lab, Enter to rebuild and rerun
+just e2e --repeat 3      # three fresh sessions
+just e2e recovery        # run one named test
+just e2e-all             # six scenarios on three isolated emulators
 ```
+
+The direct equivalent of `just e2e` is `tools/e2e/emulator.sh`.
+Use `--watch` or `--all` on that script for the other modes.
 
 Use the normal project JDK and Android SDK, adb on PATH, an English Android
 17 Google APIs x86_64 AVD with KVM (`AVD=airtone-demo` by default), Python 3
@@ -16,7 +19,7 @@ on emulator ports 5582, 5584 and 5586 and private networks 172.30.78.0/24
 through 172.30.80.0/24. It accepts the Android sharing prompt on emulators.
 
 `PlaybackTest` uses JUnit and UI Automator. Pick one or more test names
-after the script to run them sequentially on one emulator.
+after `just e2e` to run them sequentially on one emulator.
 
 | Test | What must happen |
 | --- | --- |
@@ -45,16 +48,15 @@ a rising tone and changes remembered speaker levels to roughly 20, then lower.
 
 ```bash
 export ANDROID_SERIAL="your-adb-serial"
-./gradlew :app:assembleFossDebug :app:assembleFossDebugAndroidTest :tools:music:assembleLowDebug
-adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
-adb install -r -t app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk
-adb install -r tools/music/build/outputs/apk/low/debug/music-low-debug.apk
-python3 tools/playback.py --serial "$ANDROID_SERIAL" --speakers "Office" "Kitchen"
+just e2e-phone "Office" "Kitchen"
 ```
 
 Use the exact speaker names. Accept Android's prompts yourself and confirm
 what you hear at each step. The runner closes the apps on exit. No microphone
-recording is involved. For automated decoder checks on a phone, replace
-`--speakers "Office" "Kitchen"` with `--network NAME` for an existing Docker
-network where each container has its own address reachable from the phone and
-multicast discovery works. The emulator's private bridge is isolated from the phone.
+recording is involved.
+
+For automated decoder checks on a phone with these APKs installed, run
+`python3 tools/e2e/playback.py --serial "$ANDROID_SERIAL" --network NAME`
+on an existing Docker network where each container has its own address
+reachable from the phone and multicast discovery works. The emulator's
+private bridge is isolated from the phone.

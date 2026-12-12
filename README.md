@@ -44,7 +44,17 @@ cd airtone
 ./gradlew :app:assemblePlayDebug
 ```
 
-Gradle needs the JDK bundled with Android Studio, and the SDK location in `local.properties`. Developer notes are in [AGENTS.md](AGENTS.md).
+Gradle needs the JDK bundled with Android Studio, and the SDK location in `local.properties`.
+
+With [just](https://just.systems/) installed, run `just` to list the development commands.
+`just build` builds both debug APKs and `just test` runs the JVM suite.
+`just check` also streams audio from an Android emulator to two virtual speakers.
+See the [playback setup](tools/e2e/README.md) for Linux prerequisites and
+[AGENTS.md](AGENTS.md) for developer notes.
+
+The recipes use `JAVA_HOME` if set, otherwise they look for Android Studio's JDK
+under `/opt/android-studio/jbr`. Set `ANDROID_HOME` or use `sdk.dir` in
+`local.properties` to select the SDK.
 
 ## License
 

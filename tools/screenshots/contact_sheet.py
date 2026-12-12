@@ -14,9 +14,9 @@ cropped to its content first: an idle list with four speakers is a third of the
 height of the trouble state, and padding them all to the tallest one wastes most
 of the sheet.
 
-    tools/contact_sheet.py                       # all of them, into sheet.png
-    tools/contact_sheet.py 01-idle 03-group      # just these two
-    tools/contact_sheet.py --out /tmp/before.png # keep one to compare against
+    tools/screenshots/contact_sheet.py                       # all of them, into sheet.png
+    tools/screenshots/contact_sheet.py 01-idle 03-group      # just these two
+    tools/screenshots/contact_sheet.py --out /tmp/before.png # keep one to compare against
 
 Two of these — one before a change and one after — is the fastest way to judge
 a design change that there is here.
@@ -30,7 +30,7 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
-RENDERS = pathlib.Path(__file__).resolve().parent.parent / "app/build/renders"
+RENDERS = pathlib.Path(__file__).resolve().parents[2] / "app/build/renders"
 
 # Room for the caption above each screen.
 LABEL_HEIGHT = 44

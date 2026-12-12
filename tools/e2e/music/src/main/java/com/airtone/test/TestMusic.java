@@ -6,7 +6,7 @@ import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.os.Bundle;
 
-/** A separate music app for tools/playback.py. The pitch identifies a position in the loop. */
+/** A separate music app for tools/e2e/playback.py. The pitch identifies a position in the loop. */
 public final class TestMusic extends Activity {
     private AudioTrack track;
 

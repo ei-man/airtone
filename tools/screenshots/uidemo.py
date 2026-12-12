@@ -89,7 +89,7 @@ from pathlib import Path
 
 def _load_ui():
     """ui.py already knows how to read the accessibility tree; reuse it."""
-    spec = importlib.util.spec_from_file_location("ui", Path(__file__).with_name("ui.py"))
+    spec = importlib.util.spec_from_file_location("ui", Path(__file__).resolve().parents[1] / "ui.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

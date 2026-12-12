@@ -5,7 +5,7 @@
 // as a big-endian u16 length followed by the frame.
 //
 //   C=native/src/main/cpp/third_party/alac/codec
-//   g++ -O2 -DTARGET_RT_LITTLE_ENDIAN=1 -Wno-multichar -I$C tools/alac_frames.cpp \
+//   g++ -O2 -DTARGET_RT_LITTLE_ENDIAN=1 -Wno-multichar -I$C tools/diagnostics/alac_frames.cpp \
 //       $C/ALACEncoder.cpp -x c $C/ALACBitUtilities.c $C/EndianPortable.c \
 //       $C/ag_enc.c $C/dp_enc.c $C/matrix_enc.c $C/ag_dec.c -o /tmp/alac_frames
 //   ffmpeg -i song.flac -f s16le -ac 2 -ar 44100 /tmp/song.pcm
