@@ -208,8 +208,9 @@ class StreamingController(private val context: Context) {
      * Starts a session, which needs a capture grant and so an activity. [source]
      * rides along, so a settings write can't race the consent dialog.
      */
-    fun start(receiver: Receiver, projectionResultCode: Int, projectionData: Intent, source: CaptureSource) {
-        val request = StartRequest(listOf(receiver), projectionResultCode, projectionData, source)
+    fun start(receivers: List<Receiver>, projectionResultCode: Int, projectionData: Intent, source: CaptureSource) {
+        require(receivers.isNotEmpty())
+        val request = StartRequest(receivers, projectionResultCode, projectionData, source)
         flattenedSpread = null
         target = request
         publishPending(request)
@@ -217,7 +218,7 @@ class StreamingController(private val context: Context) {
             context.startForegroundService(serviceIntent(StreamingService.ACTION_START))
         }.onFailure { error ->
             Log.w("AirTone", "could not start streaming service", error)
-            failStart(receiver, Stage.Failed("Could not start streaming.", error.toString()))
+            failStart(receivers.first(), Stage.Failed("Could not start streaming.", error.toString()))
         }
     }
 
