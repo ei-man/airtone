@@ -17,7 +17,7 @@ android {
 }
 
 dependencies {
-    api(project(":core:protocol"))
+    api(project(":core:model"))
     implementation(project(":native"))
 
     testImplementation(libs.junit)

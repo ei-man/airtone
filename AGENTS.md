@@ -51,11 +51,11 @@ stands, and clear to the next agent starting cold with only this file.
 app/            Compose UI, StreamingService/Controller, SpeakerGroup, settings
 app/src/foss/   Side-loaded build only: volume-key accessibility service, Shizuku
 app/src/play/   Stubs for the foss-only pieces
-core/model/     Pure JVM: domain types, DriftController, ProtocolLog
+core/model/     Pure JVM: domain types, RTP clock, DriftController, ProtocolLog
 core/discovery/ mDNS (NsdManager on Android 14+, own lookup below) and SSDP discovery
-core/protocol/  RTSP, RAOP/AirPlay 2 sessions, packets, NTP clock. Mostly pure JVM
+core/protocol/  Pure JVM: AirPlay 1 and 2, RTSP, packets, NTP timing
 core/dlna/      Pure JVM: SSDP, SOAP, live WAV server, DlnaSession
-core/audio/     MediaProjection capture, resample/packetise pipeline
+core/audio/     MediaProjection capture, resampling, packetisation and SinkGroup
 native/         JNI over ALAC and libsamplerate (git submodules)
 tools/          Desktop helpers; each opens with a docstring
 ```
@@ -181,7 +181,7 @@ default-deny inbound firewall drops the receiver's clock queries and SETUP
 then never answers, so allow inbound UDP from the receiver.
 
 ```bash
-AIRTONE_LIVE_RECEIVER=<ip> ./gradlew :core:protocol:testDebugUnitTest --tests '*LiveReceiverTest' --rerun
+AIRTONE_LIVE_RECEIVER=<ip> ./gradlew :core:protocol:test --tests '*LiveReceiverTest' --rerun
 ```
 
 `tools/raop_probe.py` is a fake receiver that requests retransmissions. Its UDP
@@ -223,6 +223,7 @@ dropped.
 - **Android's "share one app" consent option doesn't scope the audio.** Only
   AirTone's own picker does, by uid. Don't disable that option in the system
   dialog.
+- The app supplies the native ALAC encoder to the JVM AirPlay library.
 - **AirPlay streams ALAC only.** Apple's senders send nothing else, so every
   receiver decodes it, while an advertised PCM can't be trusted: a Sonos One
   completes the L16 handshake and plays silence. A receiver without ALAC is

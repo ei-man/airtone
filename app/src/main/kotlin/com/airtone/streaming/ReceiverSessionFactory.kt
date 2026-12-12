@@ -59,6 +59,7 @@ internal class ReceiverSessionFactory(
             ) { airPlay2 ->
                 RaopSession(
                     receiver = target,
+                    encoderFactory = { rate -> AlacPayloadEncoder(sampleRate = rate) },
                     // Read per attempt, so a reconnect uses a password entered since.
                     password = container.passwords.blockingGet(target.id),
                     log = protocolLog,

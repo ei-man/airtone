@@ -2,8 +2,7 @@ package com.airtone.audio
 
 import com.airtone.dsp.Resampler
 import com.airtone.model.AudioSink
-import com.airtone.protocol.RtpClock
-import com.airtone.protocol.SinkGroup
+import com.airtone.model.RtpClock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
