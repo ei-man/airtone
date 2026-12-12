@@ -18,11 +18,10 @@ cd "$(git rev-parse --show-toplevel)"
 version=${1:-}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: tools/release.sh X.Y.Z"
 
-# The same sum as versionCode in app/build.gradle.kts.
-code_of() { IFS=. read -r major minor patch <<<"$1"; echo $((major * 10000 + minor * 100 + patch)); }
-code=$(code_of "$version")
+code=$(./gradlew -q :app:printVersionCode -PappVersion="$version")
 current=$(sed -n 's/^appVersion=//p' gradle.properties)
-((code > $(code_of "$current"))) || die "$version isn't newer than $current"
+current_code=$(./gradlew -q :app:printVersionCode)
+((code > current_code)) || die "$version isn't newer than $current"
 
 changelog=fastlane/metadata/android/en-US/changelogs/$code.txt
 [[ -s $changelog ]] || die "write $changelog first"
@@ -32,7 +31,7 @@ changelog=fastlane/metadata/android/en-US/changelogs/$code.txt
 git fetch -q origin main
 [[ $(git rev-parse HEAD) == $(git rev-parse origin/main) ]] || die "main differs from origin/main"
 
-./gradlew -q releaseChecks
+./gradlew -q releaseChecks -PappVersion="$version"
 
 sed -i "s/^appVersion=.*/appVersion=$version/" gradle.properties
 # --rerun: a cached result would draw nothing.

@@ -10,6 +10,22 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
+val appVersion = providers.gradleProperty("appVersion").get()
+val appCode = run {
+    require(appVersion.matches(Regex("""[0-9]{1,6}\.[0-9]{1,2}\.[0-9]{1,2}"""))) {
+        "Expected X.Y.Z with minor and patch in 0..99, got $appVersion"
+    }
+    val (major, minor, patch) = appVersion.split('.').map(String::toLong)
+    val code = major * 10_000 + minor * 100 + patch
+    require(code in 1..2_100_000_000L) { "Invalid Android version code $code for $appVersion" }
+    code.toInt()
+}
+
+tasks.register("printVersionCode") {
+    val code = appCode
+    doLast { println(code) }
+}
+
 android {
     namespace = "com.airtone"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -20,12 +36,8 @@ android {
         applicationId = "com.airtone"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        // Set in gradle.properties; the code follows from it.
-        val appVersion = providers.gradleProperty("appVersion").get()
         versionName = appVersion
-        versionCode = appVersion.split('.').map(String::toInt).let { (major, minor, patch) ->
-            major * 10_000 + minor * 100 + patch
-        }
+        versionCode = appCode
 
         ndk {
             abiFilters += "arm64-v8a"

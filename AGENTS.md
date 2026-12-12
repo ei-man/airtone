@@ -63,6 +63,8 @@ adb logcat -s AirTone:V             # everything logs under one tag
   `0.2.2`. Clone with `--recurse-submodules`, or run
   `git submodule update --init`. `CMakeLists.txt` compiles only the files it
   needs and supplies its own `config.h`, so keep local changes out of them.
+- The production resampler uses MEDIUM. Release libraries omit the other
+  coefficient tables. The phone's `NativeDspTest` exercises the same converter.
 - **Version pins carry their reason** in `gradle/libs.versions.toml` and the
   build files. Read it before bumping one: CMake stays on 3.x for
   libsamplerate.
@@ -72,6 +74,8 @@ adb logcat -s AirTone:V             # everything logs under one tag
   every `adb install -r` updates the single installed app in place.
 - **Robolectric runs at `sdk = 36`**, and the unit tests need
   `--add-exports java.base/jdk.internal.access` (in `app/build.gradle.kts`).
+- Get the changelog number with `./gradlew -q :app:printVersionCode -PappVersion=X.Y.Z`.
+  Minor and patch each have two decimal places (0–99).
 - **Releases: write `changelogs/<versionCode>.txt`, which the stores and the
   GitHub Release show, then run `tools/release.sh X.Y.Z`.** It runs
   `releaseChecks`, sets `appVersion` in `gradle.properties`, redraws the store
@@ -172,6 +176,8 @@ dropped.
   play until the link is lost, reconnect within the window, or fail. All
   speaker state is touched on one thread; blocking calls run on `IO`.
   Removing a speaker cancels its coroutine, which closes whatever it holds.
+  `SpeakerHandoff` waits for that cleanup even across groups so an old Stop
+  cannot silence a new session on the same speaker.
   Each session gets its own "link lost" signal, so a late report from a
   replaced session can't touch the new one. Don't reintroduce flags or epoch
   counters for this.
@@ -186,6 +192,9 @@ dropped.
   `AirPlayVolume.DEFAULT_LEVEL`, resolved only in `StreamingController`
   (`levelFor`, `levelOf`). RAOP refuses volume queries before a
   session exists, so reading isn't possible anyway.
+- When a merged speaker has no saved setting under its own id, use its DLNA
+  UDN as a fallback for levels, nicknames, protocol and offset. Write to the
+  selected id. Never match stored preferences by IP.
 - **Changing the capture source reuses the projection:** a new `AudioRecord`
   is swapped in, since a new projection would need consent again.
 - **Android's "share one app" consent option doesn't scope the audio.** Only
