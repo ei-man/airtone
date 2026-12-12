@@ -53,50 +53,24 @@ import com.airtone.ui.theme.LocalLook
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-/** What switching this row on would do, once it is not already on. */
-private enum class RowIntent {
-    START,
-    RETRY,
-    /** Another device has it: playing here would take it back, which is the user's call. */
-    TAKE_BACK,
-    PASSWORD,
-    NONE,
-}
-
-private fun intentFor(
-    receiver: Receiver,
-    status: ReceiverStatus?,
-    session: SessionState,
-): RowIntent {
-    if (!receiver.isSupported || !session.compatibleWith(receiver)) return RowIntent.NONE
-
-    val failure = status?.stage as? ReceiverStatus.Stage.Failed
-        ?: (session as? SessionState.Failed)?.takeIf { it.receiver?.sameSpeakerAs(receiver) == true }?.failure
-    return when {
-        failure?.needsPassword == true -> RowIntent.PASSWORD
-        failure?.isBusy == true -> RowIntent.TAKE_BACK
-        failure != null -> RowIntent.RETRY
-        status != null -> RowIntent.NONE
-        else -> RowIntent.START
-    }
-}
-
 @Composable
 internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
     val scheme = MaterialTheme.colorScheme
     val session = controls.session
     val status = session.statusFor(receiver)
-    val intent = intentFor(receiver, status, session)
-    // A receiver at another rate can't join, but plays on its own.
     val compatible = session.compatibleWith(receiver)
     val member = status?.isLive == true
+    val enabled = member || (receiver.isSupported && compatible)
+    val failure = status?.stage as? ReceiverStatus.Stage.Failed
+        ?: (session as? SessionState.Failed)?.takeIf { it.receiver?.sameSpeakerAs(receiver) == true }?.failure
+    val needsPassword = enabled && failure?.needsPassword == true
 
     // The row and its switch are one gesture. Adding a failed receiver retries it.
     val toggle = {
         when {
             member -> controls.onRemove(status.receiver.id)
-            intent == RowIntent.PASSWORD -> controls.onEnterPassword(receiver)
-            intent == RowIntent.NONE -> Unit
+            needsPassword -> controls.onEnterPassword(receiver)
+            !enabled -> Unit
             session.isActive -> controls.onAdd(receiver)
             else -> controls.onPlay(receiver)
         }
@@ -104,8 +78,8 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
 
     val actionLabel = when {
         member -> "Stop playing to ${receiver.displayName}"
-        intent == RowIntent.PASSWORD -> "Enter the password for ${receiver.displayName}"
-        intent == RowIntent.NONE -> null
+        needsPassword -> "Enter the password for ${receiver.displayName}"
+        !enabled -> null
         session.isActive -> "Also play on ${receiver.displayName}"
         else -> "Start playing to ${receiver.displayName}"
     }
@@ -118,21 +92,17 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
     val subtitle = subtitleFor(
         receiver = receiver,
         status = status,
-        session = session,
-        intent = intent,
+        failure = failure,
         compatible = compatible,
         showTechnicalDetails = controls.showTechnicalDetails,
         now = rememberClock(ticking = (status?.stage as? ReceiverStatus.Stage.Reconnecting)?.givesUpAt != null),
     )
     // Taken over isn't an error: another device has it.
-    val sessionFailed = (session as? SessionState.Failed)?.takeIf { it.receiver?.sameSpeakerAs(receiver) == true }?.failure
-    val failed = (status?.stage as? ReceiverStatus.Stage.Failed)?.isBusy == false ||
-        intent == RowIntent.RETRY ||
-        (sessionFailed != null && !sessionFailed.isBusy)
+    val failed = failure?.isBusy == false
 
     SpeakerListItem(
         modifier = Modifier
-            .clickable(enabled = member || intent != RowIntent.NONE, onClick = toggle)
+            .clickable(enabled = enabled, onClick = toggle)
             .semantics {
                 actionLabel?.let { onClick(label = it, action = null) }
             },
@@ -154,7 +124,7 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                     style = MaterialTheme.typography.bodySmall,
                     color = when {
                         status != null && !member || !receiver.isSupported ||
-                            (sessionFailed != null && !sessionFailed.isBusy) -> scheme.error
+                            failed -> scheme.error
                         else -> scheme.onSurfaceVariant
                     },
                     // A failure says what to do, so it isn't cut short.
@@ -216,7 +186,7 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                     PlaySwitch(
                         checked = member,
                         onCheckedChange = { toggle() },
-                        enabled = member || intent != RowIntent.NONE,
+                        enabled = enabled,
                         modifier = Modifier.semantics {
                             actionLabel?.let { contentDescription = it }
                         },
@@ -299,23 +269,16 @@ internal fun SpeakerListItem(
 private fun subtitleFor(
     receiver: Receiver,
     status: ReceiverStatus?,
-    session: SessionState,
-    intent: RowIntent,
+    failure: ReceiverStatus.Stage.Failed?,
     compatible: Boolean,
     showTechnicalDetails: Boolean,
     now: Long,
 ): String? {
     val caps = receiver.capabilities
-    val sessionFailed = (session as? SessionState.Failed)
-        ?.takeIf { it.receiver?.sameSpeakerAs(receiver) == true }
-        ?.failure
     val state = when {
         !receiver.isSupported -> receiver.unsupportedReason
         status != null -> memberWord(status, now)
-        sessionFailed != null -> sessionFailed.message
-        intent == RowIntent.PASSWORD -> "Needs a password"
-        intent == RowIntent.RETRY -> "Didn't connect. Turn it on to try again."
-        intent == RowIntent.TAKE_BACK -> "Playing from another device. Tap to play here."
+        failure != null -> failure.message
         !compatible -> "Cannot play at the same time as the others"
         receiver.requiresPassword -> "Needs a password"
         else -> null

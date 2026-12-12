@@ -118,6 +118,10 @@ fun PermissionGate(content: @Composable () -> Unit) {
 internal data class Grants(val localNetwork: Boolean, val microphone: Boolean, val notifications: Boolean) {
     fun missing() = buildList {
         if (!localNetwork) add(LocalNetworkPermission.NAME)
+        addAll(missingForCapture())
+    }
+
+    fun missingForCapture() = buildList {
         if (!microphone) add(Manifest.permission.RECORD_AUDIO)
         if (!notifications) add(NotificationPermission.NAME)
     }

@@ -44,17 +44,11 @@ class SpeakerControls(
     val latestReceiver: (Receiver) -> Receiver = { it },
 )
 
-/**
- * Binds [SpeakerControls] to the controller and settings. [onPlay] is
- * overridable so the panel can hide as a cold start begins. Not remembered: it
- * closes over state that changes every recomposition.
- */
 @Composable
 fun speakerControls(
     launch: StreamingLaunch,
     receivers: List<Receiver> = emptyList(),
     onInspect: ((Receiver) -> Unit)? = null,
-    onPlay: (Receiver) -> Unit = launch::play,
 ): SpeakerControls {
     val context = LocalContext.current
     val container = (context.applicationContext as AirToneApplication).container
@@ -86,7 +80,7 @@ fun speakerControls(
             controller.setGroupVolumeSpread(it)
             scope.launch { settings.setScaleGroupVolume(it) }
         },
-        onPlay = onPlay,
+        onPlay = launch::play,
         onAdd = launch::add,
         onRemove = controller::remove,
         onStop = controller::stop,
