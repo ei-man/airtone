@@ -258,11 +258,11 @@ class StreamingService : Service() {
                 resolve = discovery::resolve,
                 explain = ::explain,
                 reconnectWindow = { settings.reconnectWindow.first() },
-                levelOf = { id ->
+                levelOf = { receiver ->
                     flow {
                         // A cold background start (Quick Settings tile) can race volume loading; wait briefly before handshake.
                         withTimeoutOrNull(VOLUME_SEED_TIMEOUT_MILLIS) { container.volumesSeeded.await() }
-                        emitAll(controller.levelOf(id))
+                        emitAll(controller.levelOf(receiver))
                     }
                 },
                 onEmpty = { state -> whileCurrent(this) { stop(state) } },
@@ -275,7 +275,7 @@ class StreamingService : Service() {
                 context = this@StreamingService,
                 title = capture.title,
                 label = "AirTone",
-                initialLevel = controller.levelFor(first.id),
+                initialLevel = controller.levelFor(first),
                 onStopRequested = { whileCurrent(this) { stop(SessionState.Idle) } },
                 onGroupDelta = controller::moveGroup,
             )

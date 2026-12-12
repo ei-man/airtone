@@ -63,7 +63,10 @@ class AppContainer(context: Context) {
                     settings.receiverNicknames,
                 ) { receivers, protocols, nicknames ->
                     receivers
-                        .map { it.withProtocol(protocols[it.id]).withNickname(nicknames[it.id]) }
+                        .map { receiver ->
+                            receiver.withProtocol(receiver.savedValue(protocols))
+                                .withNickname(receiver.savedValue(nicknames)?.ifBlank { null })
+                        }
                         .sortedBy { it.displayName.lowercase() }
                 }.distinctUntilChanged()
 

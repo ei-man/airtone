@@ -16,6 +16,7 @@ import com.airtone.capture.CaptureSource
 import com.airtone.model.AirPlayVersion
 import com.airtone.model.BufferDepth
 import com.airtone.model.Protocol
+import com.airtone.model.Receiver
 import com.airtone.model.ReconnectWindow
 import com.airtone.ui.theme.AppTheme
 import com.airtone.ui.theme.Appearance
@@ -228,7 +229,8 @@ class AirToneSettings(context: Context) {
     /** A blank [nickname] goes back to the advertised name. */
     suspend fun setReceiverNickname(receiverId: String, nickname: String) {
         val key = stringPreferencesKey(NICKNAME_PREFIX + receiverId)
-        store.edit { if (nickname.isBlank()) it.remove(key) else it[key] = nickname.trim() }
+        // An explicit reset also overrides an older nickname saved under the DLNA id.
+        store.edit { it[key] = nickname.trim() }
     }
 
     /**
@@ -266,8 +268,8 @@ class AirToneSettings(context: Context) {
     fun isAirPlay1Only(receiverId: String): Boolean =
         currentPreferences()[booleanPreferencesKey(AIRPLAY1_ONLY_PREFIX + receiverId)] ?: false
 
-    fun currentDlnaOffset(receiverId: String): Int =
-        currentPreferences()[intPreferencesKey(DLNA_OFFSET_PREFIX + receiverId)] ?: 0
+    fun currentDlnaOffset(receiver: Receiver): Int =
+        receiver.savedValue(readDlnaOffsets(currentPreferences())) ?: 0
 
     private companion object {
         val SILENCE = booleanPreferencesKey("silence_this_phone")

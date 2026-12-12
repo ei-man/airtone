@@ -42,11 +42,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.airtone.model.AirPlayVolume
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
+import com.airtone.streaming.StreamingController
 import com.airtone.ui.iconRes
 import com.airtone.ui.theme.ChipStyle
 import com.airtone.ui.theme.LocalLook
@@ -136,7 +136,7 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
         slider = if (receiver.isSupported) {
             {
                 VolumeSlider(
-                    level = controls.volumeLevels[receiver.id] ?: AirPlayVolume.DEFAULT_LEVEL,
+                    level = StreamingController.levelFor(receiver, controls.volumeLevels),
                     description = "Volume for ${receiver.displayName}",
                     onChange = { level -> controls.onVolumeChange(receiver.id, level) },
                     active = member,

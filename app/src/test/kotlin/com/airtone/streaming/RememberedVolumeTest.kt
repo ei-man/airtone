@@ -3,6 +3,7 @@ package com.airtone.streaming
 import androidx.test.core.app.ApplicationProvider
 import com.airtone.model.AirPlayVolume
 import com.airtone.model.Capabilities
+import com.airtone.model.DlnaEndpoint
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
@@ -32,6 +33,20 @@ class RememberedVolumeTest {
     private fun saved() = runBlocking { settings.receiverVolumes.first() }
 
     @Test
+    fun `a merged speaker keeps its DLNA level until given its own level`() {
+        val endpoint = DlnaEndpoint("uuid:room", "http://room/desc", "http://room/av", null, null, null)
+        val speaker = Receiver("id@Room", "Room", "127.0.0.1", 7000, Capabilities(), dlna = endpoint)
+        val active = SessionState.Active(listOf(ReceiverStatus(speaker, ReceiverStatus.Stage.Streaming)), 88200, 44100)
+        val controller = controller()
+        controller.seedVolumes(mapOf(endpoint.udn to 15))
+        controller.update(active)
+        assertEquals(15, StreamingController.groupLevel(active, controller.volumeLevels.value))
+        controller.moveGroup(2)
+        assertEquals(17, controller.levelFor(speaker))
+        assertEquals(15, controller.volumeLevels.value[endpoint.udn])
+    }
+
+    @Test
     fun `a level set with nothing playing outlives the controller`() {
         controller().setVolume(GYM, 72)
 
@@ -39,7 +54,7 @@ class RememberedVolumeTest {
         val next = controller().also { it.seedVolumes(saved()) }
 
         assertEquals(72, next.volumeLevels.value[GYM])
-        assertEquals(72, next.levelFor(GYM))
+        assertEquals(72, next.levelFor(gym))
     }
 
     @Test
@@ -88,7 +103,7 @@ class RememberedVolumeTest {
     /** One default, so the slider cannot show a level the handshake ignores. */
     @Test
     fun `a speaker never streamed to opens at the level its slider shows`() {
-        assertEquals(AirPlayVolume.DEFAULT_LEVEL, controller().levelFor("020000000001@Never Seen"))
+        assertEquals(AirPlayVolume.DEFAULT_LEVEL, controller().levelFor(gym.copy(id = "020000000001@Never Seen")))
     }
 }
 

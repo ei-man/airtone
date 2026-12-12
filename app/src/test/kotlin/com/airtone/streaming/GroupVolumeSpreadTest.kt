@@ -139,8 +139,8 @@ class GroupVolumeSpreadTest {
 
         controller.setGroupVolume(expectedMean - 2, scale = true)
 
-        assertEquals(78, controller.levelFor(GYM.id))
-        assertEquals(AirPlayVolume.DEFAULT_LEVEL - 2, controller.levelFor(KITCHEN.id))
+        assertEquals(78, controller.levelFor(GYM))
+        assertEquals(AirPlayVolume.DEFAULT_LEVEL - 2, controller.levelFor(KITCHEN))
     }
 
     @Test

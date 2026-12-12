@@ -54,7 +54,7 @@ internal fun SpeakerSheet(receiver: Receiver, controls: SpeakerControls, onDismi
     var page by rememberSaveable { mutableStateOf(Page.MAIN) }
     // A session fixes the protocol, and makes an offset heard as it moves.
     val inSession = controls.session.statusFor(receiver)?.isLive == true
-    val savedOffset = controls.dlnaOffsets[receiver.id] ?: 0
+    val savedOffset = receiver.savedValue(controls.dlnaOffsets) ?: 0
     // A swipe away mid-offset leaves the saved value playing, not the trial one.
     val dismiss = {
         if (page == Page.OFFSET && inSession) controls.onOffsetPreview(receiver.id, savedOffset)
