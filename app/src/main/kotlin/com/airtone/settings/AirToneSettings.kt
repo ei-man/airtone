@@ -186,18 +186,21 @@ class AirToneSettings(context: Context) {
         store.edit { it[RECONNECT_WINDOW] = window.stored }
     }
 
+    private fun <T : Any> Preferences.receiverValues(prefix: String, decode: (Any) -> T?): Map<String, T> =
+        buildMap {
+            for ((key, value) in asMap()) {
+                if (!key.name.startsWith(prefix)) continue
+                val decoded = decode(value) ?: continue
+                put(key.name.removePrefix(prefix), decoded)
+            }
+        }
+
     /**
      * The last level per speaker. One key per receiver: ids are mDNS names, with
      * no safe delimiter for an encoded map.
      */
     val receiverVolumes: Flow<Map<String, Int>> = store.data.map { preferences ->
-        buildMap {
-            preferences.asMap().forEach { (key, value) ->
-                if (key.name.startsWith(VOLUME_PREFIX) && value is Int) {
-                    put(key.name.removePrefix(VOLUME_PREFIX), value)
-                }
-            }
-        }
+        preferences.receiverValues(VOLUME_PREFIX) { it as? Int }
     }
 
     suspend fun setReceiverVolumes(volumes: Map<String, Int>) {
@@ -211,13 +214,7 @@ class AirToneSettings(context: Context) {
 
     /** The protocol chosen per receiver, for those that speak more than one; absent means AirPlay. */
     val receiverProtocols: Flow<Map<String, Protocol>> = store.data.map { preferences ->
-        buildMap {
-            preferences.asMap().forEach { (key, value) ->
-                if (key.name.startsWith(PROTOCOL_PREFIX)) {
-                    Protocol.fromName(value as? String)?.let { put(key.name.removePrefix(PROTOCOL_PREFIX), it) }
-                }
-            }
-        }
+        preferences.receiverValues(PROTOCOL_PREFIX) { Protocol.fromName(it as? String) }
     }
 
     suspend fun setReceiverProtocol(receiverId: String, protocol: Protocol) {
@@ -225,13 +222,7 @@ class AirToneSettings(context: Context) {
     }
 
     val receiverNicknames: Flow<Map<String, String>> = store.data.map { preferences ->
-        buildMap {
-            preferences.asMap().forEach { (key, value) ->
-                if (key.name.startsWith(NICKNAME_PREFIX) && value is String) {
-                    put(key.name.removePrefix(NICKNAME_PREFIX), value)
-                }
-            }
-        }
+        preferences.receiverValues(NICKNAME_PREFIX) { it as? String }
     }
 
     /** A blank [nickname] goes back to the advertised name. */
@@ -246,13 +237,8 @@ class AirToneSettings(context: Context) {
      */
     val dlnaOffsets: Flow<Map<String, Int>> = store.data.map(::readDlnaOffsets)
 
-    private fun readDlnaOffsets(preferences: Preferences): Map<String, Int> = buildMap {
-        preferences.asMap().forEach { (key, value) ->
-            if (key.name.startsWith(DLNA_OFFSET_PREFIX) && value is Int) {
-                put(key.name.removePrefix(DLNA_OFFSET_PREFIX), value)
-            }
-        }
-    }
+    private fun readDlnaOffsets(preferences: Preferences): Map<String, Int> =
+        preferences.receiverValues(DLNA_OFFSET_PREFIX) { it as? Int }
 
     suspend fun setDlnaOffset(receiverId: String, millis: Int) {
         store.edit { it[intPreferencesKey(DLNA_OFFSET_PREFIX + receiverId)] = millis }
