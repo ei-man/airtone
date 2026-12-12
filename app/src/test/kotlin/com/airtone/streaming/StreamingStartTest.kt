@@ -28,6 +28,18 @@ class StreamingStartTest {
     private val speaker = Receiver("room", "Room", "127.0.0.1", 7000, Capabilities())
 
     @Test
+    fun `cancelling a queued start cannot send a stop to its replacement`() {
+        val context = ApplicationProvider.getApplicationContext<AirToneApplication>()
+        val android = org.robolectric.Shadows.shadowOf(context)
+        controller.start(speaker, Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
+        controller.remove(speaker.id)
+        controller.start(speaker.copy(id = "next"), Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
+        val actions = generateSequence { android.nextStartedService }.map { it.action }.toList()
+        assertTrue("Unexpected stop in $actions", StreamingService.ACTION_STOP !in actions)
+        assertTrue(StreamingService.ACTION_START in actions)
+    }
+
+    @Test
     fun `speaker controls update the list while waiting for capture to start`() {
         val kitchen = speaker.copy(id = "kitchen", name = "Kitchen")
         fun connecting() = controller.state.value.activeReceivers.map { it.receiver }

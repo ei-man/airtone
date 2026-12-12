@@ -76,7 +76,9 @@ class SpeakerGroupTest {
 
     private var wavServer: LiveWavServer? = null
 
-    private val speakers by lazy {
+    private val speakers by lazy { newGroup() }
+
+    private fun newGroup() =
         SpeakerGroup(
             group = group,
             open = { receiver, handshake ->
@@ -107,7 +109,6 @@ class SpeakerGroupTest {
             log = {},
             now = { System.nanoTime() / 1_000_000 },
         )
-    }
 
     @After
     fun tearDown() {
@@ -189,6 +190,45 @@ class SpeakerGroupTest {
             eventually(timeoutMillis = 2_000) { ended.get() is SessionState.Failed }
             eventually { !renderer.playing }
             assertTrue(ended.get() is SessionState.Failed)
+        }
+    }
+
+    @Test
+    fun `a delayed dismissal cannot remove a retried speaker`() {
+        val first = fake()
+        val second = fake()
+        speakers.add(first.receiver)
+        eventually { stageOf(first) == Stage.Streaming }
+        second.busy = true
+        speakers.add(second.receiver)
+        eventually { stageOf(second) is Stage.Failed }
+        val failure = stageOf(second) as Stage.Failed
+        second.busy = false
+        speakers.add(second.receiver)
+        speakers.remove(second.receiver.id, failure)
+        eventually { stageOf(second) == Stage.Streaming }
+    }
+
+    @Test
+    fun `a previous group cannot stop the same renderer after a restart`() {
+        FakeDlnaRenderer().use { renderer ->
+            val next = newGroup()
+            renderer.fetchDelay = 400
+            speakers.add(renderer.receiver)
+            eventually { renderer.playing }
+            val closed = CountDownLatch(1)
+            speakers.close { closed.countDown() }
+            renderer.fetchDelay = 0
+            next.add(renderer.receiver)
+            try {
+                assertTrue(closed.await(4, TimeUnit.SECONDS))
+                eventually { next.members.value.singleOrNull()?.stage == Stage.Streaming }
+                assertTrue("Old Stop silenced the replacement", renderer.playing)
+            } finally {
+                val done = CountDownLatch(1)
+                next.close { done.countDown() }
+                assertTrue(done.await(3, TimeUnit.SECONDS))
+            }
         }
     }
 
@@ -512,8 +552,10 @@ class SpeakerGroupTest {
                 }
                 if (action == "Play") {
                     synchronized(fetched) { fetched.reset() }
+                    val target = uri!!
+                    val delay = fetchDelay
                     playing = true
-                    thread(isDaemon = true) { fetch() }
+                    thread(isDaemon = true) { fetch(target, delay) }
                 }
                 if (action == "Stop") {
                     Thread.sleep(100)
@@ -537,10 +579,10 @@ class SpeakerGroupTest {
         @Volatile var fetchDelay = 0L
         @Volatile var playing = false
 
-        private fun fetch() {
-            Thread.sleep(fetchDelay)
+        private fun fetch(target: String, delay: Long) {
+            Thread.sleep(delay)
             runCatching {
-                URL(uri!!).openConnection().getInputStream().use { input ->
+                URL(target).openConnection().getInputStream().use { input ->
                     val buffer = ByteArray(8192)
                     while (!closed) {
                         val read = input.read(buffer)

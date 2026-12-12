@@ -71,7 +71,7 @@ fun SpeakerList(
             LaunchedEffect(status.receiver.id, status.stage, controls.overlayOpen) {
                 if (controls.overlayOpen) return@LaunchedEffect
                 delay(FAILURE_LINGER_SECONDS * 1000L)
-                controls.onRemove(status.receiver.id)
+                controls.onDismissFailure(status.receiver.id, status.stage as ReceiverStatus.Stage.Failed)
             }
         }
     }
@@ -227,7 +227,7 @@ private fun PlayingPanel(
         }
         playing.forEachIndexed { index, receiver ->
             if (index > 0) Separator()
-            row(receiver)
+            key(receiver.id) { row(receiver) }
         }
     }
 }

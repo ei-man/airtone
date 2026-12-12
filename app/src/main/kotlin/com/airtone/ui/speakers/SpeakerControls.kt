@@ -8,6 +8,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
+import com.airtone.model.ReceiverStatus.Stage
 import com.airtone.model.SessionState
 import com.airtone.ui.session.StreamingLaunch
 import kotlinx.coroutines.launch
@@ -36,6 +37,7 @@ class SpeakerControls(
     /** Heard at once on a playing speaker, not saved. */
     val onOffsetPreview: (String, Int) -> Unit,
     val onNicknameChange: (String, String) -> Unit,
+    val onDismissFailure: (String, Stage.Failed) -> Unit = { _, _ -> },
     val onDismissError: () -> Unit = {},
     val onInspect: ((Receiver) -> Unit)? = null,
     val overlayOpen: Boolean = false,
@@ -97,6 +99,7 @@ fun speakerControls(
         onOffsetChange = { id, millis -> scope.launch { settings.setDlnaOffset(id, millis) } },
         onOffsetPreview = controller::previewDlnaOffset,
         onNicknameChange = { id, nickname -> scope.launch { settings.setReceiverNickname(id, nickname) } },
+        onDismissFailure = controller::dismissFailure,
         onDismissError = controller::dismissError,
         onInspect = onInspect,
         overlayOpen = launch.overlayOpen,

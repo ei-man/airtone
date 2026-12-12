@@ -1,6 +1,12 @@
 package com.airtone.ui.discovery
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.airtone.model.ReceiverStatus
+import com.airtone.ui.speakers.SpeakerList
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -29,6 +35,22 @@ class ReceiverListRefreshTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun `speaker settings close when that speaker leaves the group`() {
+        val room = receiver.copy(id = "room", name = "Room")
+        val playing = mutableStateOf(listOf(receiver, room))
+        compose.setContent {
+            val members = playing.value.map { ReceiverStatus(it, ReceiverStatus.Stage.Streaming) }
+            AirToneTheme {
+                SpeakerList(emptyList(), controlsFor(SessionState.Active(members, 88_000, 44_100)))
+            }
+        }
+        compose.onNodeWithContentDescription("Settings for Kitchen").performClick()
+        compose.onNodeWithText("Rename").assertExists()
+        compose.runOnIdle { playing.value = listOf(room) }
+        compose.onNodeWithText("Rename").assertDoesNotExist()
+    }
 
     @Test
     fun `pulling the list down asks for a scan`() {
@@ -67,7 +89,7 @@ class ReceiverListRefreshTest {
             AirToneTheme {
                 ReceiverListScreen(
                     state = state,
-                    controls = controls,
+                    controls = controlsFor(SessionState.Idle),
                     capture = capture,
                     refreshing = false,
                     onRefresh = onRefresh,
@@ -102,8 +124,8 @@ class ReceiverListRefreshTest {
         capabilities = Capabilities(),
     )
 
-    private val controls = SpeakerControls(
-        session = SessionState.Idle,
+    private fun controlsFor(session: SessionState) = SpeakerControls(
+        session = session,
         volumeLevels = emptyMap(),
         scaleVolume = true,
         showTechnicalDetails = false,
