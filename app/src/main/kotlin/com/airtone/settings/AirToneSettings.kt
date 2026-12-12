@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 
 // A truncated preferences file crashes DataStore on read until wiped; fall back cleanly.
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
@@ -196,6 +197,24 @@ class AirToneSettings(context: Context) {
             }
         }
 
+    // The first speaker sets the sample rate. Keep the order and allow any character in an id.
+    val groups: Flow<Map<String, List<String>>> = store.data.map { preferences ->
+        preferences.receiverValues(GROUP_PREFIX) { value ->
+            runCatching {
+                val ids = JSONArray(value as String)
+                List(ids.length()) { ids.getString(it) }
+            }.getOrNull()?.takeIf { it.size >= 2 }
+        }
+    }
+
+    suspend fun saveGroup(name: String, ids: List<String>) {
+        store.edit { it[stringPreferencesKey(GROUP_PREFIX + name)] = JSONArray(ids).toString() }
+    }
+
+    suspend fun deleteGroup(name: String) {
+        store.edit { it.remove(stringPreferencesKey(GROUP_PREFIX + name)) }
+    }
+
     /**
      * The last level per speaker. One key per receiver: ids are mDNS names, with
      * no safe delimiter for an encoded map.
@@ -285,6 +304,7 @@ class AirToneSettings(context: Context) {
         val CAPTURE_SOURCE = stringPreferencesKey("capture_source")
         val CAPTURE_APP = stringPreferencesKey("capture_app")
         val AIRPLAY_VERSION = stringPreferencesKey("airplay_version")
+        const val GROUP_PREFIX = "speaker_group."
         const val VOLUME_PREFIX = "receiver_volume."
         const val PROTOCOL_PREFIX = "receiver_protocol."
         const val NICKNAME_PREFIX = "receiver_nickname."

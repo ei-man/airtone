@@ -29,7 +29,7 @@ test:
 e2e *args:
     tools/e2e/emulator.sh "$@"
 
-# Run all six scenarios on three emulators
+# Run all scenarios on three emulators
 e2e-all:
     tools/e2e/emulator.sh --all
 

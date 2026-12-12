@@ -28,7 +28,7 @@ if [[ ${1:-} == --all ]]; then
     # Keep one network, emulator and pair of decoders per worker.
     tools/e2e/emulator.sh --worker 0 "$@" recovery &
     a=$!
-    tools/e2e/emulator.sh --worker 1 "$@" playback switchSource &
+    tools/e2e/emulator.sh --worker 1 "$@" playback switchSource savedGroup &
     b=$!
     tools/e2e/emulator.sh --worker 2 "$@" cancelAndRetry phoneVolume background &
     c=$!

@@ -67,7 +67,7 @@ just                  # list the commands
 just build            # both debug builds
 just test             # JVM tests
 just check            # JVM tests and core playback
-just e2e-all          # six scenarios on three isolated emulators
+just e2e-all          # all scenarios on three isolated emulators
 just release-check    # releaseChecks, Shairport interop and all playback scenarios
 just install          # update the selected device with FOSS debug
 just logs             # follow the AirTone tag

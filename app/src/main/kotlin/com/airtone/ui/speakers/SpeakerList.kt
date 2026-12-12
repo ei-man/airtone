@@ -97,6 +97,12 @@ fun SpeakerList(
             }
         }
 
+        if (!session.isActive) {
+            controls.groups.forEach { (name, ids) ->
+                item(key = "group:$name") { SavedGroup(name, ids, receivers, controls) }
+            }
+        }
+
         items(refused + others, key = { it.id }) { receiver ->
             SpeakerCard(
                 playing = false,
@@ -228,6 +234,9 @@ private fun PlayingPanel(
         playing.forEachIndexed { index, receiver ->
             if (index > 0) Separator()
             key(receiver.id) { row(receiver) }
+        }
+        if (groupLevel != null && controls.session.streamingReceivers.size == playing.size) {
+            key(playing.map { it.id }) { SaveGroup(playing, controls) }
         }
     }
 }
