@@ -54,9 +54,7 @@ class SessionHealthMonitor(
     private var powerBaselineMillis = 0L
     private var baselineWhileCharging = false
 
-    /** Previous counter readings **by receiver id**, as [tick] differences per link. */
-    private var lastResendRequests: Map<String, Long> = emptyMap()
-    private var lastPacketsSent: Map<String, Long> = emptyMap()
+    private var previousLinks: Map<String, ReceiverStats> = emptyMap()
 
     /** The most recent reading, for the stats screen. Null before the first tick. */
     @Volatile
@@ -128,19 +126,12 @@ class SessionHealthMonitor(
                 "cpu=%.1f%%_of_one_core ".format(Locale.US, reading.cpuPercentOfOneCore) +
                 "thermal=${reading.thermalStatus} " +
                 (current?.let {
-                    // Summed, except audio lost: the worst receiver, as in tick().
                     val receivers = it.receivers
                     "packets=${receivers.sumOf { link -> link.packetsSent }} " +
                         "resend_req=${receivers.sumOf { link -> link.resendRequests }} " +
                         "resent=${receivers.sumOf { link -> link.packetsResent }} " +
                         "unrecoverable=${receivers.sumOf { link -> link.resendMisses }} " +
-                        "discontinuities=${it.discontinuities} " +
-                        "reconnects=${receivers.sumOf { link -> link.reconnects }} " +
-                        "audio_lost=%.1fs ".format(
-                            Locale.US,
-                            (receivers.maxOfOrNull { link -> link.framesDropped } ?: 0L).toDouble() /
-                                it.sampleRate,
-                        ) +
+                        it.interruptions() + " " +
                         (if (receivers.size > 1) "speakers=${receivers.size} " else "") +
                         "clock_correction=%+.0fms".format(Locale.US, it.clockCorrectionMillis)
                 } ?: "no session counters"),
@@ -158,11 +149,10 @@ class SessionHealthMonitor(
         // A reconnect restarts a link's counters, and delta() then takes the new
         // total. **Per link, then summed:** summed first, one reconnect would
         // report every other link's lifetime traffic as this interval's.
-        val perLinkPackets = receivers.map { delta(it.packetsSent, lastPacketsSent[it.receiver.id] ?: 0L) }
-        val resendDelta = receivers.sumOf { delta(it.resendRequests, lastResendRequests[it.receiver.id] ?: 0L) }
+        val perLinkPackets = receivers.map { delta(it.packetsSent, previousLinks[it.receiver.id]?.packetsSent ?: 0L) }
+        val resendDelta = receivers.sumOf { delta(it.resendRequests, previousLinks[it.receiver.id]?.resendRequests ?: 0L) }
         val packetDelta = perLinkPackets.sum()
-        lastResendRequests = receivers.associate { it.receiver.id to it.resendRequests }
-        lastPacketsSent = receivers.associate { it.receiver.id to it.packetsSent }
+        previousLinks = receivers.associateBy { it.receiver.id }
 
         log.log(
             LogCategory.HEALTH,
@@ -190,17 +180,7 @@ class SessionHealthMonitor(
                     append("buffer=${current.bufferOccupancyMillis}/${current.targetLatencyMillis}ms ")
                     // Worst, not mean, so one struggling link stays visible.
                     append("rtt=${worstRoundTrip(receivers)?.let { "%.0fms".format(Locale.US, it) } ?: "unknown"} ")
-                    append("discontinuities=${current.discontinuities} ")
-                    append("reconnects=${receivers.sumOf { it.reconnects }} ")
-                    // The largest, not the total: two speakers missing the same
-                    // three seconds is a three-second hole.
-                    append(
-                        "audio_lost=%.1fs".format(
-                            Locale.US,
-                            (receivers.maxOfOrNull { it.framesDropped } ?: 0L).toDouble() /
-                                current.sampleRate,
-                        ),
-                    )
+                    append(current.interruptions())
                     // From packet deltas, not stages: a link that sent nothing
                     // isn't playing, whatever it says.
                     if (receivers.size > 1) {
@@ -209,6 +189,13 @@ class SessionHealthMonitor(
                 }
             },
         )
+    }
+
+    private fun SessionStats.interruptions(): String {
+        // Two speakers missing the same three seconds is a three-second hole.
+        val worst = receivers.maxOfOrNull { it.framesDropped } ?: 0L
+        return "discontinuities=$discontinuities reconnects=${receivers.sumOf { it.reconnects }} " +
+            "audio_lost=%.1fs".format(Locale.US, worst.toDouble() / sampleRate)
     }
 
     private fun worstRoundTrip(receivers: List<ReceiverStats>): Double? =
