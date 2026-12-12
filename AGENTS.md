@@ -22,6 +22,8 @@ protocol quirk: check its signal before changing protocol code.
   real HTTP server, a real decoder (`RaopSessionTest`,
   `ShairportSyncInteropTest`). A failing test should name something a listener
   or a receiver would notice.
+- Extend an existing playback scenario for changes a listener can hear.
+  Keep fast JVM coverage for protocol behaviour and hard-to-reproduce failures.
 - **No tests of internals.** No mocks of the app's own classes, no checking
   which function ran or how state is stored. A restructure that keeps
   behaviour must not break a test; if one breaks, the test was wrong. Rewrite
@@ -51,13 +53,16 @@ just                  # list the commands
 just build            # both debug builds
 just test             # JVM tests
 just check            # JVM tests and core playback
-just e2e-all          # all scenarios on three isolated emulators
+just e2e-all          # AirPlay scenarios on three isolated emulators
+just e2e-matrix       # Android 10 Play, DLNA and mixed receivers
+just soak             # one hour of continuous two-speaker playback
 just release-check    # releaseChecks, Shairport interop and all playback scenarios
 just install          # update the selected device with FOSS debug
 just logs             # follow the AirTone tag
 ```
 
-The Gradle wrapper still works directly. CI runs `./gradlew releaseChecks`.
+The Gradle wrapper still works directly. Pushes to main and pull requests
+run `./gradlew test`. Release CI runs `./gradlew releaseChecks`.
 The justfile finds Android Studio's JDK at `/opt/android-studio/jbr` when
 `JAVA_HOME` is unset.
 
@@ -96,7 +101,8 @@ The justfile finds Android Studio's JDK at `/opt/android-studio/jbr` when
   Leave them to the release script, not each UI change, as every version stays
   in git.
 - Run `just check` before code commits. Use `just e2e-all` for streaming or
-  lifecycle changes and before releases. `just e2e-watch` keeps the
+  lifecycle changes. Run `just release-check` before releases.
+  `just e2e-watch` keeps the
   playback environment warm while developing.
 - **Run connected Gradle tests on the phone.** The API 36
   emulator lacks `ACCESS_LOCAL_NETWORK`. Set `ANDROID_SERIAL`.
