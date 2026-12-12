@@ -2,6 +2,10 @@ package com.airtone.ui.discovery
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import com.airtone.model.DlnaEndpoint
+import com.airtone.model.Protocol
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -35,6 +39,39 @@ class ReceiverListRefreshTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun `saving after reconnect applies the offset still shown in the sheet`() {
+        val speaker = receiver.copy(
+            dlna = DlnaEndpoint("uuid:kitchen", "http://kitchen/desc", "http://kitchen/av", null, null, null),
+            preferredProtocol = Protocol.DLNA,
+        )
+        val stage = mutableStateOf<ReceiverStatus.Stage>(ReceiverStatus.Stage.Streaming)
+        var heard = 0
+        var saved = 0
+        compose.setContent {
+            val status = ReceiverStatus(speaker, stage.value)
+            val session = SessionState.Active(listOf(status), 88_000, 44_100)
+            AirToneTheme {
+                SpeakerList(emptyList(), controlsFor(session, preview = { heard = it }, save = { saved = it }))
+            }
+        }
+        compose.onNodeWithContentDescription("Settings for Kitchen").performClick()
+        compose.onNodeWithText("Sync offset").performClick()
+        compose.onNodeWithContentDescription("Sync offset in milliseconds")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(100f) }
+        compose.runOnIdle {
+            assertEquals(100, heard)
+            stage.value = ReceiverStatus.Stage.Reconnecting(1, null)
+            heard = 0
+        }
+        compose.runOnIdle { stage.value = ReceiverStatus.Stage.Streaming }
+        compose.onNodeWithText("Save").performClick()
+        compose.runOnIdle {
+            assertEquals(100, saved)
+            assertEquals(saved, heard)
+        }
+    }
 
     @Test
     fun `speaker settings close when that speaker leaves the group`() {
@@ -124,7 +161,11 @@ class ReceiverListRefreshTest {
         capabilities = Capabilities(),
     )
 
-    private fun controlsFor(session: SessionState) = SpeakerControls(
+    private fun controlsFor(
+        session: SessionState,
+        preview: (Int) -> Unit = {},
+        save: (Int) -> Unit = {},
+    ) = SpeakerControls(
         session = session,
         volumeLevels = emptyMap(),
         scaleVolume = true,
@@ -139,8 +180,8 @@ class ReceiverListRefreshTest {
         onEnterPassword = {},
         onProtocolChange = { _, _ -> },
         dlnaOffsets = emptyMap(),
-        onOffsetChange = { _, _ -> },
-        onOffsetPreview = { _, _ -> },
+        onOffsetChange = { _, value -> save(value) },
+        onOffsetPreview = { _, value -> preview(value) },
         onNicknameChange = { _, _ -> },
     )
 
