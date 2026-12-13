@@ -1,6 +1,8 @@
 package com.airtone.ui.theme
 
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
@@ -14,6 +16,11 @@ class LooksTest {
 
     @Test
     fun `text and controls stay readable in every theme`() {
+        for (dark in listOf(false, true)) {
+            val scheme = if (dark) darkColorScheme() else lightColorScheme()
+            val active = Looks.phone(scheme, dark).active
+            check("Phone", "group control", active.onSurfaceVariant, active.surfaceVariant, 4.5)
+        }
         for (theme in AppTheme.entries - AppTheme.PHONE) {
             for (dark in listOf(false, true)) {
                 val look = Looks.of(theme, dark)
