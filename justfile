@@ -35,9 +35,14 @@ e2e-all:
 
 # Check Play on Android 10, two DLNA speakers, then AirPlay with DLNA
 e2e-matrix:
+    just fresh
     AVD=airtone-29 FLAVOR=play tools/e2e/emulator.sh playback
     tools/e2e/emulator.sh --mode dlna playback
     tools/e2e/emulator.sh --mode mixed playback calibration
+
+# Fresh Play install on Android 17, including permissions and single-app consent
+fresh:
+    FLAVOR=play tools/e2e/emulator.sh freshInstall
 
 # Monitor a continuous two-speaker stream for an hour or a chosen number of seconds
 soak seconds="3600":

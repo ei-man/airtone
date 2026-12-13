@@ -10,10 +10,12 @@ build() {
 }
 
 install_apps() {
+    local grant=(-g)
+    if [[ ${1:-} == freshInstall ]]; then grant=(); fi
     for apk in app/build/outputs/apk/"$flavor"/debug/app-"$flavor"-debug.apk \
         app/build/outputs/apk/androidTest/"$flavor"/debug/app-"$flavor"-debug-androidTest.apk \
         tools/e2e/music/build/outputs/apk/{low,high}/debug/music-*-debug.apk; do
-        adb install -r -t -g "$apk" >/dev/null
+        adb install -r -t "${grant[@]}" "$apk" >/dev/null
     done
 }
 
@@ -100,5 +102,5 @@ if [[ $link == net ]]; then adb shell svc wifi disable; else adb shell svc data 
 adb shell wm density 200
 adb shell settings put global captive_portal_mode 0
 adb shell settings put system screen_off_timeout 1800000
-install_apps
+install_apps "$@"
 python3 -u tools/e2e/playback.py --serial "$ANDROID_SERIAL" --network "$lab" "$@"

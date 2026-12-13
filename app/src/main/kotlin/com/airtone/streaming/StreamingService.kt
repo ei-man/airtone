@@ -25,7 +25,6 @@ import com.airtone.audio.AudioStreamer
 import com.airtone.audio.SinkGroup
 import com.airtone.capture.CaptureSession
 import com.airtone.capture.CaptureSource
-import com.airtone.capture.uidOrNull
 import com.airtone.log.LogCategory
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverHungUpException
@@ -135,8 +134,8 @@ class StreamingService : Service() {
         var created: Session? = null
         var projectionStoppedEarly = false
         session = try {
-            val app = request.source as? CaptureSource.App
-            if (app != null && app.uidOrNull(this) == null) {
+            val app = request.source as? CaptureSource.Apps
+            if (app != null && app.uidsOrNull(this) == null) {
                 throw CannotStart("The app you chose to stream is no longer installed")
             }
             projection = getSystemService(MediaProjectionManager::class.java)

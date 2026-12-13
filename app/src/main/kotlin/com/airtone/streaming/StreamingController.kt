@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.airtone.capture.CaptureSource
-import com.airtone.capture.uidOrNull
 import com.airtone.model.AirPlayVolume
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
@@ -275,7 +274,7 @@ class StreamingController(private val context: Context) {
     internal fun changeSource(source: CaptureSource): Boolean {
         val current = target
         if (current is LiveSession) return current.changeSource(source)
-        if (source is CaptureSource.App && source.uidOrNull(context) == null) return false
+        if (source is CaptureSource.Apps && source.uidsOrNull(context) == null) return false
         if (current is StartRequest) current.source = source
         return true
     }

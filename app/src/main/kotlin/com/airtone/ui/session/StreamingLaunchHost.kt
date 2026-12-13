@@ -162,7 +162,7 @@ fun StreamingLaunchHost(
     if (launch.pickingSource) {
         SourcePickerDialog(
             selected = captureChoice?.source,
-            recent = captureChoice?.lastApp,
+            recent = captureChoice?.recent.orEmpty(),
             asksConsent = !consentSkipped && !session.isActive,
             onPick = { source ->
                 launch.pickingSource = false

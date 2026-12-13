@@ -34,7 +34,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
 import com.airtone.R
 import com.airtone.capture.CaptureSource
-import com.airtone.capture.InstalledApps
 import com.airtone.ui.session.StreamingLaunch
 import com.airtone.ui.theme.LocalLook
 import kotlinx.coroutines.Dispatchers
@@ -59,12 +58,10 @@ fun captureSourceControls(launch: StreamingLaunch): CaptureSourceControls {
     val settings = (context.applicationContext as AirToneApplication).container.settings
 
     val choice by settings.captureChoice.collectAsStateWithLifecycle(initialValue = null)
-    val app = (choice?.source as? CaptureSource.App)?.packageName
-    var appLabel by remember(choice?.lastApp) { mutableStateOf<String?>(null) }
-    LaunchedEffect(choice?.lastApp) {
-        val lastApp = choice?.lastApp
-        appLabel = lastApp?.let { withContext(Dispatchers.IO) { InstalledApps.labelOf(context, it) } }
-        if (lastApp != null && appLabel == null) settings.forgetCaptureApp()
+    val app = choice?.source as? CaptureSource.Apps
+    var appLabel by remember(app) { mutableStateOf<String?>(null) }
+    LaunchedEffect(app) {
+        appLabel = app?.let { withContext(Dispatchers.IO) { it.label(context) } }
     }
 
     return CaptureSourceControls(

@@ -86,7 +86,7 @@ class StreamingStartTest {
     @Test
     fun `a failed live switch keeps the previous source on the speaker display`() {
         val context = ApplicationProvider.getApplicationContext<AirToneApplication>()
-        val capture = CaptureSession(context, CaptureSource.App(context.packageName)) { _, _ ->
+        val capture = CaptureSession(context, CaptureSource.Apps(setOf(context.packageName))) { _, _ ->
             throw IllegalStateException("Recording unavailable")
         }
         val original = capture.title
@@ -100,7 +100,7 @@ class StreamingStartTest {
         app.selectCaptureSource(CaptureSource.SystemAudio)
         controller.start(listOf(speaker), Activity.RESULT_OK, Intent(), CaptureSource.SystemAudio)
         assertTrue(controller.state.value.isActive)
-        app.selectCaptureSource(CaptureSource.App("missing.player"))
+        app.selectCaptureSource(CaptureSource.Apps(setOf("missing.player")))
         assertEquals(CaptureSource.SystemAudio, app.settings.captureChoice.first().source)
     }
 

@@ -16,12 +16,12 @@ The details follow.
 - **The audio your apps play.** AirTone records what your apps are playing and sends it, over your local network, to the speakers you choose. It is not saved. Android calls this the microphone permission, but AirTone never records the microphone.
 - **Android's screen-sharing permission.** Android has no separate permission for recording app audio, so AirTone has to ask for screen sharing. It never captures, reads or saves anything on your screen.
 - **Your local network.** AirTone finds speakers on your Wi-Fi and talks only to them. An AirPlay speaker that supports text metadata can receive your phone’s name and the name of the audio source, such as the app you selected. Use a network and speakers you trust.
-- **Your list of installed apps.** If you choose to stream a single app, AirTone shows your apps so you can pick one. The list stays on your phone.
+- **Your list of installed apps.** AirTone shows installed apps so you can choose which ones to stream. The list stays on your phone.
 - **Notifications.** AirTone shows a notification while it is streaming, as Android requires.
 
 ## What stays on your phone
 
-- Your settings include speaker names, volumes, nicknames, saved groups and the last app you chose to stream. AirTone remembers whether you have streamed before so it can hide the first-use tip. Android's own backup may include these if you have it switched on.
+- Your settings include speaker names, volumes, nicknames, saved groups, hidden speakers and the apps you chose to stream. AirTone remembers whether you have streamed before so it can hide the first-use tip. Android's own backup may include these if you have it switched on.
 - Passwords for speakers that need one (encrypted with a key that never leaves the phone) and one-time prompt flags for this phone. Both are left out of backups.
 - A diagnostic log of connections to your speakers, including their names and network addresses. It holds no audio and no passwords. It never leaves your phone unless you export it yourself from Settings, and it is left out of backups.
 

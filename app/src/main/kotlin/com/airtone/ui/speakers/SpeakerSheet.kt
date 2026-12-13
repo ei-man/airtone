@@ -157,6 +157,9 @@ internal fun SpeakerSheetMain(
         PageRow(R.drawable.ic_line_info, "Details", null, onInspect, Modifier.testTag("speaker_details"))
     }
 
+    if (!inSession && controls.onInspect != null && controls.session.statusFor(receiver) == null) {
+        TextButton(onClick = { controls.onHide(receiver); onDone() }) { Text("Hide speaker") }
+    }
     Spacer(Modifier.height(12.dp))
     SheetButtons(confirm = "Done", onConfirm = onDone)
 }
