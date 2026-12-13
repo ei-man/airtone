@@ -25,6 +25,13 @@ internal class StreamingNotification(private val context: Context) {
         }
     }
 
+    fun sharing(seconds: Long?) {
+        last = null
+        val status = if (seconds == null) "No audio captured. Tap Stop to end sharing."
+            else "No audio captured. Sharing ends automatically."
+        notify(build("Screen sharing active", status, seconds))
+    }
+
     fun createChannel() {
         val channel = NotificationChannel(channelId, "Streaming", NotificationManager.IMPORTANCE_LOW).apply {
             description = "Shown while audio is being streamed to a receiver"
@@ -47,6 +54,7 @@ internal class StreamingNotification(private val context: Context) {
     fun build(
         title: String = "AirTone",
         status: String = notificationStatus(emptyList()),
+        countdownSeconds: Long? = null,
     ): Notification {
         val open = PendingIntent.getActivity(
             context, 0,
@@ -73,6 +81,13 @@ internal class StreamingNotification(private val context: Context) {
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Speakers", switch).build())
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .apply {
+                if (countdownSeconds != null) {
+                    setWhen(System.currentTimeMillis() + countdownSeconds * 1000)
+                    setUsesChronometer(true)
+                    setChronometerCountDown(true)
+                }
+            }
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .build()

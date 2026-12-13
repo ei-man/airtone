@@ -48,6 +48,7 @@ import com.airtone.ui.capture.captureSourceControls
 import com.airtone.ui.permission.LocalNetworkPermission
 import com.airtone.ui.session.StreamingLaunchHost
 import com.airtone.ui.speakers.SessionErrorCard
+import com.airtone.ui.speakers.SharingStatus
 import com.airtone.ui.speakers.SpeakerControls
 import com.airtone.ui.speakers.SpeakerList
 import com.airtone.ui.speakers.speakerControls
@@ -161,6 +162,7 @@ internal fun SwitchPanelContent(
                 controls = capture,
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 12.dp),
             )
+            SharingStatus(controls, Modifier.padding(horizontal = 16.dp))
             SessionErrorCard(
                 controls = controls,
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),

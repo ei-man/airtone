@@ -26,6 +26,7 @@ after `just e2e` to run them sequentially on one emulator.
 | --- | --- |
 | playback | Discover two speakers, play on one, join in sync, change individual and group levels, remove each, stop |
 | freshInstall (run alone via `just fresh`) | Grant permissions through Android, choose one app in both pickers, hear playback and stop |
+| keepSharing | Stop audio, switch rooms without a prompt, then verify expiry and explicit Stop both require consent again |
 | cancelAndRetry | Cancel Android's sharing prompt, then successfully start and stop |
 | phoneVolume | Mute phone output, route volume keys to the speaker, restore phone volume |
 | background | Keep streaming with the screen off and stop from the notification |

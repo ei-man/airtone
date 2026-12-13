@@ -32,7 +32,7 @@ class SpeakerControls(
     val onRemove: (String) -> Unit,
     val onStop: () -> Unit,
     val onEnterPassword: (Receiver) -> Unit,
-    val onProtocolChange: (String, Protocol) -> Unit,
+    val onProtocolChange: (Receiver, Protocol) -> Unit,
     val dlnaOffsets: Map<String, Int>,
     val onOffsetChange: (String, Int) -> Unit,
     /** Heard at once on a playing speaker, not saved. */
@@ -109,12 +109,18 @@ fun speakerControls(
         onPlay = launch::play,
         onAdd = launch::add,
         onRemove = controller::remove,
-        onStop = controller::stop,
+        onStop = controller::disconnect,
         // While playing, the receiver is joining; after a session failure, starting.
         onEnterPassword = { receiver ->
             launch.promptForPassword(receiver, join = session.isActive)
         },
-        onProtocolChange = { id, protocol -> scope.launch { settings.setReceiverProtocol(id, protocol) } },
+        onProtocolChange = { receiver, protocol ->
+            if (session.statusFor(receiver)?.isLive == true) {
+                controller.switchProtocol(receiver.withProtocol(protocol))
+            } else {
+                scope.launch { settings.setReceiverProtocol(receiver.id, protocol) }
+            }
+        },
         dlnaOffsets = dlnaOffsets,
         onOffsetChange = { id, millis -> scope.launch { settings.setDlnaOffset(id, millis) } },
         onOffsetPreview = controller::previewDlnaOffset,

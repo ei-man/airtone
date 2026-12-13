@@ -32,7 +32,7 @@ if [[ ${1:-} == --all ]]; then
     a=$!
     tools/e2e/emulator.sh --worker 1 "$@" playback switchSource savedGroup &
     b=$!
-    tools/e2e/emulator.sh --worker 2 "$@" cancelAndRetry phoneVolume background &
+    tools/e2e/emulator.sh --worker 2 "$@" cancelAndRetry phoneVolume background keepSharing &
     c=$!
     status=0
     for worker in "$a" "$b" "$c"; do wait "$worker" || status=1; done
@@ -91,7 +91,9 @@ if [[ ${AVD:-} == airtone-29 ]]; then link=net; fi
     -"$link"-tap "$tap" -"$link"-tap-script-up /bin/true -"$link"-tap-script-down /bin/true \
     >"$work/emulator.log" 2>&1 &
 emulator_pid=$!
-until [[ $(adb shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; do
+# Android can report boot complete before svc data can reach the phone service.
+until [[ $(timeout 6 adb shell getprop sys.boot_completed 2>/dev/null) == 1 ]] &&
+    timeout 6 adb shell service check phone 2>/dev/null | grep -q ": found"; do
     if ! kill -0 "$emulator_pid" || (( SECONDS > 240 )); then
         tail -40 "$work/emulator.log" >&2
         exit 1

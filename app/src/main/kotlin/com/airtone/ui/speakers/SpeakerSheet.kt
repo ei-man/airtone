@@ -55,7 +55,6 @@ private enum class Page { MAIN, RENAME, OFFSET }
 @Composable
 internal fun SpeakerSheet(receiver: Receiver, controls: SpeakerControls, onDismiss: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(Page.MAIN) }
-    // A session fixes the protocol, and makes an offset heard as it moves.
     val inSession = controls.session.statusFor(receiver)?.isLive == true
     val savedOffset = receiver.savedValue(controls.dlnaOffsets) ?: 0
     // A swipe away mid-offset leaves the saved value playing, not the trial one.
@@ -139,12 +138,12 @@ internal fun SpeakerSheetMain(
                 selected = receiver.protocol,
                 label = { it.label },
                 tag = { "protocol_${it.name.lowercase()}" },
-                onSelect = { controls.onProtocolChange(receiver.id, it) },
-                enabled = !inSession,
+                onSelect = { controls.onProtocolChange(receiver, it) },
+                enabled = !inSession || controls.session.streamingReceivers.any { it.receiver.sameSpeakerAs(receiver) },
             )
             if (inSession) {
                 Spacer(Modifier.height(6.dp))
-                SheetNote("Stop this speaker to change it.")
+                SheetNote("Changing connection briefly interrupts this speaker.")
             }
         }
     }

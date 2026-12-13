@@ -33,7 +33,7 @@ fun CaptureExplanationSheet(
             R.drawable.ic_line_shield,
             "AirTone **never sees** your screen.",
         )
-        SheetNote("Android asks each time you start.")
+        SheetNote("Android asks when you start a new sharing session.")
         SheetButtons(
             confirm = "Continue",
             onConfirm = { close(onContinue) },

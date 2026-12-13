@@ -58,6 +58,7 @@ import com.airtone.model.SessionState
 import com.airtone.ui.capture.CaptureSourceControls
 import com.airtone.ui.capture.CaptureSourceRow
 import com.airtone.ui.speakers.SessionErrorCard
+import com.airtone.ui.speakers.SharingStatus
 import com.airtone.ui.speakers.SpeakerControls
 import com.airtone.ui.speakers.SpeakerList
 import com.airtone.ui.theme.LocalLook
@@ -100,6 +101,7 @@ fun ReceiverListScreen(
     ) { insets ->
         Column(Modifier.fillMaxSize().padding(insets)) {
             CaptureSourceRow(controls = capture)
+            SharingStatus(controls, Modifier.padding(horizontal = 16.dp))
 
             if (sessionState is SessionState.Failed) {
                 SessionErrorCard(

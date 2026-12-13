@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -70,10 +71,10 @@ fun SourcePickerDialog(
     var query by rememberSaveable { mutableStateOf("") }
     val selectedApps = (selected as? CaptureSource.Apps)?.packages.orEmpty()
     var multiple by rememberSaveable { mutableStateOf(selectedApps.size > 1) }
-    var checked by rememberSaveable { mutableStateOf(ArrayList(selectedApps)) }
+    var checked by rememberSaveable { mutableStateOf(selectedApps.toList()) }
     val choose: (String) -> Unit = { name ->
         if (!multiple) onPick(CaptureSource.Apps(setOf(name)))
-        else checked = ArrayList(checked).apply { if (!remove(name)) add(name) }
+        else checked = if (name in checked) checked - name else checked + name
     }
 
     // Shows the last list at once and swaps in a fresh one, for apps installed since.
@@ -135,7 +136,7 @@ fun SourcePickerDialog(
                                 tinted = true,
                                 title = CaptureSource.ALL_AUDIO_LABEL,
                                 subtitle = "Everything your phone plays",
-                                chosen = selected is CaptureSource.SystemAudio,
+                                chosen = checked.isEmpty() && selected is CaptureSource.SystemAudio,
                                 onClick = { onPick(CaptureSource.SystemAudio) },
                             )
                         }
@@ -241,7 +242,7 @@ private fun SourceRow(
             }
         }
         if (multiple) {
-            androidx.compose.material3.Checkbox(checked = chosen, onCheckedChange = null)
+            Checkbox(checked = chosen, onCheckedChange = null)
         } else if (chosen) {
             Icon(
                 painterResource(R.drawable.ic_line_check),

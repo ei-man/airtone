@@ -9,7 +9,7 @@ from contextlib import nullcontext
 
 import soak
 
-SCENARIOS = ["freshInstall", "playback", "calibration", "savedGroup", "cancelAndRetry", "phoneVolume", "background", "switchSource", "recovery"]
+SCENARIOS = ["keepSharing", "freshInstall", "playback", "calibration", "savedGroup", "cancelAndRetry", "phoneVolume", "background", "switchSource", "recovery"]
 PROMPTS = {
     "first": "Only the first speaker plays",
     "sync": "Both play in sync",
