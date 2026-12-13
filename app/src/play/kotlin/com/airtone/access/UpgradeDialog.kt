@@ -16,13 +16,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.R
 import com.airtone.ui.settings.ActionRow
 import com.airtone.ui.settings.Group
@@ -63,10 +63,10 @@ fun UpgradeRow() {
 internal fun UpgradeDialog(billing: PlayBilling, required: Tier, dismiss: () -> Unit) {
     val activity = LocalActivity.current ?: return
     val scope = rememberCoroutineScope()
-    val shop by billing.shop.collectAsStateWithLifecycle()
+    val shop by billing.shop.collectAsState()
     LaunchedEffect(billing) { billing.refresh(showPrices = true) }
     Dialog(onDismissRequest = dismiss) {
-        UpgradeContent(shop, required, dismiss, restore = { billing.refresh(showPrices = true, restore = true) }) { product, price ->
+        UpgradeContent(shop, required, dismiss, retry = { billing.refresh(showPrices = true) }) { product, price ->
             scope.launch { billing.buy(activity, product, price) }
         }
     }
@@ -77,7 +77,7 @@ internal fun UpgradeContent(
     shop: Shop,
     required: Tier,
     dismiss: () -> Unit,
-    restore: () -> Unit,
+    retry: () -> Unit,
     buy: (Product, String) -> Unit,
 ) {
     val access = LocalAccess.current
@@ -120,8 +120,8 @@ internal fun UpgradeContent(
             }
             if (shop.busy) Text("Checking Google Play…", style = type.bodyMedium)
             shop.message?.let { Text(it, color = colors.primary, style = type.bodyMedium) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = restore, enabled = !shop.busy) { Text("Restore purchases") }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (shop.retryable) TextButton(onClick = retry) { Text("Retry") }
                 TextButton(onClick = dismiss) { Text("Close") }
             }
         }

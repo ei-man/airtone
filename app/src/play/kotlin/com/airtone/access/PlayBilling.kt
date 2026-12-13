@@ -32,6 +32,7 @@ internal data class Shop(
     val prices: Map<Product, String> = emptyMap(),
     val message: String? = null,
     val busy: Boolean = false,
+    val retryable: Boolean = false,
 )
 
 private val Purchase.productIds get() = productsList.map { it.productId }
@@ -74,26 +75,25 @@ internal class PlayBilling(
                 refresh(showPrices = true)
             }
             BillingResponseCode.USER_CANCELED -> refresh(showPrices = true)
-            else -> shop.value = Shop(message = "Google Play couldn’t complete the purchase. Try again.")
+            else -> shop.value = Shop(message = "Google Play couldn’t complete the purchase.", retryable = true)
         }
     }
 
-    fun refresh(showPrices: Boolean = false, restore: Boolean = false) {
+    fun refresh(showPrices: Boolean = false) {
         scope.launch {
             lock.withLock {
-                val loadPrices = showPrices || shop.value.prices.isNotEmpty()
+                val loadPrices = showPrices || shop.subscriptionCount.value > 0
                 if (loadPrices) shop.value = Shop(busy = true)
                 shop.value = checkPlay { catalog ->
                     if (!loadPrices) return@checkPlay Shop()
                     val offers = details(catalog.offers) ?: return@checkPlay null
+                    val incomplete = offers.size < catalog.offers.size
                     val message = when {
-                        catalog.missingBase != null -> "An upgrade is missing its base purchase. Check your Play account and restore before buying."
-                        offers.size < catalog.offers.size -> "Some prices are unavailable. Try again in Google Play."
-                        !restore -> null
-                        catalog.owned == Tier.FREE -> "No purchases found for this Google Play account."
-                        else -> "Restored AirTone ${catalog.owned.label}."
+                        catalog.missingBase != null -> "An upgrade is missing its base purchase. Check your Google Play account before buying."
+                        incomplete -> "Some prices are unavailable."
+                        else -> null
                     }
-                    Shop(offers.mapValues { it.value.price }, message)
+                    Shop(offers.mapValues { it.value.price }, message, retryable = incomplete)
                 }
             }
         }
@@ -105,9 +105,9 @@ internal class PlayBilling(
             if (shop.value.busy || shop.value.prices[product] != price) return
             shop.value = Shop(busy = true)
             shop.value = checkPlay { catalog ->
-                if (product !in catalog.offers) return@checkPlay Shop(message = "Purchases changed. Restore to update prices.")
+                if (product !in catalog.offers) return@checkPlay Shop(message = "Purchases changed. Check the latest prices before buying.", retryable = true)
                 val offer = details(listOf(product))?.get(product) ?: return@checkPlay null
-                if (offer.price != price) return@checkPlay Shop(message = "Price changed. Check the new price before buying.")
+                if (offer.price != price) return@checkPlay Shop(message = "Price changed. Check the new price before buying.", retryable = true)
                 if (activity.isFinishing || activity.isDestroyed) return@checkPlay Shop()
                 val params = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(offer.params)).build()
                 val result = client.launchBillingFlow(activity, params)
@@ -139,7 +139,7 @@ internal class PlayBilling(
             }
         }
         if (awaitingAcknowledgement) retryAcknowledgement()
-        return result ?: Shop(message = "Can’t reach Google Play. Check your connection and try again.")
+        return result ?: Shop(message = "Can’t reach Google Play. Check your connection.", retryable = true)
     }
 
     private suspend fun acknowledge(purchases: List<Purchase>): Boolean {
