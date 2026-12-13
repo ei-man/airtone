@@ -50,7 +50,7 @@ import com.airtone.capture.InstalledApps
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
- * Everything the phone plays, or one app: [recent] and the music players are
+ * Everything the phone plays, or selected apps: [recent] and the music players are
  * suggested above the full list. Matched by its labels in tests: a `testTag`
  * does not reach into a Dialog's own window.
  *
@@ -60,7 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 fun SourcePickerDialog(
     selected: CaptureSource?,
-    recent: String?,
+    recent: Set<String>,
     asksConsent: Boolean,
     onPick: (CaptureSource) -> Unit,
     onDismiss: () -> Unit,
@@ -68,7 +68,13 @@ fun SourcePickerDialog(
     val context = LocalContext.current
     val apps by InstalledApps.apps.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    val selectedApp = (selected as? CaptureSource.App)?.packageName
+    val selectedApps = (selected as? CaptureSource.Apps)?.packages.orEmpty()
+    var multiple by rememberSaveable { mutableStateOf(selectedApps.size > 1) }
+    var checked by rememberSaveable { mutableStateOf(ArrayList(selectedApps)) }
+    val choose: (String) -> Unit = { name ->
+        if (!multiple) onPick(CaptureSource.Apps(setOf(name)))
+        else checked = ArrayList(checked).apply { if (!remove(name)) add(name) }
+    }
 
     // Shows the last list at once and swaps in a fresh one, for apps installed since.
     LaunchedEffect(Unit) { InstalledApps.refresh(context) }
@@ -118,7 +124,7 @@ fun SourcePickerDialog(
                 }
                 val suggested = remember(loaded, recent) {
                     loaded.orEmpty().let { all ->
-                        (all.filter { it.packageName == recent } + all.filter { it.music }).distinct().take(5)
+                        (all.filter { it.packageName in recent } + all.filter { it.music }).distinct().take(5)
                     }
                 }
                 LazyColumn(Modifier.weight(1f)) {
@@ -136,7 +142,7 @@ fun SourcePickerDialog(
                         if (suggested.isNotEmpty()) {
                             item { Heading("Suggested apps") }
                             items(suggested, key = { "suggested/${it.packageName}" }) { app ->
-                                AppRow(app, chosen = app.packageName == selectedApp, onPick = onPick)
+                                AppRow(app, app.packageName in checked, multiple, choose)
                             }
                         }
                         if (matches != null) item { Heading("All apps") }
@@ -149,7 +155,7 @@ fun SourcePickerDialog(
                         }
                     } else {
                         items(matches, key = { it.packageName }) { app ->
-                            AppRow(app, chosen = app.packageName == selectedApp, onPick = onPick)
+                            AppRow(app, app.packageName in checked, multiple, choose)
                         }
                     }
                 }
@@ -158,7 +164,17 @@ fun SourcePickerDialog(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.End,
                 ) {
+                    if (!multiple) {
+                        TextButton(onClick = { multiple = true }) { Text("Select multiple") }
+                    }
                     TextButton(onClick = onDismiss) { Text("Cancel") }
+                    if (multiple) {
+                        val available = checked.filterTo(mutableSetOf()) { name -> loaded?.any { it.packageName == name } == true }
+                        TextButton(
+                            enabled = available.isNotEmpty(),
+                            onClick = { onPick(CaptureSource.Apps(available)) },
+                        ) { Text("Apply (${available.size})") }
+                    }
                 }
             }
         }
@@ -177,14 +193,15 @@ private fun Heading(text: String) {
 }
 
 @Composable
-private fun AppRow(app: InstalledApp, chosen: Boolean, onPick: (CaptureSource) -> Unit) {
+private fun AppRow(app: InstalledApp, chosen: Boolean, multiple: Boolean, choose: (String) -> Unit) {
     SourceRow(
         icon = remember(app.icon) { BitmapPainter(app.icon) },
         tinted = false,
         title = app.label,
         subtitle = null,
         chosen = chosen,
-        onClick = { onPick(CaptureSource.App(app.packageName)) },
+        multiple = multiple,
+        onClick = { choose(app.packageName) },
     )
 }
 
@@ -195,13 +212,14 @@ private fun SourceRow(
     title: String,
     subtitle: String?,
     chosen: Boolean,
+    multiple: Boolean = false,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .selectable(selected = chosen, role = Role.RadioButton, onClick = onClick)
+            .selectable(selected = chosen, role = if (multiple) Role.Checkbox else Role.RadioButton, onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -222,7 +240,9 @@ private fun SourceRow(
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
         }
-        if (chosen) {
+        if (multiple) {
+            androidx.compose.material3.Checkbox(checked = chosen, onCheckedChange = null)
+        } else if (chosen) {
             Icon(
                 painterResource(R.drawable.ic_line_check),
                 contentDescription = null,

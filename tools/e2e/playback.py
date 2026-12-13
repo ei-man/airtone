@@ -9,7 +9,7 @@ from contextlib import nullcontext
 
 import soak
 
-SCENARIOS = ["playback", "calibration", "savedGroup", "cancelAndRetry", "phoneVolume", "background", "switchSource", "recovery"]
+SCENARIOS = ["freshInstall", "playback", "calibration", "savedGroup", "cancelAndRetry", "phoneVolume", "background", "switchSource", "recovery"]
 PROMPTS = {
     "first": "Only the first speaker plays",
     "sync": "Both play in sync",
@@ -42,6 +42,7 @@ def run(test, server, names, verify, pair):
     for pitch in (["low", "high"] if test == "switchSource" else ["low"]):
         adb("shell", "am", "start", "-W", "-n", f"com.airtone.music.{pitch}/com.airtone.test.TestMusic")
     command = ["adb", "-s", args.serial, "shell", "am", "instrument", "-w",
+               "-e", "scenario", test,
                "-e", "soakSeconds", str(args.soak),
                "-e", "receiverPort", str(server.getsockname()[1]),
                "-e", "physical", str(bool(args.speakers)).lower(),

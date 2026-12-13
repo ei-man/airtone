@@ -1,4 +1,4 @@
-AirTone 1.0 lets you stream audio from one app or all supported apps to AirPlay and DLNA speakers.
+AirTone 1.0 lets you stream audio from selected apps or all supported apps to AirPlay and DLNA speakers.
 
 • Play in several rooms and save speaker groups.
 • Set volumes before connecting, then adjust each room or the whole group.

@@ -124,7 +124,8 @@ fun ReceiverListScreen(
                     is DiscoveryUiState.Failed -> CenteredMessage(state.message)
 
                     is DiscoveryUiState.Receivers -> if (
-                        state.receivers.isEmpty() && sessionState.receivers.isEmpty() && controls.groups.isEmpty()
+                        state.receivers.isEmpty() && sessionState.receivers.isEmpty() && controls.groups.isEmpty() &&
+                            controls.hidden.isEmpty()
                     ) {
                         EmptyState()
                     } else {

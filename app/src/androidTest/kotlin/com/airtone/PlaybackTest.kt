@@ -32,11 +32,31 @@ class PlaybackTest {
         first = names[0]
         second = names[1]
         device.executeShellCommand("am start -W -n com.airtone/.MainActivity")
+        if (args.getString("scenario") == "freshInstall") {
+            for (permission in listOf("local_network", "microphone", "notifications")) {
+                tap(By.res("allow_$permission"))
+                val allow = if (permission == "microphone") "permission_allow_foreground_only_button" else "permission_allow_button"
+                tap(By.res("com.android.permissioncontroller", allow))
+            }
+        }
         find(By.desc("Start playing to $first"), 30_000)
         find(By.desc("Start playing to $second"), 30_000)
         for (speaker in listOf(first, second)) {
             volume(speaker, if (physical) .21 else .55)
         }
+    }
+
+    @Test fun freshInstall() {
+        tap(By.res("capture_source"))
+        tap(By.text("A Test low"))
+        tap(By.desc("Start playing to $first"))
+        tap(By.text("Continue"))
+        find(By.text("Share one app"))
+        tap(By.text("Next"))
+        tap(By.text("A Test low"))
+        receiver("first")
+        device.executeShellCommand("am start -W -n com.airtone/.MainActivity")
+        stop(first)
     }
 
     @Test fun playback() {
@@ -81,6 +101,12 @@ class PlaybackTest {
         tap(By.text("Rename"))
         find(By.clazz("android.widget.EditText")).text = renamed
         tap(By.text("Save"))
+        tap(By.desc("Settings for $second"))
+        tap(By.text("Hide speaker"))
+        find(By.text("Missing $second"))
+        tap(By.text("Hidden (1)"))
+        tap(By.text("Unhide"))
+        find(By.desc("Start playing to $second"))
         tap(By.text("Play to $renamed"))
         grantCapture()
         find(By.res("stop_all"))
@@ -143,11 +169,20 @@ class PlaybackTest {
     @Test fun switchSource() {
         connect()
         receiver("bothSources")
-        for ((label, sound) in listOf("A Test low" to "low", "A Test high" to "high", "All audio" to "bothSources")) {
+        for ((label, sound) in listOf("A Test low" to "low", "A Test high" to "high")) {
             tap(By.res("capture_source"))
             tap(By.text(label))
             receiver(sound)
         }
+        tap(By.res("capture_source"))
+        tap(By.text("Select multiple"))
+        tap(By.text("A Test low"))
+        tap(By.text("Apply (2)"))
+        find(By.text("2 apps"))
+        receiver("bothSources")
+        tap(By.res("capture_source"))
+        tap(By.text("All audio"))
+        receiver("bothSources")
         stop(first)
     }
 

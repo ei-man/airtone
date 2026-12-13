@@ -23,17 +23,18 @@ object SystemAudioCapture {
 
     const val CHANNELS = 2
 
-    /** [matchUid] scopes capture to one app; null takes the whole mix. */
+    /** [matchUids] scopes capture to selected apps; null takes the whole mix. */
     @SuppressLint("MissingPermission") // RECORD_AUDIO is checked before the service starts.
-    fun create(projection: MediaProjection, sampleRate: Int, matchUid: Int? = null): AudioRecord {
+    fun create(projection: MediaProjection, sampleRate: Int, matchUids: Set<Int>? = null): AudioRecord {
         val captureConfig = AudioPlaybackCaptureConfiguration.Builder(projection)
             .apply {
-                if (matchUid == null) {
+                if (matchUids == null) {
                     addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                     addMatchingUsage(AudioAttributes.USAGE_GAME)
                     addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
                 } else {
-                    addMatchingUid(matchUid)
+                    require(matchUids.isNotEmpty())
+                    matchUids.forEach { addMatchingUid(it) }
                 }
             }
             .build()

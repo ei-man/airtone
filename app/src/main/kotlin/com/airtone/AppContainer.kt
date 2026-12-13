@@ -61,8 +61,11 @@ class AppContainer(context: Context) {
                     merged.receivers,
                     settings.receiverProtocols,
                     settings.receiverNicknames,
-                ) { receivers, protocols, nicknames ->
+                    settings.hiddenSpeakers,
+                ) { receivers, protocols, nicknames, hidden ->
+                    val hiddenIds = hidden.keys + hidden.values.mapNotNull { it.udn }
                     receivers
+                        .filterNot { it.id in hiddenIds || it.dlna?.udn in hiddenIds }
                         .map { receiver ->
                             receiver.withProtocol(receiver.savedValue(protocols))
                                 .withNickname(receiver.savedValue(nicknames)?.ifBlank { null })

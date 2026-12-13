@@ -103,28 +103,20 @@ class AirToneSettings(context: Context) {
 
     /** Only the package name: the label goes stale on a rename or language change. */
     val captureChoice: Flow<CaptureChoice> = store.data.map { preferences ->
-        val app = preferences[CAPTURE_APP]
-        val source = app?.takeIf { preferences[CAPTURE_SOURCE] == SOURCE_APP }?.let { CaptureSource.App(it) }
-        CaptureChoice(source ?: CaptureSource.SystemAudio, app)
+        val apps = preferences[CAPTURE_APP]?.split(',')?.filter(String::isNotBlank)?.toSet().orEmpty()
+        val source = apps.takeIf { it.isNotEmpty() && preferences[CAPTURE_SOURCE] == SOURCE_APP }?.let { CaptureSource.Apps(it) }
+        CaptureChoice(source ?: CaptureSource.SystemAudio, apps)
     }
 
     suspend fun setCaptureSource(source: CaptureSource) {
         store.edit { preferences ->
             when (source) {
                 CaptureSource.SystemAudio -> preferences[CAPTURE_SOURCE] = SOURCE_SYSTEM
-                is CaptureSource.App -> {
+                is CaptureSource.Apps -> {
                     preferences[CAPTURE_SOURCE] = SOURCE_APP
-                    preferences[CAPTURE_APP] = source.packageName
+                    preferences[CAPTURE_APP] = source.packages.joinToString(",")
                 }
             }
-        }
-    }
-
-    /** Drops an app that is no longer installed, so the picker stops offering it. */
-    suspend fun forgetCaptureApp() {
-        store.edit { preferences ->
-            preferences.remove(CAPTURE_APP)
-            if (preferences[CAPTURE_SOURCE] == SOURCE_APP) preferences.remove(CAPTURE_SOURCE)
         }
     }
 
@@ -202,6 +194,28 @@ class AirToneSettings(context: Context) {
 
     suspend fun markPlayed() {
         store.edit { it[HAS_PLAYED] = true }
+    }
+
+    data class HiddenSpeaker(val name: String, val udn: String?)
+
+    val hiddenSpeakers = store.data.map { preferences ->
+        preferences.receiverValues(HIDDEN_PREFIX) { value ->
+            runCatching {
+                val item = JSONObject(value as String)
+                HiddenSpeaker(item.getString("name"), item.optString("udn").ifEmpty { null })
+            }.getOrNull()
+        }
+    }
+
+    suspend fun hideSpeaker(receiver: Receiver) {
+        store.edit {
+            it[stringPreferencesKey(HIDDEN_PREFIX + receiver.id)] = JSONObject()
+                .put("name", receiver.displayName).put("udn", receiver.dlna?.udn).toString()
+        }
+    }
+
+    suspend fun unhideSpeaker(id: String) {
+        store.edit { it.remove(stringPreferencesKey(HIDDEN_PREFIX + id)) }
     }
 
     data class GroupMember(val id: String, val name: String?)
@@ -336,6 +350,7 @@ class AirToneSettings(context: Context) {
         val CAPTURE_APP = stringPreferencesKey("capture_app")
         val AIRPLAY_VERSION = stringPreferencesKey("airplay_version")
         val HAS_PLAYED = booleanPreferencesKey("has_played")
+        const val HIDDEN_PREFIX = "hidden_speaker."
         const val GROUP_PREFIX = "speaker_group."
         const val VOLUME_PREFIX = "receiver_volume."
         const val PROTOCOL_PREFIX = "receiver_protocol."

@@ -40,6 +40,9 @@ class SpeakerControls(
     val onNicknameChange: (String, String) -> Unit,
     val prolongedSilence: Boolean = false,
     val playClicks: () -> AutoCloseable? = { null },
+    val hidden: Map<String, String> = emptyMap(),
+    val onHide: (Receiver) -> Unit = {},
+    val onUnhide: (String) -> Unit = {},
     val hasPlayed: Boolean = false,
     val groups: Map<String, List<GroupMember>> = emptyMap(),
     val onPlayGroup: (List<Receiver>) -> Unit = {},
@@ -94,6 +97,10 @@ fun speakerControls(
             scope.launch { settings.setScaleGroupVolume(it) }
         },
         hasPlayed = settings.hasPlayed.collectAsStateWithLifecycle(initialValue = true).value,
+        hidden = if (onInspect == null) emptyMap() else settings.hiddenSpeakers
+            .collectAsStateWithLifecycle(initialValue = emptyMap()).value.mapValues { it.value.name },
+        onHide = { receiver -> scope.launch { settings.hideSpeaker(receiver) } },
+        onUnhide = { id -> scope.launch { settings.unhideSpeaker(id) } },
         groups = groups,
         onRenameGroup = { old, name -> scope.launch { settings.renameGroup(old, name) } },
         onPlayGroup = launch::playGroup,

@@ -10,7 +10,7 @@ import com.airtone.audio.SystemAudioCapture
 internal class CaptureSession(
     private val context: Context,
     private val initialSource: CaptureSource,
-    private val create: (sampleRate: Int, uid: Int?) -> AudioRecord,
+    private val create: (sampleRate: Int, uids: Set<Int>?) -> AudioRecord,
 ) {
     constructor(context: Context, projection: MediaProjection, source: CaptureSource) :
         this(context, source, { rate, uid -> SystemAudioCapture.create(projection, rate, uid) })
@@ -41,7 +41,7 @@ internal class CaptureSession(
     }
 
     private fun recordFor(source: CaptureSource): AudioRecord? {
-        val uid = (source as? CaptureSource.App)?.let { it.uidOrNull(context) ?: return null }
+        val uid = (source as? CaptureSource.Apps)?.let { it.uidsOrNull(context) ?: return null }
         val record = runCatching { create(sampleRate, uid) }.getOrNull() ?: return null
         if (record.state == AudioRecord.STATE_INITIALIZED) return record
         record.release()
@@ -49,6 +49,6 @@ internal class CaptureSession(
     }
 
     private fun titleOf(source: CaptureSource): String =
-        (source as? CaptureSource.App)?.let { InstalledApps.labelOf(context, it.packageName) }
+        (source as? CaptureSource.Apps)?.let { it.label(context) }
             ?: CaptureSource.ALL_AUDIO_LABEL
 }

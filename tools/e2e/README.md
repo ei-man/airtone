@@ -2,6 +2,7 @@
 
 ```bash
 just e2e                 # core flow including volume
+just fresh               # fresh Play install and system prompts on Android 17
 just e2e-watch           # keep the lab, Enter to rebuild and rerun
 just e2e --repeat 3      # three fresh sessions
 just e2e recovery        # run one named test
@@ -24,11 +25,12 @@ after `just e2e` to run them sequentially on one emulator.
 | Test | What must happen |
 | --- | --- |
 | playback | Discover two speakers, play on one, join in sync, change individual and group levels, remove each, stop |
+| freshInstall (run alone via `just fresh`) | Grant permissions through Android, choose one app in both pickers, hear playback and stop |
 | cancelAndRetry | Cancel Android's sharing prompt, then successfully start and stop |
 | phoneVolume | Mute phone output, route volume keys to the speaker, restore phone volume |
 | background | Keep streaming with the screen off and stop from the notification |
-| switchSource | Hear two apps, select each alone, return to both |
-| savedGroup | Save the pair, stop, start together with one grant, hear sync and delete the preset |
+| switchSource | Hear two apps, select each alone, select both explicitly and return to all audio |
+| savedGroup | Save the pair, stop, hide and restore a member, start together with one grant, hear sync and delete the preset |
 | calibration (mixed or DLNA) | Hear clicks on both receivers, cancel to restore music and see guidance when the source goes silent |
 | recovery | Keep playing on one speaker during an outage on the other, then regain sync |
 

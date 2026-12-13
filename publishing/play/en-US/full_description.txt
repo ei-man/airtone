@@ -1,7 +1,7 @@
 Play a podcast in the kitchen and take it into the living room. AirTone sends audio from your Android phone to AirPlay and DLNA speakers over your local network. Add a speaker while music is playing or save a group to start several rooms together.
 
 Choose what to play
-Stream all apps that allow audio capture, or select one app to keep other sounds off your speakers. Change the source without disconnecting.
+Stream all apps that allow audio capture, or select one or more apps to keep other sounds off your speakers. Change the source without disconnecting.
 
 Control each room
 Set each speaker’s volume before you connect. Use the group slider to keep the balance between rooms or set every speaker to the same level. Open the speaker list from Android’s Quick Settings.
