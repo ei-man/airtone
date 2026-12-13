@@ -132,12 +132,12 @@ internal fun SpeakerSheetMain(
 
     if (receiver.protocols.size == 1) {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            RowLabel(R.drawable.ic_line_airplay, "Plays over")
+            RowLabel(R.drawable.ic_line_airplay, "Connection")
             ProtocolLabel(receiver)
         }
     } else {
         Column(Modifier.padding(vertical = 10.dp)) {
-            RowLabel(R.drawable.ic_line_airplay, "Plays over")
+            RowLabel(R.drawable.ic_line_airplay, "Connection")
             Spacer(Modifier.height(8.dp))
             Segments(
                 options = receiver.protocols.toList(),

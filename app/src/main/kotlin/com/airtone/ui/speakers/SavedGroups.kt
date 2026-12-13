@@ -11,7 +11,7 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,7 +54,7 @@ internal fun SavedGroup(name: String, members: List<GroupMember>, receivers: Lis
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            FilledTonalButton(
+            Button(
                 onClick = { controls.onPlayGroup(targets) },
                 enabled = reason == null,
                 modifier = Modifier.fillMaxWidth(),
