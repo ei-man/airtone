@@ -1,13 +1,13 @@
 # AirTone privacy policy
 
-Effective 12 December 2026.
+Effective 13 December 2026.
 
 ## In short
 
-- No accounts, no servers, no analytics, no ads, no crash reporting. Nothing is sent to the developer or anyone else.
+- AirTone has no accounts, analytics, ads or automatic crash reporting. AirTone does not send your audio or usage data to the developer.
 - Audio goes only to the speakers you pick on your own network, and is never saved. The microphone is never used, whatever Android's permission screen calls it.
 - Android's screen-sharing permission is only how AirTone gets the audio. Nothing on your screen is captured.
-- Your settings, app list, speaker passwords (encrypted) and the diagnostic log stay on your phone. Passwords and the log are left out of backups.
+- AirTone stores settings locally. Android may back them up. Encrypted speaker passwords and diagnostic logs are excluded from backups.
 
 The details follow.
 
@@ -15,7 +15,7 @@ The details follow.
 
 - **The audio your apps play.** AirTone records what your apps are playing and sends it, over your local network, to the speakers you choose. It is not saved. Android calls this the microphone permission, but AirTone never records the microphone.
 - **Android's screen-sharing permission.** Android has no separate permission for recording app audio, so AirTone has to ask for screen sharing. It never captures, reads or saves anything on your screen.
-- **Your local network.** AirTone finds speakers on your Wi-Fi and talks only to them. It does not contact anything on the internet.
+- **Your local network.** AirTone finds speakers on your Wi-Fi and talks only to them. An AirPlay speaker that supports text metadata can receive your phone’s name and the name of the audio source, such as the app you selected. Use a network and speakers you trust.
 - **Your list of installed apps.** If you choose to stream a single app, AirTone shows your apps so you can pick one. The list stays on your phone.
 - **Notifications.** AirTone shows a notification while it is streaming, as Android requires.
 
@@ -25,7 +25,7 @@ The details follow.
 - Passwords for speakers that need one (encrypted with a key that never leaves the phone) and one-time prompt flags for this phone. Both are left out of backups.
 - A diagnostic log of connections to your speakers, including their names and network addresses. It holds no audio and no passwords. It never leaves your phone unless you export it yourself from Settings, and it is left out of backups.
 
-Uninstalling AirTone deletes all of it.
+Uninstalling AirTone removes its local app data. Android backups and files you exported are separate.
 
 ## The side-loaded build
 

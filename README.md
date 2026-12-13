@@ -5,8 +5,8 @@ Play your Android phone's audio on AirPlay and DLNA speakers.
 AirTone sends music and other app audio over Wi-Fi to AirPlay 2, AirPlay 1 and UPnP/DLNA speakers. You can play on several speakers together, even across protocols.
 
 <p>
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="30%" alt="Discovered speakers">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="30%" alt="Two speakers playing together">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="30%" alt="Playing to a saved group with individual and group volume controls">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="30%" alt="Saved group ready to play">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="30%" alt="Quick Settings speaker controls">
 </p>
 
@@ -25,14 +25,14 @@ AirTone sends music and other app audio over Wi-Fi to AirPlay 2, AirPlay 1 and U
 - **Preview themes** in Settings → Look → Theme. Try the sliders without changing playback, then tap **Apply**.
 - **Lossless.** ALAC over AirPlay, uncompressed WAV over DLNA.
 - **Quick Settings tile**, to start streaming in two taps without opening the app.
-- **Private.** No accounts, no servers, no tracking. See the [privacy policy](PRIVACY.md).
+- **Private.** Audio stays on your network. No accounts, ads or tracking. See the [privacy policy](PRIVACY.md).
 
 ## Requirements
 
 - Android 10 or newer.
 - Speakers on the same network as the phone.
 
-Android asks for permission to share your screen each time you start. That is the only permission Android offers for recording app audio; AirTone never looks at the screen.
+Android asks to share your screen so AirTone can capture app audio. AirTone never reads the screen or uses the microphone. To move playback between compatible speakers without another prompt, turn on the new speaker before turning off the old one.
 
 ### Not supported
 
@@ -71,7 +71,7 @@ Remove personal information from any log excerpts before sharing them.
 | Volume keys control the speakers even while the app you're streaming is on screen | | ✓, needs an accessibility permission |
 | Skip Android's screen-sharing prompt | | ✓, set up once through adb or [Shizuku](https://shizuku.rikka.app/) |
 
-Google Play's rules don't allow those two extras, so they exist only in the side-loaded build.
+Both builds use the same Android package name. Switching between differently signed builds requires uninstalling first, which removes local settings.
 
 ## Building
 

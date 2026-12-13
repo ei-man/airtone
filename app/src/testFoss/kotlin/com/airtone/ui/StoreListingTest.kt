@@ -40,7 +40,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.airtone.ui.preview.ReceiverListSample
 import com.airtone.ui.preview.SpeakerListCase
 import com.airtone.ui.preview.SwitchPanelSample
+import com.airtone.ui.settings.ThemeBrowser
+import com.airtone.ui.theme.AirToneTheme
 import com.airtone.ui.theme.AppTheme
+import com.airtone.ui.theme.Appearance
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.awt.image.BufferedImage
 import java.io.File
@@ -65,9 +68,8 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-// A Pixel's width at 9:16, which every store takes: a phone's own taller
-// screen is past the 2:1 that Play and IzzyOnDroid allow.
-@Config(sdk = [36], qualifiers = "w411dp-h731dp-420dpi")
+// Exact 9:16 at 3x avoids fractional pixels dropping the image below Play’s 1080 × 1920 target.
+@Config(sdk = [36], qualifiers = "w450dp-h800dp-480dpi")
 class StoreListingTest {
 
     @get:Rule
@@ -77,18 +79,22 @@ class StoreListingTest {
     fun onlyWhenRecording() = assumeTrue(System.getProperty("roborazzi.test.record") == "true")
 
     @Test
-    fun idle() = screenshot("1", SpeakerListCase.IDLE)
+    fun group() = screenshot("1") { ReceiverListSample(SpeakerListCase.GROUP, THEME, savedGroup = true) }
 
     @Test
-    fun playing() = screenshot("2", SpeakerListCase.PLAYING)
+    fun savedGroup() = screenshot("2") { ReceiverListSample(SpeakerListCase.IDLE, THEME, savedGroup = true) }
 
     @Test
-    fun group() = screenshot("3", SpeakerListCase.GROUP)
+    fun playing() = screenshot("3") { ReceiverListSample(SpeakerListCase.PLAYING, AppTheme.NORDIC, dark = false) }
 
     @Test
-    fun panel() {
-        compose.setContent { SwitchPanelSample(SpeakerListCase.GROUP, THEME) }
-        save(compose.onRoot(), "phoneScreenshots/4")
+    fun panel() = screenshot("4") { SwitchPanelSample(SpeakerListCase.GROUP, THEME) }
+
+    @Test
+    fun themes() = screenshot("5") {
+        AirToneTheme(THEME, dark = true) {
+            ThemeBrowser(THEME, Appearance.DARK, emptyList(), {}, {}, {})
+        }
     }
 
     /** 1024 × 500, drawn at twice the size of its dp. */
@@ -102,8 +108,8 @@ class StoreListingTest {
         save(compose.onNodeWithTag("feature"), "featureGraphic")
     }
 
-    private fun screenshot(name: String, case: SpeakerListCase) {
-        compose.setContent { ReceiverListSample(case, THEME) }
+    private fun screenshot(name: String, screen: @Composable () -> Unit) {
+        compose.setContent(screen)
         save(compose.onRoot(), "phoneScreenshots/$name")
     }
 
@@ -118,6 +124,11 @@ class StoreListingTest {
         node.captureRoboImage(drawn.path)
         val rgba = ImageIO.read(drawn)
         drawn.delete()
+        if (name.startsWith("phoneScreenshots/")) {
+            check(rgba.width >= 1080 && rgba.height >= 1920 && rgba.width * 16 == rgba.height * 9) {
+                "$name rendered at ${rgba.width} × ${rgba.height}. Expected a 9:16 portrait at least 1080 × 1920."
+            }
+        }
         val rgb = BufferedImage(rgba.width, rgba.height, BufferedImage.TYPE_INT_RGB)
         rgb.createGraphics().apply { drawImage(rgba, 0, 0, null); dispose() }
         if (!file.exists() || !rgb.samePixelsAs(ImageIO.read(file))) ImageIO.write(rgb, "png", file)
@@ -204,7 +215,7 @@ private fun Phone(modifier: Modifier) {
                     scaleY = scale
                     transformOrigin = TransformOrigin(0f, 0f)
                 },
-        ) { ReceiverListSample(SpeakerListCase.GROUP, AppTheme.FOREST_GLOW) }
+        ) { ReceiverListSample(SpeakerListCase.GROUP, AppTheme.FOREST_GLOW, savedGroup = true) }
     }
 }
 
