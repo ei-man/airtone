@@ -55,8 +55,6 @@ import com.airtone.model.Receiver
 import com.airtone.model.ReconnectWindow
 import com.airtone.ui.DetailScreen
 import com.airtone.ui.Segments
-import com.airtone.ui.speakers.SpeakerControls
-import com.airtone.ui.speakers.VolumeMode
 import com.airtone.ui.switcher.SwitchTileService
 import com.airtone.ui.switcher.TileAddedDialog
 import com.airtone.ui.theme.LocalLook
@@ -73,7 +71,6 @@ fun SettingsScreen(
     onLicences: () -> Unit,
     onPrivacy: () -> Unit,
     speakers: List<Receiver>,
-    controls: SpeakerControls,
 ) {
     val context = LocalContext.current
     val container = (context.applicationContext as AirToneApplication).container
@@ -159,10 +156,6 @@ fun SettingsScreen(
                     tag = "setting_volume_buttons",
                     onClick = { dialog = SettingsDialog.VOLUME_KEYS },
                 )
-                Divider()
-                SettingRow(icon = R.drawable.ic_line_vol, title = "Group volume") {
-                    VolumeMode(controls.scaleVolume, controls.onScaleVolumeChange)
-                }
                 Divider()
                 val custom = reconnectWindow !in ReconnectWindow.PRESETS
                 SettingRow(

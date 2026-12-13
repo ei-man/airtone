@@ -123,11 +123,6 @@ internal fun SpeakerSheetMain(
 ) {
     SheetHeading(receiver.kind.iconRes, receiver.displayName)
 
-    if (!inSession && receiver.isSupported) {
-        RowLabel(R.drawable.ic_line_vol, "Volume")
-        SpeakerVolume(receiver, controls, active = false)
-    }
-
     PageRow(R.drawable.ic_line_edit, "Rename", null, onRename, Modifier.testTag("speaker_rename"))
 
     if (receiver.protocols.size == 1) {

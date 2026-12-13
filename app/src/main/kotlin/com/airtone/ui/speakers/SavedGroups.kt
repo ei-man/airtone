@@ -28,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import com.airtone.model.Receiver
 import com.airtone.settings.AirToneSettings.GroupMember
-import com.airtone.ui.Segments
 
 private fun GroupMember.resolve(receivers: List<Receiver>): Receiver? =
     receivers.firstOrNull { it.id == id } ?: receivers.firstOrNull { it.dlna?.udn == id }
@@ -70,10 +69,11 @@ internal fun SavedGroup(name: String, members: List<GroupMember>, receivers: Lis
     }
 }
 
-private enum class GroupAction { RENAME, DELETE, VOLUME, UPDATE }
+private enum class GroupAction { RENAME, DELETE, UPDATE }
 
 @Composable
 internal fun GroupMenu(name: String?, controls: SpeakerControls, playing: List<Receiver> = emptyList()) {
+    if (name == null && (controls.groups.isEmpty() || playing.size != controls.session.streamingReceivers.size)) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     var action by rememberSaveable { mutableStateOf<GroupAction?>(null) }
     val dismiss = { action = null }
@@ -86,13 +86,9 @@ internal fun GroupMenu(name: String?, controls: SpeakerControls, playing: List<R
                 expanded = false
                 action = next
             }
-            if (playing.isNotEmpty()) {
-                DropdownMenuItem(text = { Text("Group volume") }, onClick = { select(GroupAction.VOLUME) })
-                if (name == null && controls.groups.isNotEmpty() && playing.size == controls.session.streamingReceivers.size) {
-                    DropdownMenuItem(text = { Text("Update saved group") }, onClick = { select(GroupAction.UPDATE) })
-                }
-            }
-            if (name != null) {
+            if (name == null) {
+                DropdownMenuItem(text = { Text("Update saved group") }, onClick = { select(GroupAction.UPDATE) })
+            } else {
                 DropdownMenuItem(text = { Text("Rename") }, onClick = { select(GroupAction.RENAME) })
                 DropdownMenuItem(text = { Text("Delete") }, onClick = { select(GroupAction.DELETE) })
             }
@@ -108,12 +104,6 @@ internal fun GroupMenu(name: String?, controls: SpeakerControls, playing: List<R
             text = { Text("Your speakers and their settings will stay.") },
             confirmButton = { TextButton(onClick = { dismiss(); controls.onDeleteGroup(name) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
-        )
-        GroupAction.VOLUME -> AlertDialog(
-            onDismissRequest = dismiss,
-            title = { Text("Group volume") },
-            text = { VolumeMode(controls.scaleVolume, controls.onScaleVolumeChange) },
-            confirmButton = { TextButton(onClick = dismiss) { Text("Done") } },
         )
         GroupAction.UPDATE -> UpdateGroup(playing, controls, dismiss)
         null -> Unit
@@ -144,17 +134,6 @@ private fun UpdateGroup(playing: List<Receiver>, controls: SpeakerControls, dism
             ) { Text("Update") }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-internal fun VolumeMode(scale: Boolean, onSelect: (Boolean) -> Unit) {
-    Segments(
-        options = listOf(true, false),
-        selected = scale,
-        label = { if (it) "Keep balance" else "Same level" },
-        tag = { if (it) "volume_keep_balance" else "volume_same_level" },
-        onSelect = onSelect,
     )
 }
 

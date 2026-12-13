@@ -20,8 +20,8 @@ AirTone sends music and other app audio over Wi-Fi to AirPlay 2, AirPlay 1 and U
 ## Features
 
 - **Choose the source.** Stream all apps that allow audio capture, or pick just one.
-- **Several speakers at once**, kept in step on one shared clock, with a volume slider for each. Tap **Save group** while playing to start the same speakers together next time. Use the group menu to rename it or adjust how the group slider works. After changing speakers, choose **Update saved group** in the group menu.
-- **Set the volume before connecting** from the speaker’s three-dot menu.
+- **Several speakers at once**, kept in step on one shared clock, with a volume slider for each. Tap **Save group** while playing to start the same speakers together next time. Use the group menu to rename it. Tap **Keep balance** or **Same level** under the group name to change how the group slider works. After changing speakers, choose **Update saved group** in the group menu.
+- **Set the volume before connecting** with each speaker’s slider on the main screen.
 - **Preview themes** in Settings → Look → Theme. Try the sliders without changing playback, then tap **Apply**.
 - **Lossless.** ALAC over AirPlay, uncompressed WAV over DLNA.
 - **Quick Settings tile**, to start streaming in two taps without opening the app.
