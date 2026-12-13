@@ -7,23 +7,17 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -41,9 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -52,7 +43,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,15 +51,15 @@ import com.airtone.R
 import com.airtone.capture.ConsentShortcut
 import com.airtone.model.AirPlayVersion
 import com.airtone.model.BufferDepth
+import com.airtone.model.Receiver
 import com.airtone.model.ReconnectWindow
 import com.airtone.ui.DetailScreen
+import com.airtone.ui.Segments
+import com.airtone.ui.speakers.SpeakerControls
+import com.airtone.ui.speakers.VolumeMode
 import com.airtone.ui.switcher.SwitchTileService
 import com.airtone.ui.switcher.TileAddedDialog
-import com.airtone.ui.Segments
-import com.airtone.ui.theme.AppTheme
-import com.airtone.ui.theme.Appearance
 import com.airtone.ui.theme.LocalLook
-import com.airtone.ui.theme.look
 import com.airtone.ui.theme.lookSwitchColors
 import java.time.Instant
 import java.time.ZoneId
@@ -78,7 +68,13 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> Unit) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onLicences: () -> Unit,
+    onPrivacy: () -> Unit,
+    speakers: List<Receiver>,
+    controls: SpeakerControls,
+) {
     val context = LocalContext.current
     val container = (context.applicationContext as AirToneApplication).container
     val settings = container.settings
@@ -109,29 +105,39 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
         if (uri != null) container.exportLog(uri)
     }
 
+    var browsing by rememberSaveable { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    if (browsing) {
+        ThemeBrowser(
+            current = theme,
+            appearance = appearance,
+            speakers = speakers,
+            onAppearance = { scope.launch { settings.setAppearance(it) } },
+            onApply = {
+                scope.launch { settings.setTheme(it) }
+                browsing = false
+            },
+            onBack = { browsing = false },
+        )
+        return
+    }
+
     DetailScreen("Settings", onBack) { insets ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(insets)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
         ) {
             Group("Look") {
-                ThemePicker(
-                    current = theme,
-                    dark = LocalLook.current.dark,
-                    onSelect = { scope.launch { settings.setTheme(it) } },
+                ActionRow(
+                    icon = R.drawable.ic_line_eye,
+                    title = "Theme",
+                    description = "${theme.label} · ${appearance.label}",
+                    tag = "setting_theme",
+                    onClick = { browsing = true },
                 )
-                SettingRow(icon = R.drawable.ic_line_eye, title = "Light or dark") {
-                    Segments(
-                        options = Appearance.entries,
-                        selected = appearance,
-                        label = { it.label },
-                        tag = { "setting_appearance_${it.name.lowercase()}" },
-                        onSelect = { scope.launch { settings.setAppearance(it) } },
-                    )
-                }
             }
 
             Group("Playback") {
@@ -153,21 +159,9 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                     tag = "setting_volume_buttons",
                     onClick = { dialog = SettingsDialog.VOLUME_KEYS },
                 )
-                if (!tileInShade) {
-                    Divider()
-                    ActionRow(
-                        icon = R.drawable.ic_line_tile,
-                        title = "Add the speaker tile to Quick Settings",
-                        description = "Start streaming in two taps, without opening the app.",
-                        tag = "setting_add_tile",
-                        onClick = {
-                            SwitchTileService.requestAdd(
-                                context,
-                                onAdded = { dialog = SettingsDialog.TILE_ADDED },
-                                onByHand = { dialog = SettingsDialog.ADD_TILE_BY_HAND },
-                            )
-                        },
-                    )
+                Divider()
+                SettingRow(icon = R.drawable.ic_line_vol, title = "Group volume") {
+                    VolumeMode(controls.scaleVolume, controls.onScaleVolumeChange)
                 }
                 Divider()
                 val custom = reconnectWindow !in ReconnectWindow.PRESETS
@@ -195,6 +189,79 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                             .testTag("reconnect_custom"),
                     )
                 }
+            }
+
+            if (!tileInShade || ConsentShortcut.isSupported) {
+                Group("Shortcuts") {
+                    if (!tileInShade) {
+                        ActionRow(
+                            icon = R.drawable.ic_line_tile,
+                            title = "Add the speaker tile to Quick Settings",
+                            description = "Start streaming in two taps, without opening the app.",
+                            tag = "setting_add_tile",
+                            onClick = {
+                                SwitchTileService.requestAdd(
+                                    context,
+                                    onAdded = { dialog = SettingsDialog.TILE_ADDED },
+                                    onByHand = { dialog = SettingsDialog.ADD_TILE_BY_HAND },
+                                )
+                            },
+                        )
+                    }
+                    if (ConsentShortcut.isSupported) {
+                        if (!tileInShade) Divider()
+                        ConsentShortcutRow()
+                    }
+                }
+            }
+
+            Group("Advanced") {
+                SwitchRow(
+                    icon = R.drawable.ic_line_flask,
+                    title = "Detailed mode",
+                    description = "Audio formats, speaker details, stream stats and error causes.",
+                    tag = "setting_technical_details",
+                    checked = showTechnicalDetails,
+                    onCheckedChange = { enabled ->
+                        scope.launch { settings.setShowTechnicalDetails(enabled) }
+                    },
+                )
+                Divider()
+                SettingRow(
+                    icon = R.drawable.ic_line_buffer,
+                    title = "Buffer depth",
+                    description = "More rides out weak Wi-Fi. Less makes pause and skip respond sooner.",
+                ) {
+                    Segments(
+                        options = BufferDepth.entries,
+                        selected = bufferDepth,
+                        label = { if (it.millis % 1000 == 0) "${it.millis / 1000} s" else "${it.millis / 1000f} s" },
+                        tag = { "buffer_${it.name.lowercase()}" },
+                        onSelect = { scope.launch { settings.setBufferDepth(it) } },
+                    )
+                }
+                Divider()
+                SettingRow(
+                    icon = R.drawable.ic_line_airplay,
+                    title = "AirPlay version",
+                    description = "Automatic uses AirPlay 2 where a speaker offers it.",
+                ) {
+                    Segments(
+                        options = listOf(AirPlayVersion.AUTOMATIC, AirPlayVersion.AIRPLAY_1),
+                        selected = airPlayVersion,
+                        label = { if (it == AirPlayVersion.AUTOMATIC) "Automatic" else "Always AirPlay 1" },
+                        tag = { if (it == AirPlayVersion.AUTOMATIC) "airplay_automatic" else "airplay_1" },
+                        onSelect = { scope.launch { settings.setAirPlayVersion(it) } },
+                    )
+                }
+                Divider()
+                ActionRow(
+                    icon = R.drawable.ic_line_export,
+                    title = "Export protocol log",
+                    description = "${logSize(protocolLog.sizeBytes)}. For bug reports. Never includes passwords.",
+                    tag = "setting_export_log",
+                    onClick = { exportLauncher.launch(exportFileName()) },
+                )
             }
 
             Group("About") {
@@ -235,59 +302,6 @@ fun SettingsScreen(onBack: () -> Unit, onLicences: () -> Unit, onPrivacy: () -> 
                 )
             }
 
-            Group("Advanced") {
-                SwitchRow(
-                    icon = R.drawable.ic_line_flask,
-                    title = "Detailed mode",
-                    description = "Audio formats, speaker details, stream stats and error causes.",
-                    tag = "setting_technical_details",
-                    checked = showTechnicalDetails,
-                    onCheckedChange = { enabled ->
-                        scope.launch { settings.setShowTechnicalDetails(enabled) }
-                    },
-                )
-                if (ConsentShortcut.isSupported) {
-                    Divider()
-                    ConsentShortcutRow()
-                }
-                Divider()
-                SettingRow(
-                    icon = R.drawable.ic_line_buffer,
-                    title = "Buffer depth",
-                    description = "More rides out weak Wi-Fi. Less makes pause and skip respond sooner.",
-                ) {
-                    Segments(
-                        options = BufferDepth.entries,
-                        selected = bufferDepth,
-                        label = { if (it.millis % 1000 == 0) "${it.millis / 1000} s" else "${it.millis / 1000f} s" },
-                        tag = { "buffer_${it.name.lowercase()}" },
-                        onSelect = { scope.launch { settings.setBufferDepth(it) } },
-                    )
-                }
-                Divider()
-                SettingRow(
-                    icon = R.drawable.ic_line_airplay,
-                    title = "AirPlay version",
-                    description = "Automatic uses AirPlay 2 where a speaker offers it.",
-                ) {
-                    Segments(
-                        options = listOf(AirPlayVersion.AUTOMATIC, AirPlayVersion.AIRPLAY_1),
-                        selected = airPlayVersion,
-                        label = { if (it == AirPlayVersion.AUTOMATIC) "Automatic" else "Always AirPlay 1" },
-                        tag = { if (it == AirPlayVersion.AUTOMATIC) "airplay_automatic" else "airplay_1" },
-                        onSelect = { scope.launch { settings.setAirPlayVersion(it) } },
-                    )
-                }
-                Divider()
-                ActionRow(
-                    icon = R.drawable.ic_line_export,
-                    title = "Export protocol log",
-                    description = "${logSize(protocolLog.sizeBytes)}. For bug reports. Never includes passwords.",
-                    tag = "setting_export_log",
-                    onClick = { exportLauncher.launch(exportFileName()) },
-                )
-            }
-
             val dismiss = { dialog = null }
             when (dialog) {
                 SettingsDialog.VOLUME_KEYS -> VolumeKeyHelpSheet(onDismiss = dismiss)
@@ -320,71 +334,6 @@ private fun exportFileName(): String {
         .withZone(ZoneId.systemDefault())
         .format(Instant.now())
     return "airtone-log-$stamp.txt"
-}
-
-/** Each theme as a miniature: its backdrop, a card, and a playing card. */
-@Composable
-private fun ThemePicker(current: AppTheme, dark: Boolean, onSelect: (AppTheme) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        AppTheme.AVAILABLE.forEach { theme ->
-            val look = theme.look(dark)
-            val selected = theme == current
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.width(72.dp),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .size(width = 64.dp, height = 88.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .drawBehind { look.backdrop.forEach { drawRect(it) } }
-                        .border(
-                            width = if (selected) 3.dp else 1.dp,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                        )
-                        .selectable(selected = selected, role = Role.RadioButton) { onSelect(theme) }
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val shape = RoundedCornerShape(6.dp)
-                    Box(
-                        Modifier.fillMaxWidth().height(28.dp).clip(shape).background(look.activeFill)
-                            .then(look.activeEdge?.let { Modifier.border(1.dp, it, shape) } ?: Modifier),
-                        contentAlignment = Alignment.BottomStart,
-                    ) {
-                        Box(
-                            Modifier.padding(5.dp).fillMaxWidth(0.6f).height(4.dp)
-                                .background(look.sliderFill ?: SolidColor(look.active.primary), CircleShape),
-                        )
-                    }
-                    repeat(2) {
-                        Box(
-                            Modifier.fillMaxWidth().height(14.dp).clip(shape).background(look.card)
-                                .then(look.cardEdge?.let { Modifier.border(1.dp, it, shape) } ?: Modifier),
-                        )
-                    }
-                }
-                Spacer(Modifier.size(4.dp))
-                Text(
-                    text = theme.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
 }
 
 /** A heading and the rows under it, on one card in the theme's style. */

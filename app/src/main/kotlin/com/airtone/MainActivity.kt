@@ -3,10 +3,10 @@ package com.airtone
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
-import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -114,6 +114,8 @@ private fun AirToneApp(
             top == Destination.Licences -> LicencesScreen(onBack = ::back)
             top == Destination.Privacy -> PrivacyPolicyScreen(onBack = ::back)
             top == Destination.Settings -> SettingsScreen(
+                speakers = discovered,
+                controls = controls,
                 onBack = ::back,
                 onLicences = { open(Destination.Licences) },
                 onPrivacy = { open(Destination.Privacy) },
