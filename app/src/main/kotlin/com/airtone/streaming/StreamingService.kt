@@ -67,7 +67,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class StreamingService : Service() {
 
+    private var projection: MediaProjection? = null
     private var session: Session? = null
+    private val notification by lazy { StreamingNotification(this) }
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -98,10 +100,8 @@ class StreamingService : Service() {
     }
 
     override fun onDestroy() {
-        // Only when destroyed with a session still up, which bypassed stop().
-        session?.let {
-            it.release()
-            session = null
+        if (projection != null) {
+            releaseProjection()
             controller.update(SessionState.Idle)
         }
         super.onDestroy()
@@ -110,7 +110,6 @@ class StreamingService : Service() {
     private fun start() {
         // The projection is only handed to a foreground service, and stopping a
         // foreground-started service before startForeground() crashes.
-        val notification = StreamingNotification(this)
         notification.createChannel()
         startForeground(StreamingNotification.NOTIFICATION_ID, notification.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
 
@@ -122,67 +121,48 @@ class StreamingService : Service() {
         }
         // A new MediaProjection revokes the old one, whose AudioRecord then
         // fails every read: release the previous session first.
-        session?.release()
-        session = null
-
-        val firstReceiver = request.receivers.firstOrNull() ?: run {
-            stop(SessionState.Idle)
-            return
-        }
-        var projection: MediaProjection? = null
-        var initialRecord: AudioRecord? = null
-        var created: Session? = null
-        var projectionStoppedEarly = false
-        session = try {
-            val app = request.source as? CaptureSource.Apps
-            if (app != null && app.uidsOrNull(this) == null) {
-                throw CannotStart("The app you chose to stream is no longer installed")
-            }
-            projection = getSystemService(MediaProjectionManager::class.java)
+        releaseProjection()
+        try {
+            val grant = getSystemService(MediaProjectionManager::class.java)
                 .getMediaProjection(request.resultCode, request.resultData)
-                ?: throw CannotStart("Not started: Android's recording prompt was declined.")
-            // Required before creating AudioRecord, and how a revoke is heard.
-            projection.registerCallback(
-                object : MediaProjection.Callback() {
-                    override fun onStop() {
-                        val owner = created
-                        if (owner == null) {
-                            projectionStoppedEarly = true
-                            return
-                        }
-                        whileCurrent(owner) {
-                            Log.i(TAG, "media projection revoked")
-                            stop(SessionState.Idle)
-                        }
-                    }
-                },
-                main,
-            )
-
-            val capture = CaptureSession(this, projection, request.source)
-            initialRecord = capture.initialRecord()
-                ?: throw CannotStart("Could not start audio capture")
-
-            Session(request, projection, initialRecord, capture, notification).also { session ->
-                created = session
-                if (projectionStoppedEarly) {
-                    throw CannotStart("Not started: Android stopped screen recording.")
+                ?: throw CannotStart("Android declined screen sharing.")
+            projection = grant
+            grant.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    if (projection === grant) stop(SessionState.Idle)
                 }
-            }
+            }, main)
+            play(grant, request.receivers, request.source)
         } catch (e: Exception) {
-            created?.release() ?: run {
-                initialRecord?.let { runCatching { it.stop() }; runCatching { it.release() } }
-                projection?.let { runCatching { it.stop() } }
-            }
             Log.e(TAG, "could not start", e)
-            stop(failure(firstReceiver, e))
-            return
+            stop(failure(request.receivers.first(), e))
         }
     }
 
-    private fun stop(finalState: SessionState) {
+    private fun play(grant: MediaProjection, receivers: List<Receiver>, source: CaptureSource) {
+        if (source is CaptureSource.Apps && source.uidsOrNull(this) == null) {
+            throw CannotStart("A selected app is no longer installed. Choose another audio source.")
+        }
+        val capture = CaptureSession(this, grant, source)
+        val record = capture.initialRecord() ?: throw CannotStart("Could not start audio capture")
+        try {
+            session = Session(receivers, record, capture)
+        } catch (e: Exception) {
+            runCatching { record.release() }
+            throw e
+        }
+    }
+
+    private fun releaseProjection() {
         session?.release()
         session = null
+        val grant = projection
+        projection = null
+        runCatching { grant?.stop() }
+    }
+
+    private fun stop(finalState: SessionState) {
+        releaseProjection()
         controller.update(finalState)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -195,11 +175,9 @@ class StreamingService : Service() {
 
     /** Everything one session owns. Built and released on the main thread. */
     private inner class Session(
-        request: StreamingController.StartRequest,
-        private val projection: MediaProjection,
+        receivers: List<Receiver>,
         initialRecord: AudioRecord,
         private val capture: CaptureSession,
-        private val notification: StreamingNotification,
     ) : StreamingController.LiveSession {
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -215,7 +193,7 @@ class StreamingService : Service() {
             .apply { setReferenceCounted(false) }
 
         // The first speaker sets the sample rate for the whole group.
-        private val first = request.receivers.first()
+        private val first = receivers.first()
         private val group: SinkGroup
         private val streamer: AudioStreamer
         private val factory: ReceiverSessionFactory
@@ -307,7 +285,7 @@ class StreamingService : Service() {
                 stolenKeys.setSilencing(settings.currentSilenceThisPhone())
                 scope.launch { settings.silenceThisPhone.collect(stolenKeys::setSilencing) }
                 scope.launch { settings.receiverNicknames.collect(speakers::updateNicknames) }
-                request.receivers.forEach(speakers::add)
+                receivers.forEach(speakers::add)
                 publishWhileRunning()
                 scope.launch { discovery.watch(speakers) }
                 network.start()
@@ -407,7 +385,6 @@ class StreamingService : Service() {
             // The DLNA sessions stop their renderers before the stream goes.
             speakers.close(factory::close)
             streamer.stop()
-            runCatching { projection.stop() }
             if (wifiLock.isHeld) runCatching { wifiLock.release() }
             if (wakeLock.isHeld) runCatching { wakeLock.release() }
         }

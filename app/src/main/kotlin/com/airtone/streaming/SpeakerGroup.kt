@@ -232,6 +232,10 @@ class SpeakerGroup(
         val existing = speakers[receiver.id]
         if (existing != null && existing.stage !is Stage.Failed) return
 
+        startSpeaker(receiver)
+    }
+
+    private fun startSpeaker(receiver: Receiver) {
         val speaker = Speaker(receiver)
         // Same key: a retried speaker keeps its place in the list.
         speakers[receiver.id] = speaker
@@ -270,7 +274,7 @@ class SpeakerGroup(
     }
 
     private suspend fun Speaker.live() {
-        var active = try {
+        val initial = try {
             handshake(receiver)
         } catch (e: CancellationException) {
             throw e
@@ -278,6 +282,11 @@ class SpeakerGroup(
             fail(explain(receiver, e))
             return
         }
+        monitor(initial)
+    }
+
+    private suspend fun Speaker.monitor(initial: State.Playing) {
+        var active = initial
         while (true) {
             val cause = active.lost.await()
             if (cause is ReceiverHungUpException) {
