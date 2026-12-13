@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
@@ -69,12 +69,13 @@ fun SourcePickerDialog(
     val context = LocalContext.current
     val apps by InstalledApps.apps.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    val selectedApps = (selected as? CaptureSource.Apps)?.packages.orEmpty()
-    var multiple by rememberSaveable { mutableStateOf(selectedApps.size > 1) }
-    var checked by rememberSaveable { mutableStateOf(selectedApps.toList()) }
+    // Clearing the last app must never silently widen capture to all audio.
+    var selection by rememberSaveable {
+        mutableStateOf((selected as? CaptureSource.Apps)?.packages?.toList())
+    }
+    val checked = selection.orEmpty()
     val choose: (String) -> Unit = { name ->
-        if (!multiple) onPick(CaptureSource.Apps(setOf(name)))
-        else checked = if (name in checked) checked - name else checked + name
+        selection = if (name in checked) checked - name else checked + name
     }
 
     // Shows the last list at once and swaps in a fresh one, for apps installed since.
@@ -136,14 +137,14 @@ fun SourcePickerDialog(
                                 tinted = true,
                                 title = CaptureSource.ALL_AUDIO_LABEL,
                                 subtitle = "Everything your phone plays",
-                                chosen = checked.isEmpty() && selected is CaptureSource.SystemAudio,
-                                onClick = { onPick(CaptureSource.SystemAudio) },
+                                chosen = selection == null,
+                                onClick = { selection = if (selection == null) emptyList() else null },
                             )
                         }
                         if (suggested.isNotEmpty()) {
                             item { Heading("Suggested apps") }
                             items(suggested, key = { "suggested/${it.packageName}" }) { app ->
-                                AppRow(app, app.packageName in checked, multiple, choose)
+                                AppRow(app, app.packageName in checked, choose)
                             }
                         }
                         if (matches != null) item { Heading("All apps") }
@@ -156,7 +157,7 @@ fun SourcePickerDialog(
                         }
                     } else {
                         items(matches, key = { it.packageName }) { app ->
-                            AppRow(app, app.packageName in checked, multiple, choose)
+                            AppRow(app, app.packageName in checked, choose)
                         }
                     }
                 }
@@ -165,17 +166,14 @@ fun SourcePickerDialog(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    if (!multiple) {
-                        TextButton(onClick = { multiple = true }) { Text("Select multiple") }
-                    }
                     TextButton(onClick = onDismiss) { Text("Cancel") }
-                    if (multiple) {
-                        val available = checked.filterTo(mutableSetOf()) { name -> loaded?.any { it.packageName == name } == true }
-                        TextButton(
-                            enabled = available.isNotEmpty(),
-                            onClick = { onPick(CaptureSource.Apps(available)) },
-                        ) { Text("Apply (${available.size})") }
-                    }
+                    val available = checked.filterTo(mutableSetOf()) { name -> loaded?.any { it.packageName == name } == true }
+                    TextButton(
+                        enabled = selection == null || available.isNotEmpty(),
+                        onClick = {
+                            onPick(if (selection == null) CaptureSource.SystemAudio else CaptureSource.Apps(available))
+                        },
+                    ) { Text(if (selection == null) "Apply" else "Apply (${available.size})") }
                 }
             }
         }
@@ -194,14 +192,13 @@ private fun Heading(text: String) {
 }
 
 @Composable
-private fun AppRow(app: InstalledApp, chosen: Boolean, multiple: Boolean, choose: (String) -> Unit) {
+private fun AppRow(app: InstalledApp, chosen: Boolean, choose: (String) -> Unit) {
     SourceRow(
         icon = remember(app.icon) { BitmapPainter(app.icon) },
         tinted = false,
         title = app.label,
         subtitle = null,
         chosen = chosen,
-        multiple = multiple,
         onClick = { choose(app.packageName) },
     )
 }
@@ -213,14 +210,13 @@ private fun SourceRow(
     title: String,
     subtitle: String?,
     chosen: Boolean,
-    multiple: Boolean = false,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .selectable(selected = chosen, role = if (multiple) Role.Checkbox else Role.RadioButton, onClick = onClick)
+            .toggleable(value = chosen, role = Role.Checkbox) { onClick() }
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -241,15 +237,6 @@ private fun SourceRow(
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
         }
-        if (multiple) {
-            Checkbox(checked = chosen, onCheckedChange = null)
-        } else if (chosen) {
-            Icon(
-                painterResource(R.drawable.ic_line_check),
-                contentDescription = null,
-                tint = scheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
-        }
+        Checkbox(checked = chosen, onCheckedChange = null)
     }
 }
