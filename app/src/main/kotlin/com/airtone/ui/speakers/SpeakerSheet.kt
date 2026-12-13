@@ -123,9 +123,19 @@ internal fun SpeakerSheetMain(
 ) {
     SheetHeading(receiver.kind.iconRes, receiver.displayName)
 
+    if (!inSession && receiver.isSupported) {
+        RowLabel(R.drawable.ic_line_vol, "Volume")
+        SpeakerVolume(receiver, controls, active = false)
+    }
+
     PageRow(R.drawable.ic_line_edit, "Rename", null, onRename, Modifier.testTag("speaker_rename"))
 
-    if (receiver.protocols.size > 1) {
+    if (receiver.protocols.size == 1) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            RowLabel(R.drawable.ic_line_airplay, "Plays over")
+            ProtocolLabel(receiver)
+        }
+    } else {
         Column(Modifier.padding(vertical = 10.dp)) {
             RowLabel(R.drawable.ic_line_airplay, "Plays over")
             Spacer(Modifier.height(8.dp))

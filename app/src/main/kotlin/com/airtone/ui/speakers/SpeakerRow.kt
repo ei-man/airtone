@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -25,6 +26,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -99,6 +102,8 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
     )
     // Taken over isn't an error: another device has it.
     val failed = failure?.isBusy == false
+    val reconnecting = status?.stage is ReceiverStatus.Stage.Reconnecting
+    val streaming = status?.stage is ReceiverStatus.Stage.Streaming
 
     SpeakerListItem(
         modifier = Modifier
@@ -107,12 +112,20 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                 actionLabel?.let { onClick(label = it, action = null) }
             },
         leading = {
-            Icon(
-                painter = painterResource(receiver.kind.iconRes),
-                contentDescription = if (member) "Currently streaming here" else null,
-                tint = if (member) scheme.primary else scheme.onSurfaceVariant,
-                modifier = Modifier.size(GLYPH_WIDTH),
-            )
+            if (status?.stage is ReceiverStatus.Stage.Connecting) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    painter = painterResource(receiver.kind.iconRes),
+                    contentDescription = if (streaming) "Currently streaming here" else null,
+                    tint = when {
+                        reconnecting -> if (scheme.surfaceContainer.luminance() < 0.3f) Color(0xFFFFC45B) else Color(0xFF854400)
+                        streaming -> scheme.primary
+                        else -> scheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(GLYPH_WIDTH),
+                )
+            }
         },
         name = receiver.displayName,
         nameColor = scheme.onSurface,
@@ -120,7 +133,6 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
             {
                 Text(
                     text = it,
-                    // bodyMedium truncates before the sample rate.
                     style = MaterialTheme.typography.bodySmall,
                     color = when {
                         status != null && !member || !receiver.isSupported ||
@@ -128,20 +140,13 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                         else -> scheme.onSurfaceVariant
                     },
                     // A failure says what to do, so it isn't cut short.
-                    maxLines = if (failed) 3 else 1,
+                    maxLines = if (failed) 3 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         },
-        slider = if (receiver.isSupported) {
-            {
-                VolumeSlider(
-                    level = StreamingController.levelFor(receiver, controls.volumeLevels),
-                    description = "Volume for ${receiver.displayName}",
-                    onChange = { level -> controls.onVolumeChange(receiver.id, level) },
-                    active = member,
-                )
-            }
+        slider = if (member) {
+            { SpeakerVolume(receiver, controls, active = true) }
         } else {
             null
         },
@@ -160,7 +165,6 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
         },
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ProtocolLabel(receiver)
                 IconButton(
                     onClick = { editing = true },
                     modifier = Modifier.size(40.dp).testTag("speaker_settings"),
@@ -195,11 +199,24 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
             }
         },
     )
+    if (failed && enabled && session.isActive && !needsPassword) {
+        TextButton(onClick = toggle, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Try again") }
+    }
+}
+
+@Composable
+internal fun SpeakerVolume(receiver: Receiver, controls: SpeakerControls, active: Boolean) {
+    VolumeSlider(
+        level = StreamingController.levelFor(receiver, controls.volumeLevels),
+        description = "Volume for ${receiver.displayName}",
+        onChange = { controls.onVolumeChange(receiver.id, it) },
+        active = active,
+    )
 }
 
 /** The protocol a speaker plays over; chosen in its [SpeakerSheet]. */
 @Composable
-private fun ProtocolLabel(receiver: Receiver) {
+internal fun ProtocolLabel(receiver: Receiver) {
     val scheme = MaterialTheme.colorScheme
     val look = LocalLook.current
     val caps = look.chip == ChipStyle.TEXT
@@ -245,7 +262,7 @@ internal fun SpeakerListItem(
                     Text(
                         text = name,
                         color = nameColor,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
@@ -286,6 +303,8 @@ private fun subtitleFor(
     if (!showTechnicalDetails) return state
 
     val format = buildString {
+        append(receiver.protocol.label)
+        append(" · ")
         append(receiver.formatLabel)
         append(" · ")
         if (receiver.protocol == Protocol.AIRPLAY) {

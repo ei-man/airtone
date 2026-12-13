@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -43,7 +45,6 @@ import com.airtone.R
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
 import com.airtone.streaming.StreamingController
-import com.airtone.ui.Segments
 import com.airtone.ui.theme.LocalLook
 import kotlinx.coroutines.delay
 
@@ -116,7 +117,7 @@ fun SpeakerList(
 }
 
 @Composable
-private fun SpeakerCard(
+internal fun SpeakerCard(
     playing: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
@@ -186,9 +187,10 @@ private fun PlayingPanel(
         modifier = Modifier.testTag("speaker_group"),
     ) {
         val scheme = MaterialTheme.colorScheme
+        val group = controls.groupFor(playing)
         if (groupLevel != null) {
             SpeakerListItem(
-                name = "All speakers",
+                name = group ?: "All speakers",
                 nameColor = scheme.primary,
                 leading = {
                     Icon(
@@ -196,17 +198,6 @@ private fun PlayingPanel(
                         contentDescription = null,
                         tint = scheme.primary,
                         modifier = Modifier.size(GLYPH_WIDTH),
-                    )
-                },
-                supporting = {
-                    Segments(
-                        options = listOf(true, false),
-                        selected = controls.scaleVolume,
-                        label = { if (it) "Keep balance" else "Same level" },
-                        tag = { if (it) "volume_keep_balance" else "volume_same_level" },
-                        onSelect = controls.onScaleVolumeChange,
-                        compact = true,
-                        modifier = Modifier.padding(top = 4.dp),
                     )
                 },
                 slider = {
@@ -218,16 +209,19 @@ private fun PlayingPanel(
                     )
                 },
                 trailing = {
-                    // Always on: the panel exists only while playing. Stops all.
-                    PlaySwitch(
-                        checked = true,
-                        onCheckedChange = { controls.onStop() },
-                        modifier = Modifier
-                            .testTag("stop_all")
-                            .semantics {
-                                contentDescription = "Stop playing to all speakers"
-                            },
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        key(playing.map { it.id }, group) { GroupMenu(group, controls, playing) }
+                        // Always on: the panel exists only while playing. Stops all.
+                        PlaySwitch(
+                            checked = true,
+                            onCheckedChange = { controls.onStop() },
+                            modifier = Modifier
+                                .testTag("stop_all")
+                                .semantics {
+                                    contentDescription = "Stop playing to all speakers"
+                                },
+                        )
+                    }
                 },
             )
             Separator()
@@ -243,7 +237,7 @@ private fun PlayingPanel(
                 modifier = Modifier.padding(16.dp),
             )
         }
-        if (groupLevel != null && controls.session.streamingReceivers.size == playing.size) {
+        if (group == null && groupLevel != null && controls.session.streamingReceivers.size == playing.size) {
             key(playing.map { it.id }) { SaveGroup(playing, controls) }
         }
     }

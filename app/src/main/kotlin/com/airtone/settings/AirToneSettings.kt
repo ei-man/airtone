@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
+import org.json.JSONObject
 
 // A truncated preferences file crashes DataStore on read until wiped; fall back cleanly.
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
@@ -197,18 +198,48 @@ class AirToneSettings(context: Context) {
             }
         }
 
+    val hasPlayed = store.data.map { it[HAS_PLAYED] == true }
+
+    suspend fun markPlayed() {
+        store.edit { it[HAS_PLAYED] = true }
+    }
+
+    data class GroupMember(val id: String, val name: String?)
+
     // The first speaker sets the sample rate. Keep the order and allow any character in an id.
-    val groups: Flow<Map<String, List<String>>> = store.data.map { preferences ->
+    val groups: Flow<Map<String, List<GroupMember>>> = store.data.map { preferences ->
         preferences.receiverValues(GROUP_PREFIX) { value ->
             runCatching {
-                val ids = JSONArray(value as String)
-                List(ids.length()) { ids.getString(it) }
+                val members = JSONArray(value as String)
+                List(members.length()) { i ->
+                    // Older groups only stored ids. AirPlay service names include the speaker name.
+                    val item = members.optJSONObject(i)
+                    val id = item?.getString("id") ?: members.getString(i)
+                    val nickname = preferences[stringPreferencesKey(NICKNAME_PREFIX + id)]
+                    val name = nickname?.takeIf { it.isNotBlank() } ?: item?.getString("name")
+                        ?: id.takeIf { '@' in it }?.let { Receiver.displayNameFrom(it) }
+                    GroupMember(id, name)
+                }
             }.getOrNull()?.takeIf { it.size >= 2 }
         }
     }
 
-    suspend fun saveGroup(name: String, ids: List<String>) {
-        store.edit { it[stringPreferencesKey(GROUP_PREFIX + name)] = JSONArray(ids).toString() }
+    suspend fun saveGroup(name: String, speakers: List<Receiver>) {
+        val members = JSONArray()
+        for (speaker in speakers) {
+            members.put(JSONObject().put("id", speaker.id).put("name", speaker.displayName))
+        }
+        store.edit { it[stringPreferencesKey(GROUP_PREFIX + name)] = members.toString() }
+    }
+
+    suspend fun renameGroup(old: String, name: String) {
+        store.edit { preferences ->
+            val key = stringPreferencesKey(GROUP_PREFIX + name)
+            val previous = stringPreferencesKey(GROUP_PREFIX + old)
+            if (key !in preferences && previous in preferences) {
+                preferences[key] = preferences.remove(previous)
+            }
+        }
     }
 
     suspend fun deleteGroup(name: String) {
@@ -304,6 +335,7 @@ class AirToneSettings(context: Context) {
         val CAPTURE_SOURCE = stringPreferencesKey("capture_source")
         val CAPTURE_APP = stringPreferencesKey("capture_app")
         val AIRPLAY_VERSION = stringPreferencesKey("airplay_version")
+        val HAS_PLAYED = booleanPreferencesKey("has_played")
         const val GROUP_PREFIX = "speaker_group."
         const val VOLUME_PREFIX = "receiver_volume."
         const val PROTOCOL_PREFIX = "receiver_protocol."

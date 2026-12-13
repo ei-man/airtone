@@ -25,13 +25,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -104,6 +104,12 @@ class AppContainer(context: Context) {
 
     @OptIn(FlowPreview::class)
     val streaming: StreamingController = StreamingController(appContext).also { controller ->
+        scope.launch {
+            if (!settings.hasPlayed.first()) {
+                controller.state.first { it.streamingReceivers.isNotEmpty() }
+                settings.markPlayed()
+            }
+        }
         controller.persistVolume = { id, level ->
             synchronized(pendingVolumesLock) { pendingVolumeWrites[id] = level }
             volumeWriteTriggers.trySend(Unit)

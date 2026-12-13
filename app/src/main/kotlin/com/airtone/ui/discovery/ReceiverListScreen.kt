@@ -106,7 +106,7 @@ fun ReceiverListScreen(
                     controls = controls,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                 )
-            } else if (!sessionState.isActive &&
+            } else if (!sessionState.isActive && !controls.hasPlayed &&
                 state is DiscoveryUiState.Receivers &&
                 (state.receivers.isNotEmpty() || sessionState.receivers.isNotEmpty())
             ) {
