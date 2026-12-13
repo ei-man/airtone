@@ -10,6 +10,7 @@ import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus.Stage
 import com.airtone.model.SessionState
+import com.airtone.settings.AirToneSettings.GroupMember
 import com.airtone.ui.session.StreamingLaunch
 import kotlinx.coroutines.launch
 
@@ -39,9 +40,11 @@ class SpeakerControls(
     val onNicknameChange: (String, String) -> Unit,
     val prolongedSilence: Boolean = false,
     val playClicks: () -> AutoCloseable? = { null },
-    val groups: Map<String, List<String>> = emptyMap(),
+    val hasPlayed: Boolean = false,
+    val groups: Map<String, List<GroupMember>> = emptyMap(),
     val onPlayGroup: (List<Receiver>) -> Unit = {},
-    val onSaveGroup: (String, List<String>) -> Unit = { _, _ -> },
+    val onRenameGroup: (String, String) -> Unit = { _, _ -> },
+    val onSaveGroup: (String, List<Receiver>) -> Unit = { _, _ -> },
     val onDeleteGroup: (String) -> Unit = {},
     val onDismissFailure: (String, Stage.Failed) -> Unit = { _, _ -> },
     val onDismissError: () -> Unit = {},
@@ -90,9 +93,11 @@ fun speakerControls(
             controller.setGroupVolumeSpread(it)
             scope.launch { settings.setScaleGroupVolume(it) }
         },
+        hasPlayed = settings.hasPlayed.collectAsStateWithLifecycle(initialValue = true).value,
         groups = groups,
+        onRenameGroup = { old, name -> scope.launch { settings.renameGroup(old, name) } },
         onPlayGroup = launch::playGroup,
-        onSaveGroup = { name, ids -> scope.launch { settings.saveGroup(name, ids) } },
+        onSaveGroup = { name, speakers -> scope.launch { settings.saveGroup(name, speakers) } },
         onDeleteGroup = { name -> scope.launch { settings.deleteGroup(name) } },
         onPlay = launch::play,
         onAdd = launch::add,

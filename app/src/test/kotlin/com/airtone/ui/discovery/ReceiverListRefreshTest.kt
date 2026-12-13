@@ -1,34 +1,41 @@
 package com.airtone.ui.discovery
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.performSemanticsAction
-import com.airtone.model.DlnaEndpoint
-import com.airtone.model.Protocol
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import com.airtone.model.ReceiverStatus
-import com.airtone.ui.speakers.SpeakerList
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.airtone.model.AudioCodec
 import com.airtone.model.Capabilities
+import com.airtone.model.EncryptionType
+import com.airtone.model.DlnaEndpoint
+import com.airtone.model.Protocol
 import com.airtone.model.Receiver
+import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
 import com.airtone.ui.capture.CaptureSourceControls
 import com.airtone.ui.speakers.SpeakerControls
+import com.airtone.ui.speakers.SpeakerList
 import com.airtone.ui.theme.AirToneTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The pull reaches [DiscoveryViewModel.refresh]; nothing visible would show if it stopped. */
 @RunWith(AndroidJUnit4::class)
@@ -39,6 +46,22 @@ class ReceiverListRefreshTest {
 
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun `speaker names stay readable on narrow screens with large text`() {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(2f, 1.4f)) {
+                AirToneTheme { SpeakerList(listOf(receiver), controlsFor(SessionState.Idle)) }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Kitchen", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val name = layouts.single()
+        check((0 until name.lineCount).none { name.isLineEllipsized(it) })
+    }
 
     @Test
     fun `saving after reconnect applies the offset still shown in the sheet`() {
@@ -158,7 +181,7 @@ class ReceiverListRefreshTest {
         name = "Kitchen",
         host = "10.0.0.2",
         port = 7000,
-        capabilities = Capabilities(),
+        capabilities = Capabilities(codecs = setOf(AudioCodec.ALAC), encryptionTypes = setOf(EncryptionType.NONE)),
     )
 
     private fun controlsFor(

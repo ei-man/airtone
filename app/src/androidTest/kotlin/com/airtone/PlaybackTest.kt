@@ -34,8 +34,11 @@ class PlaybackTest {
         device.executeShellCommand("am start -W -n com.airtone/.MainActivity")
         find(By.desc("Start playing to $first"), 30_000)
         find(By.desc("Start playing to $second"), 30_000)
-        volume(first, if (physical) .21 else .55)
-        volume(second, if (physical) .21 else .55)
+        for (speaker in listOf(first, second)) {
+            tap(By.desc("Settings for $speaker"))
+            volume(speaker, if (physical) .21 else .55)
+            tap(By.text("Done"))
+        }
     }
 
     @Test fun playback() {
@@ -62,22 +65,30 @@ class PlaybackTest {
     }
 
     @Test fun savedGroup() {
+        val original = "Test ${SystemClock.elapsedRealtime()}"
+        val renamed = "$original renamed"
         connect()
         join()
         tap(By.text("Save group"))
-        find(By.clazz("android.widget.EditText")).text = "Downstairs"
+        find(By.clazz("android.widget.EditText")).text = original
         tap(By.text("Save"))
         tap(By.res("stop_all"))
         stopped()
-        tap(By.text("Play to Downstairs"))
+        tap(By.desc("Group settings for $original"))
+        tap(By.text("Rename"))
+        find(By.clazz("android.widget.EditText")).text = renamed
+        tap(By.text("Save"))
+        tap(By.text("Play to $renamed"))
         grantCapture()
         find(By.res("stop_all"))
         receiver("sync")
+        find(By.text(renamed))
         tap(By.res("stop_all"))
         stopped()
-        tap(By.desc("Delete group Downstairs"))
+        tap(By.desc("Group settings for $renamed"))
         tap(By.text("Delete"))
-        check(lookFor(By.text("Play to Downstairs"), 500) == null)
+        tap(By.text("Delete"))
+        check(lookFor(By.text("Play to $renamed"), 500) == null)
     }
 
     @Test fun calibration() {
