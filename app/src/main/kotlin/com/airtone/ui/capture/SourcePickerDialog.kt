@@ -121,13 +121,16 @@ fun SourcePickerDialog(
                     )
                 }
 
-                val matches = remember(loaded, query) {
-                    loaded?.filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
+                val (chosen, remaining) = remember(loaded, checked) {
+                    loaded.orEmpty().partition { it.packageName in checked }
                 }
-                val suggested = remember(loaded, recent) {
-                    loaded.orEmpty().let { all ->
-                        (all.filter { it.packageName in recent } + all.filter { it.music }).distinct().take(5)
-                    }
+                val suggested = remember(remaining, recent) {
+                    (remaining.filter { it.packageName in recent } + remaining.filter { it.music })
+                        .distinct().take(5)
+                }
+                val matches = remember(loaded, query, remaining, suggested) {
+                    if (query.isBlank()) remaining - suggested
+                    else loaded.orEmpty().filter { it.label.contains(query.trim(), ignoreCase = true) }
                 }
                 LazyColumn(Modifier.weight(1f)) {
                     if (query.isBlank()) {
@@ -141,15 +144,23 @@ fun SourcePickerDialog(
                                 onClick = { selection = if (selection == null) emptyList() else null },
                             )
                         }
+                        if (chosen.isNotEmpty()) {
+                            item { Heading("Selected apps") }
+                            items(chosen, key = { "selected/${it.packageName}" }) { app ->
+                                AppRow(app, true, choose)
+                            }
+                        }
                         if (suggested.isNotEmpty()) {
                             item { Heading("Suggested apps") }
                             items(suggested, key = { "suggested/${it.packageName}" }) { app ->
-                                AppRow(app, app.packageName in checked, choose)
+                                AppRow(app, false, choose)
                             }
                         }
-                        if (matches != null) item { Heading("All apps") }
+                        if (matches.isNotEmpty()) item {
+                            Heading(if (chosen.isEmpty() && suggested.isEmpty()) "All apps" else "Other apps")
+                        }
                     }
-                    if (matches == null) {
+                    if (loaded == null) {
                         item {
                             Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator()
@@ -167,7 +178,7 @@ fun SourcePickerDialog(
                     horizontalArrangement = Arrangement.End,
                 ) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
-                    val available = checked.filterTo(mutableSetOf()) { name -> loaded?.any { it.packageName == name } == true }
+                    val available = chosen.mapTo(mutableSetOf()) { it.packageName }
                     TextButton(
                         enabled = selection == null || available.isNotEmpty(),
                         onClick = {
