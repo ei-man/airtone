@@ -62,7 +62,7 @@ class PlaybackTest {
         tap(By.desc("Settings"))
         find(By.textContains("start a 7-day trial"))
         tap(By.res("setting_upgrades"))
-        find(By.text("Restore purchases"))
+        find(By.text("One-time purchases. No subscriptions."))
         tap(By.text("Close"))
         device.pressBack()
         join()

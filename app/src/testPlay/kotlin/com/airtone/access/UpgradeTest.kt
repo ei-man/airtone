@@ -1,6 +1,7 @@
 package com.airtone.access
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -43,6 +44,22 @@ class UpgradeTest {
         compose.onNodeWithText("€5.00").assertExists()
         compose.onNodeWithText("€15.00").performScrollTo().performClick()
         assertEquals("pro_to_patron", checkout)
+    }
+
+    @Test fun `retry reloads prices without starting a purchase and disappears on success`() {
+        val shop = mutableStateOf(Shop(message = "Google Play unavailable", retryable = true))
+        compose.setContent {
+            CompositionLocalProvider(LocalAccess provides Access(Tier.FREE)) {
+                AirToneTheme {
+                    UpgradeContent(shop.value, Tier.FREE, {}, retry = {
+                        shop.value = Shop(mapOf(Product.PRO to "€4.99"))
+                    }) { _, _ -> error("Retry started checkout") }
+                }
+            }
+        }
+        compose.onNodeWithText("Retry").performScrollTo().performClick()
+        compose.onNodeWithText("€4.99").assertExists()
+        compose.onNodeWithText("Retry").assertDoesNotExist()
     }
 
     @Test fun `previewing a locked theme offers the right upgrade without applying it`() {
