@@ -423,6 +423,32 @@ class SpeakerGroupTest {
     }
 
     @Test
+    fun `switching one speaker both ways leaves its neighbour playing and rolls back an unavailable transport`() {
+        val first = fake()
+        val second = fake()
+        FakeDlnaRenderer().use { renderer ->
+            val dual = second.receiver.copy(dlna = renderer.receiver.dlna)
+            speakers.add(first.receiver)
+            speakers.add(dual)
+            eventually { stageOf(first) == Stage.Streaming && stageOf(second) == Stage.Streaming }
+            val result = AtomicReference<Boolean>()
+            speakers.switchProtocol(dual.withProtocol(Protocol.DLNA), result::set)
+            eventually { result.get() == true && renderer.fetchedSize() > 0 }
+            result.set(null)
+            val bad = dual.copy(port = deadReceiver().port)
+            speakers.switchProtocol(bad.withProtocol(Protocol.AIRPLAY), result::set)
+            eventually { result.get() == false && stageOf(second) == Stage.Streaming }
+            assertEquals(Protocol.DLNA, member(second).receiver.protocol)
+            result.set(null)
+            speakers.switchProtocol(dual.withProtocol(Protocol.AIRPLAY), result::set)
+            eventually { result.get() == true && stageOf(second) == Stage.Streaming }
+            assertEquals(Protocol.AIRPLAY, member(second).receiver.protocol)
+            assertEquals(Stage.Streaming, stageOf(first))
+            assertContiguous(first)
+        }
+    }
+
+    @Test
     fun `a failed AirPlay speaker can be retried over DLNA while others play`() {
         val first = fake()
         speakers.add(first.receiver)

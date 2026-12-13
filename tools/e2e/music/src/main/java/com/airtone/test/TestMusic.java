@@ -5,6 +5,8 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.os.Bundle;
+import android.view.Gravity;
+import android.widget.TextView;
 
 /** A separate music app for tools/e2e/playback.py. The pitch identifies a position in the loop. */
 public final class TestMusic extends Activity {
@@ -29,6 +31,12 @@ public final class TestMusic extends Activity {
         track.write(loop, 0, loop.length);
         track.setLoopPoints(0, loop.length, -1);
         track.play();
+
+        TextView status = new TextView(this);
+        status.setGravity(Gravity.CENTER);
+        status.setTextSize(20);
+        status.setText("Playing test audio");
+        setContentView(status);
     }
 
     @Override public void onDestroy() {

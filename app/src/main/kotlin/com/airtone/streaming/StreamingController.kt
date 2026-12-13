@@ -34,11 +34,18 @@ class StreamingController(private val context: Context) {
     /** Commands go to the queued start until the service takes over. */
     internal sealed interface Target
 
+    internal interface Sharing : Target {
+        fun resume(receivers: List<Receiver>, source: CaptureSource): Boolean
+        fun stop()
+    }
+
     /** What the service offers while a session runs. */
     internal interface LiveSession : Target {
+        fun disconnect()
         fun add(receiver: Receiver)
         fun remove(id: String, ifFailed: Stage.Failed? = null)
         fun moveTo(receiver: Receiver)
+        fun switchProtocol(receiver: Receiver)
         fun changeSource(source: CaptureSource): Boolean
         fun setDlnaOffset(id: String, millis: Int)
         /** A volume-key step (-1 or +1), through the media session so it matches the media-button route. */
@@ -76,12 +83,12 @@ class StreamingController(private val context: Context) {
     @Volatile private var target: Target? = null
     private val live get() = target as? LiveSession
 
-    internal fun attach(session: LiveSession) {
+    internal fun attach(session: Target) {
         target = session
     }
 
-    internal fun detach(session: LiveSession) {
-        if (live === session) target = null
+    internal fun detach(session: Target) {
+        if (target === session) target = null
     }
 
     /**
@@ -236,7 +243,7 @@ class StreamingController(private val context: Context) {
 
     /** Surfaces a launch failure (for example missing permissions or OS foreground restriction). */
     fun failStart(receiver: Receiver, failure: Stage.Failed) {
-        if (live != null) return
+        if (target is LiveSession || target is Sharing) return
         target = null
         update(SessionState.Failed(receiver, failure))
     }
@@ -244,10 +251,13 @@ class StreamingController(private val context: Context) {
     /** Collected by the service once. */
     internal fun takeStart(): StartRequest? = (target as? StartRequest)?.also { target = null }
 
+    internal fun resume(receivers: List<Receiver>, source: CaptureSource): Boolean =
+        (target as? Sharing)?.resume(receivers, source) == true
+
     /** Plays to [receiver] too. False when there is no session, so the caller must [start]. */
     fun addReceiver(receiver: Receiver): Boolean {
         when (val current = target) {
-            null -> return false
+            null, is Sharing -> return false
             is LiveSession -> current.add(receiver)
             is StartRequest -> if (current.receivers.none { it.sameSpeakerAs(receiver) }) {
                 current.receivers += receiver
@@ -257,10 +267,14 @@ class StreamingController(private val context: Context) {
         return true
     }
 
+    fun switchProtocol(receiver: Receiver) {
+        live?.switchProtocol(receiver)
+    }
+
     /** Moves the whole session to [receiver] without a consent dialog. */
     fun moveTo(receiver: Receiver): Boolean {
         when (val current = target) {
-            null -> return false
+            null, is Sharing -> return false
             is LiveSession -> current.moveTo(receiver)
             is StartRequest -> {
                 current.receivers = listOf(receiver)
@@ -282,7 +296,7 @@ class StreamingController(private val context: Context) {
     /** Takes a playing or failed speaker out; the session ends with the last. */
     fun remove(receiverId: String) {
         when (val current = target) {
-            null -> return
+            null, is Sharing -> return
             is LiveSession -> current.remove(receiverId)
             is StartRequest -> {
                 current.receivers = current.receivers.filterNot { it.id == receiverId }
@@ -295,15 +309,23 @@ class StreamingController(private val context: Context) {
         live?.remove(id, failure)
     }
 
+    fun disconnect() {
+        live?.disconnect() ?: stop()
+    }
+
     fun stop() {
         flattenedSpread = null
-        val session = live
+        val session = target
         target = null
-        if (_state.value is SessionState.Active) {
+        if (_state.value is SessionState.Active || _state.value is SessionState.Sharing) {
             _state.value = SessionState.Idle
         }
         // An empty foreground start stops itself. A queued STOP could kill a replacement.
-        session?.stop()
+        when (session) {
+            is LiveSession -> session.stop()
+            is Sharing -> session.stop()
+            else -> Unit
+        }
     }
 
     /** Clears a whole-session failure so the list stops showing it. */

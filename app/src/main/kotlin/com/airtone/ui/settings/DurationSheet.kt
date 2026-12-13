@@ -26,7 +26,8 @@ import com.airtone.ui.SheetHeading
 
 /** Minutes and seconds typed in, for a window none of the presets cover. */
 @Composable
-fun ReconnectWindowSheet(
+fun DurationSheet(
+    title: String,
     current: ReconnectWindow,
     onConfirm: (ReconnectWindow) -> Unit,
     onDismiss: () -> Unit,
@@ -41,7 +42,7 @@ fun ReconnectWindowSheet(
     val valid = remainder < 60 && total > 0
 
     AirToneSheet(onDismiss = onDismiss) { close ->
-        SheetHeading(R.drawable.ic_line_timer, "Keep trying for")
+        SheetHeading(R.drawable.ic_line_timer, title)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DurationField(
                 value = minutesText,

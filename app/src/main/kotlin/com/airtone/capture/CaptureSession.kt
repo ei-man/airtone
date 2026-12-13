@@ -13,7 +13,7 @@ internal class CaptureSession(
     private val create: (sampleRate: Int, uids: Set<Int>?) -> AudioRecord,
 ) {
     constructor(context: Context, projection: MediaProjection, source: CaptureSource) :
-        this(context, source, { rate, uid -> SystemAudioCapture.create(projection, rate, uid) })
+        this(context, source, { rate, uids -> SystemAudioCapture.create(projection, rate, uids) })
 
     // Avoid running AudioFlinger's resampler before ours.
     val sampleRate = context.getSystemService(AudioManager::class.java)
@@ -41,8 +41,8 @@ internal class CaptureSession(
     }
 
     private fun recordFor(source: CaptureSource): AudioRecord? {
-        val uid = (source as? CaptureSource.Apps)?.let { it.uidsOrNull(context) ?: return null }
-        val record = runCatching { create(sampleRate, uid) }.getOrNull() ?: return null
+        val uids = (source as? CaptureSource.Apps)?.let { it.uidsOrNull(context) ?: return null }
+        val record = runCatching { create(sampleRate, uids) }.getOrNull() ?: return null
         if (record.state == AudioRecord.STATE_INITIALIZED) return record
         record.release()
         return null

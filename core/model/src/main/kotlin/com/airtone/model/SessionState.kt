@@ -65,6 +65,9 @@ sealed interface SessionState {
 
     data object Idle : SessionState
 
+    /** No audio is being captured. Android's grant remains valid until stopped or expired. */
+    data class Sharing(val untilElapsedMillis: Long?) : SessionState
+
     /** Capture is running. Depth and rate are the stream's, shared by every receiver. */
     data class Active(
         override val receivers: List<ReceiverStatus>,

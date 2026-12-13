@@ -328,7 +328,7 @@ private fun memberWord(status: ReceiverStatus, now: Long): String? = when (val s
 }
 
 /** "1:24", rounded up so it never reads 0:00 while still trying. */
-private fun timeLeft(millis: Long): String {
+internal fun timeLeft(millis: Long): String {
     val seconds = ((millis + 999) / 1000).coerceAtLeast(1)
     val hours = seconds / 3600
     val minutes = seconds % 3600 / 60
@@ -342,7 +342,7 @@ private fun timeLeft(millis: Long): String {
 
 /** The `elapsedRealtime` clock, ticking each second while [ticking]. */
 @Composable
-private fun rememberClock(ticking: Boolean): Long {
+internal fun rememberClock(ticking: Boolean): Long {
     val now by produceState(SystemClock.elapsedRealtime(), ticking) {
         value = SystemClock.elapsedRealtime()
         while (ticking) {

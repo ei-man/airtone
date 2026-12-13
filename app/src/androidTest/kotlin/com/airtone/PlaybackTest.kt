@@ -158,6 +158,38 @@ class PlaybackTest {
         stopped()
     }
 
+    @Test fun keepSharing() {
+        tap(By.desc("Settings"))
+        tap(By.text("10 seconds"))
+        device.pressBack()
+        connect()
+        receiver("first")
+        stop(first)
+        find(By.text("Stop now"))
+        tap(By.desc("Start playing to $second"))
+        receiver("second")
+        stop(second)
+        find(By.text("Stop now"))
+        check(device.wait(androidx.test.uiautomator.Until.gone(By.text("Stop now")), 15_000))
+        tap(By.desc("Settings"))
+        tap(By.text("Until stopped"))
+        device.pressBack()
+        connect()
+        receiver("first")
+        stop(first)
+        find(By.text("Screen sharing active"))
+        tap(By.text("Stop now"))
+        connect(cancel = true)
+        stopped()
+        tap(By.desc("Settings"))
+        tap(By.text("Custom…"))
+        find(By.clazz("android.widget.EditText")).text = "2"
+        tap(By.text("Save"))
+        find(By.text("Custom · 2 minutes"))
+        tap(By.res("sharing_off"))
+        device.pressBack()
+    }
+
     @Test fun cancelAndRetry() {
         connect(cancel = true)
         stopped()

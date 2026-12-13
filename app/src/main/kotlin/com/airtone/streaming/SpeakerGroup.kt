@@ -128,6 +128,20 @@ class SpeakerGroup(
     /** Plays to [receiver] too. A failed one is retried in its place; a live one is left alone. */
     fun add(receiver: Receiver) = onSerial { addNow(memberReceiver(receiver)) }
 
+    /** Replace one transport, retaining its slot and waiting for the old Stop before opening. */
+    fun switchProtocol(target: Receiver, result: (Boolean) -> Unit) = onSerial {
+        val current = speakers[target.id] ?: return@onSerial
+        if (current.playing == null || !target.isSupported || !target.canStreamAt(sampleRate)) {
+            result(false)
+            return@onSerial
+        }
+        if (current.receiver.protocol == target.protocol) return@onSerial
+        current.job.cancel()
+        startSpeaker(target, Switch(current.receiver, result))
+    }
+
+    private class Switch(val fallback: Receiver, val result: (Boolean) -> Unit)
+
     fun remove(id: String, ifFailed: Stage.Failed? = null) = onSerial {
         if (ifFailed != null && speakers[id]?.stage !== ifFailed) return@onSerial
         speakers.remove(id)?.job?.cancel()
@@ -235,7 +249,7 @@ class SpeakerGroup(
         startSpeaker(receiver)
     }
 
-    private fun startSpeaker(receiver: Receiver) {
+    private fun startSpeaker(receiver: Receiver, switch: Switch? = null) {
         val speaker = Speaker(receiver)
         // Same key: a retried speaker keeps its place in the list.
         speakers[receiver.id] = speaker
@@ -260,7 +274,7 @@ class SpeakerGroup(
                 speaker.follow(sourceName) { name -> if (name != null) setSourceName(name) }
             }
             try {
-                speaker.live()
+                speaker.live(switch)
             } finally {
                 volume.cancel()
                 metadata.cancel()
@@ -273,15 +287,24 @@ class SpeakerGroup(
         publish()
     }
 
-    private suspend fun Speaker.live() {
+    private suspend fun Speaker.live(switch: Switch?) {
         val initial = try {
             handshake(receiver)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fail(explain(receiver, e))
+            if (switch == null) {
+                fail(explain(receiver, e))
+            } else {
+                log("Could not switch ${receiver.displayName} to ${receiver.protocol}: $e")
+                switch.result(false)
+                receiver = switch.fallback.withNickname(receiver.nickname)
+                publish()
+                live(null)
+            }
             return
         }
+        switch?.result?.invoke(true)
         monitor(initial)
     }
 

@@ -1,5 +1,6 @@
 package com.airtone.streaming
 
+import android.app.AlarmManager
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -19,6 +20,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import com.airtone.AirToneApplication
 import com.airtone.AppContainer
 import com.airtone.audio.AudioStreamer
@@ -68,6 +70,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class StreamingService : Service() {
 
     private var projection: MediaProjection? = null
+    private var sharing: Waiting? = null
     private var session: Session? = null
     private val notification by lazy { StreamingNotification(this) }
 
@@ -94,7 +97,7 @@ class StreamingService : Service() {
         when (intent?.action) {
             ACTION_START -> start()
             ACTION_STOP -> stop(SessionState.Idle)
-            else -> if (session == null) stopSelf()
+            else -> if (projection == null) stopSelf()
         }
         return START_NOT_STICKY
     }
@@ -116,7 +119,7 @@ class StreamingService : Service() {
         val request = controller.takeStart() ?: run {
             Log.w(TAG, "start requested with nothing to start")
             // A duplicate start must not end the session the first one began.
-            if (session == null) stop(SessionState.Idle)
+            if (projection == null) stop(SessionState.Idle)
             return
         }
         // A new MediaProjection revokes the old one, whose AudioRecord then
@@ -153,7 +156,76 @@ class StreamingService : Service() {
         }
     }
 
+    /** Holding a grant owns no recorder, audio thread, media session or wake lock. */
+    private inner class Waiting(private val grant: MediaProjection) : StreamingController.Sharing {
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val alarms = getSystemService(AlarmManager::class.java)
+        private val expire = AlarmManager.OnAlarmListener {
+            if (sharing === this && expired()) stop()
+        }
+        private var deadline: Long? = null
+
+        fun begin() {
+            controller.attach(this)
+            scope.launch {
+                settings.keepSharing.distinctUntilChanged().collect { duration ->
+                    if (duration == null) {
+                        stop()
+                        return@collect
+                    }
+                    alarms.cancel(expire)
+                    deadline = duration.seconds?.let { SystemClock.elapsedRealtime() + it * 1000 }
+                    deadline?.let {
+                        // An in-process listener needs no exact-alarm permission and does not wake the phone.
+                        alarms.setExact(AlarmManager.ELAPSED_REALTIME, it, "AirTone sharing", expire, main)
+                    }
+                    controller.update(SessionState.Sharing(deadline))
+                    notification.sharing(duration.seconds)
+                }
+            }
+        }
+
+        private fun expired() = deadline?.let { SystemClock.elapsedRealtime() >= it } == true
+
+        override fun resume(receivers: List<Receiver>, source: CaptureSource): Boolean {
+            if (expired()) {
+                stop()
+                return false
+            }
+            release()
+            try {
+                play(grant, receivers, source)
+            } catch (e: Exception) {
+                stop(failure(receivers.first(), e))
+            }
+            return true
+        }
+
+        fun release() {
+            scope.cancel()
+            alarms.cancel(expire)
+            controller.detach(this)
+            sharing = null
+        }
+
+        override fun stop() = stop(SessionState.Idle)
+    }
+
+    private fun finishPlayback() {
+        val grant = projection
+        if (grant == null || settings.currentKeepSharing() == null) {
+            stop(SessionState.Idle)
+            return
+        }
+        session?.release()
+        session = null
+        val waiting = Waiting(grant)
+        sharing = waiting
+        waiting.begin()
+    }
+
     private fun releaseProjection() {
+        sharing?.release()
         session?.release()
         session = null
         val grant = projection
@@ -242,7 +314,11 @@ class StreamingService : Service() {
                         emitAll(controller.levelOf(receiver))
                     }
                 },
-                onEmpty = { state -> whileCurrent(this) { stop(state) } },
+                onEmpty = { state ->
+                    whileCurrent(this) {
+                        if (state == SessionState.Idle) finishPlayback() else stop(state)
+                    }
+                },
                 log = protocolLog.sinkFor(LogCategory.NET),
                 now = SystemClock::elapsedRealtime,
             )
@@ -303,6 +379,20 @@ class StreamingService : Service() {
 
         override fun remove(id: String, ifFailed: Stage.Failed?) = speakers.remove(id, ifFailed)
 
+        override fun switchProtocol(receiver: Receiver) {
+            speakers.switchProtocol(receiver) { switched ->
+                scope.launch {
+                    if (switched) {
+                        settings.setReceiverProtocol(receiver.id, receiver.protocol)
+                    } else {
+                        Toast.makeText(
+                            this@StreamingService, "Couldn’t switch to ${receiver.protocol.label}.", Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
+        }
+
         override fun moveTo(receiver: Receiver) = speakers.moveTo(receiver)
 
         override fun setDlnaOffset(id: String, millis: Int) = speakers.setDlnaOffset(id, millis)
@@ -315,7 +405,9 @@ class StreamingService : Service() {
 
         override fun health(): SessionHealth? = health.latest
 
-        override fun stop() = whileCurrent(this) { stop(SessionState.Idle) }
+        override fun disconnect() = finishPlayback()
+
+        override fun stop() = stop(SessionState.Idle)
 
         /**
          * Captures [source] from now on under the same projection, so the

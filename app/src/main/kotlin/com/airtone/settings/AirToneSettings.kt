@@ -174,6 +174,17 @@ class AirToneSettings(context: Context) {
         store.edit { it[BUFFER_DEPTH] = depth.name }
     }
 
+    /** Missing means off. Like reconnect, zero means until stopped. */
+    val keepSharing = store.data.map { it[KEEP_SHARING]?.let(ReconnectWindow::fromStored) }
+
+    fun currentKeepSharing() = currentPreferences()[KEEP_SHARING]?.let(ReconnectWindow::fromStored)
+
+    suspend fun setKeepSharing(duration: ReconnectWindow?) {
+        store.edit {
+            if (duration == null) it.remove(KEEP_SHARING) else it[KEEP_SHARING] = duration.stored
+        }
+    }
+
     val reconnectWindow: Flow<ReconnectWindow> =
         store.data.map { ReconnectWindow.fromStored(it[RECONNECT_WINDOW]) }
 
@@ -344,6 +355,7 @@ class AirToneSettings(context: Context) {
         val THEME = stringPreferencesKey("theme")
         val APPEARANCE = stringPreferencesKey("appearance")
         val BUFFER_DEPTH = stringPreferencesKey("buffer_depth")
+        val KEEP_SHARING = longPreferencesKey("keep_sharing_seconds")
         val RECONNECT_WINDOW = longPreferencesKey("reconnect_window_seconds")
         val SCALE_GROUP_VOLUME = booleanPreferencesKey("scale_group_volume")
         val CAPTURE_SOURCE = stringPreferencesKey("capture_source")

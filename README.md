@@ -22,6 +22,7 @@ AirTone sends music and other app audio over Wi-Fi to AirPlay 2, AirPlay 1 and U
 - **Choose the source.** Stream all apps that allow audio capture, or select one or more apps. Choose **Select multiple** in the source picker.
 - **Hide unused speakers** from the speaker menu. Expand **Hidden** to restore them even when offline.
 - **Several speakers at once**, kept in step on one shared clock, with a volume slider for each. Tap **Save group** while playing to start the same speakers together next time. Use the group menu to rename it. Tap **Keep balance** or **Same level** under the group name to change how the group slider works. After changing speakers, choose **Update saved group** in the group menu.
+- **Switch connections** in a playing speaker’s menu when it offers both AirPlay and DLNA. Only that speaker reconnects.
 - **Set the volume before connecting** with each speaker’s slider on the main screen.
 - **Preview themes** in Settings → Look → Theme. Try the sliders without changing playback, then tap **Apply**.
 - **Lossless.** ALAC over AirPlay, uncompressed WAV over DLNA.
@@ -34,6 +35,8 @@ AirTone sends music and other app audio over Wi-Fi to AirPlay 2, AirPlay 1 and U
 - Speakers on the same network as the phone.
 
 Android asks to share your screen so AirTone can capture app audio. AirTone never reads the screen or uses the microphone. To move playback between compatible speakers without another prompt, turn on the new speaker before turning off the old one.
+
+Alternatively, choose **Settings → Keep screen sharing active**. The default is **Off**. Choose **10 seconds**, **Custom** or **Until stopped** to keep Android’s sharing session open between speakers. Audio capture and phone muting end when the last speaker is switched off. Tap **Stop now** or the notification’s **Stop** action to end sharing immediately. Android can also end sharing.
 
 ### Not supported
 

@@ -14,10 +14,10 @@ The details follow.
 ## What AirTone uses, and why
 
 - **The audio your apps play.** AirTone records what your apps are playing and sends it, over your local network, to the speakers you choose. It is not saved. Android calls this the microphone permission, but AirTone never records the microphone.
-- **Android's screen-sharing permission.** Android has no separate permission for recording app audio, so AirTone has to ask for screen sharing. It never captures, reads or saves anything on your screen.
-- **Your local network.** AirTone finds speakers on your Wi-Fi and talks only to them. An AirPlay speaker that supports text metadata can receive your phone’s name and the name of the audio source, such as the app you selected. Use a network and speakers you trust.
+- **Android's screen-sharing permission.** Android has no separate permission for recording app audio, so AirTone has to ask for screen sharing. It never captures, reads or saves anything on your screen. By default, switching off the last speaker ends sharing. If you choose to keep sharing active, audio capture still stops immediately. Android’s sharing indicator stays on until the timer ends, you stop sharing or Android ends the session.
+- **Your local network.** AirTone finds speakers on your Wi-Fi and talks only to them. A speaker that supports text metadata can receive your phone’s name and the name of the audio source, such as the app you selected. Use a network and speakers you trust.
 - **Your list of installed apps.** AirTone shows installed apps so you can choose which ones to stream. The list stays on your phone.
-- **Notifications.** AirTone shows a notification while it is streaming, as Android requires.
+- **Notifications.** AirTone requests a notification while sharing so you can stop at any time.
 
 ## What stays on your phone
 

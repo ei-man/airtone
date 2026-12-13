@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.airtone.model.SessionState
 import com.airtone.R
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
@@ -147,6 +148,17 @@ fun SpeakerList(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun SharingStatus(controls: SpeakerControls, modifier: Modifier = Modifier) {
+    val waiting = controls.session as? SessionState.Sharing ?: return
+    val end = waiting.untilElapsedMillis
+    val now = rememberClock(end != null)
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Screen sharing active" + (end?.let { " · ${timeLeft(it - now)}" } ?: ""), Modifier.weight(1f))
+        TextButton(onClick = controls.onStop) { Text("Stop now") }
     }
 }
 

@@ -25,6 +25,7 @@ import com.airtone.capture.ConsentShortcutState
 import com.airtone.model.Fix
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
+import com.airtone.model.SessionState
 import com.airtone.ui.RefreshOnResume
 import com.airtone.ui.capture.SourcePickerDialog
 import com.airtone.ui.permission.CaptureExplanationSheet
@@ -148,7 +149,10 @@ fun StreamingLaunchHost(
             return
         }
         val source = settings.captureChoice.first().source
-        if (settings.captureExplained.first()) {
+        if (controller.resume(targets, source)) {
+            step = LaunchStep.Idle
+            started()
+        } else if (settings.captureExplained.first()) {
             askForConsent(targets, source)
         } else {
             step = LaunchStep.Explain(targets, source)
@@ -163,7 +167,7 @@ fun StreamingLaunchHost(
         SourcePickerDialog(
             selected = captureChoice?.source,
             recent = captureChoice?.recent.orEmpty(),
-            asksConsent = !consentSkipped && !session.isActive,
+            asksConsent = !consentSkipped && !session.isActive && session !is SessionState.Sharing,
             onPick = { source ->
                 launch.pickingSource = false
                 scope.launch {

@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,6 +87,7 @@ fun SettingsScreen(
         .collectAsStateWithLifecycle(initialValue = AirPlayVersion.AUTOMATIC)
     val bufferDepth by settings.bufferDepth
         .collectAsStateWithLifecycle(initialValue = BufferDepth.DEFAULT)
+    val sharing by settings.keepSharing.collectAsStateWithLifecycle(initialValue = null)
     val reconnectWindow by settings.reconnectWindow
         .collectAsStateWithLifecycle(initialValue = ReconnectWindow.DEFAULT)
     var dialog by rememberSaveable { mutableStateOf<SettingsDialog?>(null) }
@@ -156,6 +158,24 @@ fun SettingsScreen(
                     tag = "setting_volume_buttons",
                     onClick = { dialog = SettingsDialog.VOLUME_KEYS },
                 )
+                Divider()
+                SettingRow(
+                    icon = R.drawable.ic_line_timer,
+                    title = "Keep screen sharing active",
+                    description = "Audio stops with the last speaker. Keep sharing to switch speakers without another prompt.",
+                ) {
+                    val selected = SharingOption.entries.firstOrNull { it.duration == sharing }
+                    Segments(
+                        options = SharingOption.entries,
+                        selected = selected,
+                        label = { it.label },
+                        tag = { "sharing_${it.name.lowercase()}" },
+                        onSelect = { option -> scope.launch { settings.setKeepSharing(option.duration) } },
+                    )
+                    TextButton(onClick = { dialog = SettingsDialog.SHARING }) {
+                        Text(if (selected == null) "Custom · ${sharing?.label}" else "Custom…")
+                    }
+                }
                 Divider()
                 val custom = reconnectWindow !in ReconnectWindow.PRESETS
                 SettingRow(
@@ -300,7 +320,17 @@ fun SettingsScreen(
                 SettingsDialog.VOLUME_KEYS -> VolumeKeyHelpSheet(onDismiss = dismiss)
                 SettingsDialog.TILE_ADDED -> TileAddedDialog(added = true, onDismiss = dismiss)
                 SettingsDialog.ADD_TILE_BY_HAND -> TileAddedDialog(added = false, onDismiss = dismiss)
-                SettingsDialog.RECONNECT_WINDOW -> ReconnectWindowSheet(
+                SettingsDialog.SHARING -> DurationSheet(
+                    title = "Keep screen sharing active for",
+                    current = sharing ?: ReconnectWindow(10),
+                    onConfirm = { window ->
+                        dialog = null
+                        scope.launch { settings.setKeepSharing(window) }
+                    },
+                    onDismiss = dismiss,
+                )
+                SettingsDialog.RECONNECT_WINDOW -> DurationSheet(
+                    title = "Keep trying for",
                     current = reconnectWindow,
                     onConfirm = { window ->
                         dialog = null
@@ -448,4 +478,10 @@ private fun SwitchRow(
     )
 }
 
-private enum class SettingsDialog { VOLUME_KEYS, TILE_ADDED, ADD_TILE_BY_HAND, RECONNECT_WINDOW }
+private enum class SettingsDialog { VOLUME_KEYS, TILE_ADDED, ADD_TILE_BY_HAND, RECONNECT_WINDOW, SHARING }
+
+private enum class SharingOption(val label: String, val duration: ReconnectWindow?) {
+    OFF("Off", null),
+    BRIEF("10 seconds", ReconnectWindow(10)),
+    UNLIMITED("Until stopped", ReconnectWindow(null)),
+}

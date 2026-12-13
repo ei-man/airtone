@@ -95,6 +95,7 @@ class SwitchTileService : TileService() {
         val alive = state.activeReceivers
         val streaming = state.streamingReceivers.size
         return when {
+            state is SessionState.Sharing -> "Screen sharing active"
             alive.isEmpty() -> NOT_STREAMING
             alive.size == 1 -> alive[0].receiver.displayName
             streaming in 1 until alive.size -> "$streaming of ${alive.size} speakers"
