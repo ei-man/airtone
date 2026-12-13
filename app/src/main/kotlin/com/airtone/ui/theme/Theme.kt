@@ -33,6 +33,10 @@ enum class AppTheme(val label: String) {
     SWISS_BLUE("Swiss blue"),
     NEON("Neon"),
     PHONE("Phone's colours"),
+    CARBON("Carbon"),
+    STUDIO("Studio"),
+    NORDIC("Nordic"),
+    SAKURA("Sakura"),
     ;
 
     companion object {

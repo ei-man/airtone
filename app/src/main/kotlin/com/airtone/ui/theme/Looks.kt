@@ -61,6 +61,10 @@ internal object Looks {
         AppTheme.AURORA_GLASS -> aurora(dark)
         AppTheme.SWISS_BLUE -> swiss(dark)
         AppTheme.NEON -> neon(dark)
+        AppTheme.CARBON -> carbon(dark)
+        AppTheme.STUDIO -> studio(dark)
+        AppTheme.NORDIC -> nordic(dark)
+        AppTheme.SAKURA -> sakura(dark)
     }
 
     fun phone(scheme: ColorScheme, dark: Boolean) = Look(
@@ -73,6 +77,130 @@ internal object Looks {
         activeFill = SolidColor(scheme.primary),
         material = true,
     )
+
+    private fun tonal(
+        scheme: ColorScheme,
+        dark: Boolean,
+        start: Color,
+        end: Color = start,
+        radius: Int,
+        slider: SliderStyle = SliderStyle.ROUND,
+        chip: ChipStyle = ChipStyle.FILLED,
+        weight: FontWeight = FontWeight.Medium,
+        edge: Color = scheme.primary.copy(alpha = 0.22f),
+        cardEdge: Color? = null,
+        sliderFill: Brush? = null,
+    ) = Look(
+        dark = dark,
+        scheme = scheme,
+        backdrop = listOf(SolidColor(scheme.background)),
+        card = scheme.surfaceContainer,
+        cardShape = RoundedCornerShape(radius.dp),
+        cardEdge = cardEdge,
+        active = scheme.copy(
+            surfaceContainer = lerp(start, end, 0.5f),
+            onSecondaryContainer = scheme.primary,
+            outlineVariant = scheme.primary.copy(alpha = 0.17f),
+        ),
+        activeFill = if (start == end) SolidColor(start) else Brush.linearGradient(listOf(start, end)),
+        activeEdge = edge,
+        sliderFill = sliderFill,
+        slider = slider,
+        chip = chip,
+        titleWeight = weight,
+    )
+
+    private fun carbon(dark: Boolean): Look {
+        val scheme = scheme(
+            dark,
+            background = if (dark) Color(0xFF000000) else Color(0xFFECECEE),
+            panel = if (dark) Color(0xFF101012) else Color(0xFFF7F7F9),
+            text = if (dark) Color(0xFFF6F6F7) else Color(0xFF121214),
+            muted = if (dark) Color(0xFFA9ABB0) else Color(0xFF57575F),
+            accent = if (dark) Color(0xFFFFFFFF) else Color(0xFF101012),
+            onAccent = if (dark) Color(0xFF101012) else Color(0xFFFFFFFF),
+            chip = if (dark) Color(0xFF242428) else Color(0xFFE5E5E8),
+            onChip = if (dark) Color(0xFFA9ABB0) else Color(0xFF57575F),
+            track = if (dark) Color(0xFF37373B) else Color(0xFFD9D9DD),
+            outline = if (dark) Color(0xFF696A70) else Color(0xFF82828A),
+        )
+        return tonal(
+            scheme, dark,
+            if (dark) Color(0xFF1C1C1F) else Color(0xFFFFFFFF),
+            radius = 16, slider = SliderStyle.BAR, chip = ChipStyle.TEXT, weight = FontWeight.Bold,
+        )
+    }
+
+    private fun studio(dark: Boolean): Look {
+        val scheme = scheme(
+            dark,
+            background = if (dark) Color(0xFF130F0C) else Color(0xFFE9DECC),
+            panel = if (dark) Color(0xFF241D18) else Color(0xFFF8F0E3),
+            text = if (dark) Color(0xFFF9ECD7) else Color(0xFF32251B),
+            muted = if (dark) Color(0xFFC9AF90) else Color(0xFF6E5139),
+            accent = if (dark) Color(0xFFE9BF7C) else Color(0xFF834C16),
+            onAccent = if (dark) Color(0xFF23170C) else Color(0xFFFFF8ED),
+            chip = if (dark) Color(0xFF443323) else Color(0xFFE9D7BB),
+            onChip = if (dark) Color(0xFFC9AF90) else Color(0xFF6E5139),
+            track = if (dark) Color(0xFF514031) else Color(0xFFDFCCB1),
+            outline = if (dark) Color(0xFF897052) else Color(0xFF988468),
+        )
+        return tonal(
+            scheme, dark,
+            if (dark) Color(0xFF382A1C) else Color(0xFFFFF8E8),
+            if (dark) Color(0xFF201C19) else Color(0xFFF3E3C9),
+            radius = 10, slider = SliderStyle.THIN, chip = ChipStyle.OUTLINED,
+            edge = scheme.primary.copy(alpha = 0.66f),
+            cardEdge = scheme.outline.copy(alpha = 0.4f),
+            sliderFill = Brush.horizontalGradient(
+                listOf(if (dark) Color(0xFFB77B39) else Color(0xFFB0752B), scheme.primary),
+            ),
+        )
+    }
+
+    private fun nordic(dark: Boolean): Look {
+        val scheme = scheme(
+            dark,
+            background = if (dark) Color(0xFF0D1C25) else Color(0xFFEAF0F2),
+            panel = if (dark) Color(0xFF162932) else Color(0xFFFDFEFE),
+            text = if (dark) Color(0xFFE0F3F4) else Color(0xFF172F38),
+            muted = if (dark) Color(0xFFB0CED5) else Color(0xFF405A63),
+            accent = if (dark) Color(0xFF83DFCF) else Color(0xFF115E60),
+            onAccent = if (dark) Color(0xFF092728) else Color(0xFFFFFFFF),
+            chip = if (dark) Color(0xFF26464F) else Color(0xFFE0EEEF),
+            onChip = if (dark) Color(0xFFB0CED5) else Color(0xFF405A63),
+            track = if (dark) Color(0xFF355460) else Color(0xFFC0DAD9),
+            outline = if (dark) Color(0xFF61858C) else Color(0xFF799599),
+        )
+        return tonal(
+            scheme, dark,
+            if (dark) Color(0xFF18434B) else Color(0xFFC6EAE2),
+            if (dark) Color(0xFF153440) else Color(0xFFDEEEF5),
+            radius = 24,
+        )
+    }
+
+    private fun sakura(dark: Boolean): Look {
+        val scheme = scheme(
+            dark,
+            background = if (dark) Color(0xFF20111F) else Color(0xFFFFF5F6),
+            panel = if (dark) Color(0xFF321F2E) else Color(0xFFFFFFFF),
+            text = if (dark) Color(0xFFFFF0F3) else Color(0xFF482033),
+            muted = if (dark) Color(0xFFDDB8CF) else Color(0xFF70495A),
+            accent = if (dark) Color(0xFFFFACBF) else Color(0xFF9A3158),
+            onAccent = if (dark) Color(0xFF44162B) else Color(0xFFFFFFFF),
+            chip = if (dark) Color(0xFF5B304C) else Color(0xFFF7DAE5),
+            onChip = if (dark) Color(0xFFDDB8CF) else Color(0xFF70495A),
+            track = if (dark) Color(0xFF654157) else Color(0xFFEAC8D5),
+            outline = if (dark) Color(0xFF966E84) else Color(0xFFB58C9F),
+        )
+        return tonal(
+            scheme, dark,
+            if (dark) Color(0xFF59293F) else Color(0xFFFFD6DF),
+            if (dark) Color(0xFF38203F) else Color(0xFFF7E6F7),
+            radius = 30,
+        )
+    }
 
     private fun forest(dark: Boolean): Look {
         val green = Color(0xFF22D464)
@@ -114,7 +242,7 @@ internal object Looks {
                 0.55f to lerp(panel, green, if (dark) 0.06f else 0.08f),
                 1f to panel,
             ),
-            glow = green.copy(alpha = if (dark) 0.7f else 0.45f),
+            glow = green.copy(alpha = if (dark) 0.42f else 0.25f),
             chip = ChipStyle.TEXT,
         )
     }
@@ -161,18 +289,18 @@ internal object Looks {
         )
         val night = scheme(
             dark = true, background = Color(0xFF15120E), panel = Color(0xFF221E19),
-            text = Color(0xFFF1EADF), muted = Color(0xFFA99E90),
+            text = Color(0xFFDDD2C1), muted = Color(0xFFA99E90),
             accent = Color(0xFFF0652C), onAccent = ink,
-            chip = Color(0xFF332D26), onChip = Color(0xFFF1EADF),
+            chip = Color(0xFF332D26), onChip = Color(0xFFDDD2C1),
             track = Color(0xFF332D26), outline = Color(0xFFD9CFBF),
         )
         // The playing card is the other brightness: ink on paper, paper at night.
         val scheme = if (dark) night else light
         val active = if (dark) {
             light.copy(
-                surfaceContainer = Color(0xFFF1EADF),
+                surfaceContainer = Color(0xFFDDD2C1),
                 surfaceVariant = Color(0xFFD9CFBF),
-                onSurfaceVariant = Color(0xFF5C544A),
+                onSurfaceVariant = Color(0xFF483F36),
             )
         } else {
             night.copy(surfaceVariant = Color(0xFF3A342C))
@@ -185,7 +313,7 @@ internal object Looks {
             cardShape = RoundedCornerShape(18.dp),
             cardShadow = if (dark) null else Color(0x663C2814),
             active = active,
-            activeFill = SolidColor(if (dark) Color(0xFFF1EADF) else ink),
+            activeFill = SolidColor(if (dark) Color(0xFFDDD2C1) else ink),
             slider = SliderStyle.THIN,
             chip = ChipStyle.OUTLINED,
             titleWeight = FontWeight.Bold,
@@ -246,12 +374,12 @@ internal object Looks {
             scheme(
                 dark, background = Color(0xFFF5F5F2), panel = Color.White,
                 text = Color(0xFF0D0D0D), muted = Color(0xFF5E5E5A),
-                accent = Color(0xFF1F3BFF), onAccent = Color.White,
+                accent = Color(0xFF2944CD), onAccent = Color.White,
                 chip = Color(0xFFF0F0EC), onChip = Color(0xFF0D0D0D),
                 track = Color(0xFFEBEBE7), outline = Color(0xFF0D0D0D),
             )
         }
-        val blue = if (dark) Color(0xFF2F4BFF) else Color(0xFF1F3BFF)
+        val blue = if (dark) Color(0xFF354DCE) else Color(0xFF2944CD)
         return Look(
             dark = dark,
             scheme = scheme,
@@ -377,7 +505,8 @@ private fun ColorScheme.onPrimarySurface(): ColorScheme {
         surfaceContainer = base,
         surfaceContainerHighest = lerp(base, on, 0.2f),
         onSurface = on,
-        onSurfaceVariant = lerp(base, on, 0.8f),
+        surfaceVariant = lerp(base, on, 0.12f),
+        onSurfaceVariant = on,
         outline = lerp(base, on, 0.6f),
         outlineVariant = lerp(base, on, 0.3f),
         error = on,
