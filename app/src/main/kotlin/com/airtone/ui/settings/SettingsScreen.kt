@@ -143,7 +143,7 @@ fun SettingsScreen(
             Group("Playback") {
                 SwitchRow(
                     icon = R.drawable.ic_line_mute,
-                    title = "Mute this phone while streaming",
+                    title = "Mute phone while streaming",
                     description = "Your phone's volume comes back when you stop.",
                     tag = "setting_mute_phone",
                     checked = silenceThisPhone,
