@@ -4,4 +4,5 @@
     <exclude domain="file" path="datastore/airtone-passwords.preferences_pb" />
     <exclude domain="file" path="datastore/airtone-device.preferences_pb" />
     <exclude domain="file" path="logs/" />
+    <exclude domain="sharedpref" path="play_access.xml" />
 </full-backup-content>

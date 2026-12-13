@@ -71,9 +71,14 @@ Remove personal information from any log excerpts before sharing them.
 
 | | Google Play | Side-loaded (`foss`) |
 |---|---|---|
-| Streaming, all features above | ✓ | ✓ |
+| One speaker and four themes | Free | Included |
+| Multiple speakers and saved groups | Pro | Included |
+| Four more themes | Supporter (includes Pro) | Included |
+| All twelve themes | Patron (includes Supporter) | Included |
 | Volume keys control the speakers even while the app you're streaming is on screen | | ✓, needs an accessibility permission |
 | Skip Android's screen-sharing prompt | | ✓, set up once through adb or [Shizuku](https://shizuku.rikka.app/) |
+
+On Google Play, seven days of full access start when two speakers first play together. No payment details or automatic charge. After the trial, an existing stream can finish and saved groups stay on your phone. The next group session requires Pro or higher. All themes can be previewed for free. Upgrades are one-time purchases. Open **Settings → Your plan** to upgrade or restore purchases through Google Play. The side-loaded build contains no billing library.
 
 Both builds use the same Android package name. Switching between differently signed builds requires uninstalling first, which removes local settings.
 
@@ -101,6 +106,6 @@ under `/opt/android-studio/jbr`. Set `ANDROID_HOME` or use `sdk.dir` in
 
 ## License
 
-AirTone is free software, licensed under the GNU General Public License version 3 only (GPL-3.0-only). See [LICENSE](LICENSE). The open-source libraries it uses are listed in the app under Settings → Libraries used.
+AirTone is free software, licensed under the GNU General Public License version 3 only (GPL-3.0-only). See [LICENSE](LICENSE). The libraries it uses are listed in the app under Settings → Libraries used.
 
 AirPlay is a trademark of Apple Inc., registered in the U.S. and other countries and regions. AirTone is not affiliated with Apple.

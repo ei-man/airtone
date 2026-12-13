@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -22,6 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.airtone.AirToneApplication
+import com.airtone.access.LocalAccess
 import com.airtone.settings.AirToneSettings
 
 /** The themes offered in settings, each in a light and a dark version ([Looks]). */
@@ -32,22 +36,18 @@ enum class AppTheme(val label: String) {
     AURORA_GLASS("Aurora glass"),
     SWISS_BLUE("Swiss blue"),
     NEON("Neon"),
-    PHONE("Phone's colours"),
+    PHONE(if (Build.VERSION.SDK_INT >= 31) "Phone's colours" else "Material"),
     CARBON("Carbon"),
     STUDIO("Studio"),
     NORDIC("Nordic"),
     SAKURA("Sakura"),
+    EVENT_HORIZON("Event horizon"),
     ;
 
     companion object {
         val DEFAULT = FOREST_GLOW
 
-        /** Wallpaper colours arrived in Android 12. */
-        val AVAILABLE: List<AppTheme>
-            get() = if (Build.VERSION.SDK_INT >= 31) entries else entries - PHONE
-
-        // Through AVAILABLE, as a backup can bring PHONE to an older phone.
-        fun fromName(name: String?): AppTheme = AVAILABLE.firstOrNull { it.name == name } ?: DEFAULT
+        fun fromName(name: String?): AppTheme = entries.firstOrNull { it.name == name } ?: DEFAULT
     }
 }
 
@@ -79,7 +79,11 @@ val LocalLook = staticCompositionLocalOf<Look> { error("No AirToneTheme") }
 fun AirToneTheme(settings: AirToneSettings, content: @Composable () -> Unit) {
     val theme by settings.theme.collectAsStateWithLifecycle(initialValue = settings.currentTheme())
     val appearance by settings.appearance.collectAsStateWithLifecycle(initialValue = settings.currentAppearance())
-    AirToneTheme(theme, appearance.isDark(), content)
+    val store = (LocalContext.current.applicationContext as AirToneApplication).container.accessStore
+    val access by store.access.collectAsStateWithLifecycle()
+    CompositionLocalProvider(LocalAccess provides access) {
+        AirToneTheme(access.theme(theme), appearance.isDark(), content)
+    }
 }
 
 /**
@@ -130,7 +134,10 @@ fun lookSwitchColors(): SwitchColors {
 
 @Composable
 fun AppTheme.look(dark: Boolean): Look {
-    if (this != AppTheme.PHONE || Build.VERSION.SDK_INT < 31) return remember(this, dark) { Looks.of(this, dark) }
+    if (this != AppTheme.PHONE) return remember(this, dark) { Looks.of(this, dark) }
+    if (Build.VERSION.SDK_INT < 31) return remember(dark) {
+        Looks.phone(if (dark) darkColorScheme() else lightColorScheme(), dark)
+    }
     val context = LocalContext.current
     return remember(context, dark) {
         Looks.phone(if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context), dark)

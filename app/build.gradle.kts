@@ -226,6 +226,7 @@ androidComponents {
 }
 
 dependencies {
+    "playImplementation"(libs.play.billing)
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.uiautomator)

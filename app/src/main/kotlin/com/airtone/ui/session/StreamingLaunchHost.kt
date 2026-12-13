@@ -10,6 +10,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -20,6 +22,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.airtone.AirToneApplication
+import com.airtone.access.LocalUpgrade
+import com.airtone.access.Tier
 import com.airtone.capture.CaptureSource
 import com.airtone.capture.ConsentShortcutState
 import com.airtone.model.Fix
@@ -75,6 +79,8 @@ fun StreamingLaunchHost(
 ) {
     val context = LocalContext.current
     val container = (context.applicationContext as AirToneApplication).container
+    val store = container.accessStore
+    var upgrade by rememberSaveable { mutableStateOf<Tier?>(null) }
     val controller = container.streaming
     val settings = container.settings
     val passwords = container.passwords
@@ -135,6 +141,11 @@ fun StreamingLaunchHost(
 
     // Resolve every password before spending the one capture grant.
     suspend fun prepare(targets: List<Receiver>, add: Boolean) {
+        if ((add || targets.size > 1) && !store.access.value.canStartGroup) {
+            abandon()
+            upgrade = Tier.PRO
+            return
+        }
         val missing = targets.firstOrNull { it.requiresPassword && passwords.get(it.id) == null }
         if (missing != null) {
             step = LaunchStep.Password(missing, targets, wasRejected = false, add = add)
@@ -161,7 +172,11 @@ fun StreamingLaunchHost(
 
     val captureChoice by settings.captureChoice.collectAsStateWithLifecycle(initialValue = null)
     val session by controller.state.collectAsStateWithLifecycle()
-    RefreshOnResume { ConsentShortcutState.refresh(context) }
+    RefreshOnResume {
+        ConsentShortcutState.refresh(context)
+        store.resume()
+    }
+    upgrade?.let { store.Upgrades(it) { upgrade = null } }
     val consentSkipped by ConsentShortcutState.allowed.collectAsStateWithLifecycle()
     if (launch.pickingSource) {
         SourcePickerDialog(
@@ -204,18 +219,19 @@ fun StreamingLaunchHost(
     }
 
     // Not remembered: it closes over this composition's launchers and state.
-    content(
-        StreamingLaunch(
-            begin = { targets, add -> scope.launch { prepare(targets, add) } },
-            onPasswordRetry = { receiver, join ->
-                scope.launch { passwords.forget(receiver.id) }
-                controller.dismissError()
-                step = LaunchStep.Password(receiver, listOf(receiver), wasRejected = true, add = join)
-            },
-            onChooseSource = { launch.pickingSource = true },
-            overlayOpen = step != LaunchStep.Idle || launch.pickingSource,
-        ),
+    val actions = StreamingLaunch(
+        begin = { targets, add -> scope.launch { prepare(targets, add) } },
+        onPasswordRetry = { receiver, join ->
+            scope.launch { passwords.forget(receiver.id) }
+            controller.dismissError()
+            step = LaunchStep.Password(receiver, listOf(receiver), wasRejected = true, add = join)
+        },
+        onChooseSource = { launch.pickingSource = true },
+        overlayOpen = step != LaunchStep.Idle || launch.pickingSource || upgrade != null,
     )
+    CompositionLocalProvider(LocalUpgrade provides { upgrade = it }) {
+        content(actions)
+    }
 }
 
 /**

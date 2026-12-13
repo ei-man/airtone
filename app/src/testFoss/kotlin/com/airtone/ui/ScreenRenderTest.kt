@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.airtone.ui.preview.ReceiverListSample
+import com.airtone.ui.theme.AppTheme
 import com.airtone.ui.preview.SpeakerListCase
 import com.airtone.ui.preview.SpeakerSheetSample
 import com.airtone.ui.preview.SwitchPanelSample
@@ -47,6 +48,12 @@ class ScreenRenderTest {
 
     @Test
     fun idle() = render("01-idle", SpeakerListCase.IDLE)
+
+    @Test
+    fun eclipse() {
+        setScreen { ReceiverListSample(SpeakerListCase.GROUP, AppTheme.EVENT_HORIZON) }
+        capture("14-eclipse")
+    }
 
     @Test
     fun playing() = render("02-playing", SpeakerListCase.PLAYING)

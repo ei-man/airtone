@@ -65,6 +65,7 @@ internal object Looks {
         AppTheme.STUDIO -> studio(dark)
         AppTheme.NORDIC -> nordic(dark)
         AppTheme.SAKURA -> sakura(dark)
+        AppTheme.EVENT_HORIZON -> horizon(dark)
     }
 
     fun phone(scheme: ColorScheme, dark: Boolean) = Look(
@@ -109,6 +110,45 @@ internal object Looks {
         chip = chip,
         titleWeight = weight,
     )
+
+    private fun horizon(dark: Boolean): Look {
+        val sky = if (dark) Color(0xFF09091F) else Color(0xFFFFF3E9)
+        val violet = Color(0xFF9276FF)
+        val coral = Color(0xFFFF746F)
+        val gold = Color(0xFFFFDC85)
+        val ink = Color(0xFF14112E)
+        val scheme = scheme(
+            dark, background = sky, clearBackground = true,
+            panel = if (dark) Color(0xFF191832) else Color(0xFFFFFBF6),
+            text = if (dark) Color(0xFFFFF4ED) else ink,
+            muted = if (dark) Color(0xFFCAC3E6) else Color(0xFF554568),
+            accent = if (dark) gold else Color(0xFF71369F),
+            onAccent = if (dark) ink else Color.White,
+            chip = if (dark) Color(0xFF342951) else Color(0xFFF0E1F7),
+            onChip = if (dark) Color(0xFFFFDFAE) else Color(0xFF602C77),
+            track = if (dark) Color(0xFF413661) else Color(0xFFEADCF2),
+            outline = if (dark) Color(0xFF9280AF) else Color(0xFF967AB2),
+        )
+        val dusk = Color(0xFF31215C)
+        return Look(
+            dark = dark, scheme = scheme,
+            backdrop = listOf(
+                SolidColor(sky),
+                Spot(0.9f, 0.06f, 0.85f, violet.copy(alpha = 0.21f)),
+                Spot(0.08f, 0.9f, 0.95f, coral.copy(alpha = 0.16f)),
+            ),
+            card = scheme.surfaceContainer, cardShape = RoundedCornerShape(24.dp),
+            cardEdge = violet.copy(alpha = 0.28f),
+            active = onFill(true, dusk, Color.White).copy(
+                primary = gold, onPrimary = ink, tertiary = gold, surfaceVariant = Color(0xFF504270),
+            ),
+            activeFill = Eclipse(ink, dusk),
+            activeEdge = coral.copy(alpha = 0.66f),
+            glow = coral.copy(alpha = 0.34f),
+            sliderFill = Brush.horizontalGradient(listOf(Color(0xFFAE98FF), coral, gold)),
+            chip = ChipStyle.OUTLINED, titleWeight = FontWeight.SemiBold,
+        )
+    }
 
     private fun carbon(dark: Boolean): Look {
         val scheme = scheme(
@@ -529,5 +569,18 @@ private class Spot(val x: Float, val y: Float, val radius: Float, val color: Col
         center = Offset(size.width * x, size.height * y),
         radius = size.width * radius,
         colors = listOf(color, color.copy(alpha = 0f)),
+    )
+}
+
+/** Rings sized to the card width so the corona stays round even in a tall group. */
+private class Eclipse(val ink: Color, val dusk: Color) : ShaderBrush() {
+    override fun createShader(size: Size): Shader = RadialGradientShader(
+        center = Offset(size.width * 0.69f, size.height * 0.5f),
+        radius = size.width * 0.68f,
+        colors = listOf(
+            ink, Color(0xFF201538), Color(0xFF78375D), Color(0xFFB05D69),
+            Color(0xFF933456), Color(0xFF552C69), dusk, Color(0xFF63458D), dusk, ink,
+        ),
+        colorStops = listOf(0f, 0.265f, 0.279f, 0.286f, 0.294f, 0.35f, 0.435f, 0.439f, 0.443f, 1f),
     )
 }

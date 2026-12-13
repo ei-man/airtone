@@ -54,6 +54,8 @@ import com.airtone.model.AirPlayVersion
 import com.airtone.model.BufferDepth
 import com.airtone.model.Receiver
 import com.airtone.model.ReconnectWindow
+import com.airtone.access.LocalAccess
+import com.airtone.access.UpgradeRow
 import com.airtone.ui.DetailScreen
 import com.airtone.ui.Segments
 import com.airtone.ui.switcher.SwitchTileService
@@ -93,7 +95,8 @@ fun SettingsScreen(
     var dialog by rememberSaveable { mutableStateOf<SettingsDialog?>(null) }
     val showTechnicalDetails by settings.showTechnicalDetails
         .collectAsStateWithLifecycle(initialValue = settings.currentShowTechnicalDetails())
-    val theme by settings.theme.collectAsStateWithLifecycle(initialValue = settings.currentTheme())
+    val savedTheme by settings.theme.collectAsStateWithLifecycle(initialValue = settings.currentTheme())
+    val theme = LocalAccess.current.theme(savedTheme)
     val appearance by settings.appearance.collectAsStateWithLifecycle(initialValue = settings.currentAppearance())
     val tileInShade by settings.tileAdded.collectAsStateWithLifecycle(initialValue = settings.currentTileAdded())
 
@@ -129,6 +132,7 @@ fun SettingsScreen(
                 .verticalScroll(scroll)
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
         ) {
+            UpgradeRow()
             Group("Look") {
                 ActionRow(
                     icon = R.drawable.ic_line_eye,
@@ -289,7 +293,7 @@ fun SettingsScreen(
                 ActionRow(
                     icon = R.drawable.ic_line_book,
                     title = "Libraries used",
-                    description = "Open-source projects AirTone is built on.",
+                    description = "Software AirTone is built on.",
                     tag = "setting_licences",
                     onClick = onLicences,
                 )
@@ -361,7 +365,7 @@ private fun exportFileName(): String {
 
 /** A heading and the rows under it, on one card in the theme's style. */
 @Composable
-private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     val look = LocalLook.current
     Text(
         text = title.uppercase(),

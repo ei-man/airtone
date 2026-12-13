@@ -1,0 +1,61 @@
+package com.airtone.access
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.airtone.ui.settings.ThemeBrowser
+import com.airtone.ui.theme.AirToneTheme
+import com.airtone.ui.theme.AppTheme
+import com.airtone.ui.theme.Appearance
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [36], qualifiers = "w412dp-h850dp-320dpi")
+class UpgradeTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `a Pro owner sees the local upgrade prices and can go straight to Patron`() {
+        val catalog = Catalog(setOf("airtone_pro"))
+        val prices = mapOf(Product.PRO_SUPPORTER to "€5.00", Product.PRO_PATRON to "€15.00")
+        var checkout: String? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalAccess provides Access(catalog.owned)) {
+                AirToneTheme(dark = true) {
+                    UpgradeContent(Shop(prices), Tier.FREE, {}, {}) { offer, _ -> checkout = offer.id }
+                }
+            }
+        }
+        if (System.getProperty("roborazzi.test.record") == "true") {
+            compose.onRoot().captureRoboImage("build/renders/15-upgrades.png")
+        }
+        compose.onNodeWithText("€5.00").assertExists()
+        compose.onNodeWithText("€15.00").performScrollTo().performClick()
+        assertEquals("pro_to_patron", checkout)
+    }
+
+    @Test fun `previewing a locked theme offers the right upgrade without applying it`() {
+        var required: Tier? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalAccess provides Access(Tier.FREE), LocalUpgrade provides { required = it }) {
+                AirToneTheme {
+                    ThemeBrowser(AppTheme.DEFAULT, Appearance.DARK, emptyList(), {}, { error("Applied a locked theme") }, {})
+                }
+            }
+        }
+        compose.onNodeWithText("Ember").performClick()
+        compose.onNodeWithText("Unlock with Supporter").performClick()
+        assertEquals(Tier.SUPPORTER, required)
+    }
+}

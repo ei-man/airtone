@@ -28,6 +28,7 @@ robolectric = "4.17"
 roborazzi = "1.77.0"
 
 [libraries]
+play-billing = { module = "com.android.billingclient:billing-ktx", version = "9.2.1" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }

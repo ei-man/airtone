@@ -7,6 +7,7 @@ import android.os.Build
 import android.util.Log
 import android.widget.Toast
 import com.airtone.capture.CaptureSource
+import com.airtone.access.AccessStore
 import com.airtone.discovery.MdnsRaopDiscovery
 import com.airtone.discovery.MergedDiscovery
 import com.airtone.discovery.NsdRaopDiscovery
@@ -141,6 +142,8 @@ class AppContainer(context: Context) {
             }
         }
     }
+
+    val accessStore by lazy { AccessStore(appContext, streaming.state) }
 
     suspend fun selectCaptureSource(source: CaptureSource): Boolean {
         if (!streaming.changeSource(source)) return false
