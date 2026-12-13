@@ -25,6 +25,7 @@ import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus
 import com.airtone.model.SessionState
+import com.airtone.settings.AirToneSettings.GroupMember
 import com.airtone.ui.capture.CaptureSourceControls
 import com.airtone.ui.discovery.DiscoveryUiState
 import com.airtone.ui.discovery.ReceiverListScreen
@@ -75,12 +76,13 @@ fun ReceiverListSample(
     case: SpeakerListCase,
     theme: AppTheme = AppTheme.DEFAULT,
     dark: Boolean = true,
+    savedGroup: Boolean = false,
 ) {
     AirToneTheme(theme, dark) {
         Backdrop {
             ReceiverListScreen(
                 state = DiscoveryUiState.Receivers(receiversFor(case)),
-                controls = sampleControls(case),
+                controls = sampleControls(case, savedGroup),
                 capture = sampleCaptureSource(case),
                 refreshing = false,
                 onRefresh = {},
@@ -144,7 +146,13 @@ fun SpeakerSheetSample(theme: AppTheme = AppTheme.DEFAULT, dark: Boolean = true)
     }
 }
 
-private fun sampleControls(case: SpeakerListCase) = SpeakerControls(
+private fun sampleControls(case: SpeakerListCase, savedGroup: Boolean = false) = SpeakerControls(
+    hasPlayed = savedGroup,
+    groups = if (savedGroup) {
+        mapOf("Downstairs" to listOf(KITCHEN, GYM).map { GroupMember(it.id, it.displayName) })
+    } else {
+        emptyMap()
+    },
     session = sessionFor(case),
     // Living Room is deliberately absent: a speaker nobody has ever connected
     // to has no level to show, and that is a state the row has to draw.
