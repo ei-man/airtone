@@ -46,6 +46,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.airtone.R
+import com.airtone.access.LocalAccess
+import com.airtone.access.LocalUpgrade
+import com.airtone.access.tier
 import com.airtone.model.Receiver
 import com.airtone.ui.DetailScreen
 import com.airtone.ui.Segments
@@ -70,8 +73,11 @@ internal fun ThemeBrowser(
     onApply: (AppTheme) -> Unit,
     onBack: () -> Unit,
 ) {
+    val access = LocalAccess.current
+    val upgrade = LocalUpgrade.current
     var preview by rememberSaveable { mutableStateOf<AppTheme?>(null) }
     val grid = rememberLazyGridState()
+    val themes = remember { AppTheme.entries.sortedBy { it.tier } }
     val theme = preview
     val back = { if (theme == null) onBack() else preview = null }
     BackHandler(onBack = back)
@@ -94,8 +100,12 @@ internal fun ThemeBrowser(
                                 }
                             }
                         }
-                        Button(onClick = { onApply(theme) }, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                            Text("Apply")
+                        val locked = theme.tier > access.unlocked
+                        Button(
+                            onClick = { if (locked) upgrade(theme.tier) else onApply(theme) },
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        ) {
+                            Text(if (locked) "Unlock with ${theme.tier.label}" else "Apply")
                         }
                     }
                 }
@@ -121,7 +131,7 @@ internal fun ThemeBrowser(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(vertical = 16.dp),
             ) {
-                items(AppTheme.AVAILABLE) { option ->
+                items(themes) { option ->
                     ThemeTile(option, current == option) { preview = option }
                 }
             }
@@ -185,6 +195,9 @@ private fun ThemeTile(theme: AppTheme, current: Boolean, onClick: () -> Unit) {
                 )
             }
         }
-        Text(theme.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(vertical = 6.dp))
+        Text(theme.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+        if (theme.tier > LocalAccess.current.owned) {
+            Text(theme.tier.label, style = MaterialTheme.typography.labelSmall, color = scheme.primary)
+        }
     }
 }

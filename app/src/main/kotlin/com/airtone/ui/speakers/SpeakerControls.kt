@@ -6,6 +6,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.airtone.AirToneApplication
+import com.airtone.access.LocalUpgrade
+import com.airtone.access.Tier
 import com.airtone.model.Protocol
 import com.airtone.model.Receiver
 import com.airtone.model.ReceiverStatus.Stage
@@ -64,6 +66,7 @@ fun speakerControls(
 ): SpeakerControls {
     val context = LocalContext.current
     val container = (context.applicationContext as AirToneApplication).container
+    val upgrade = LocalUpgrade.current
     val controller = container.streaming
     val settings = container.settings
     val scope = rememberCoroutineScope()
@@ -104,7 +107,11 @@ fun speakerControls(
         groups = groups,
         onRenameGroup = { old, name -> scope.launch { settings.renameGroup(old, name) } },
         onPlayGroup = launch::playGroup,
-        onSaveGroup = { name, speakers -> scope.launch { settings.saveGroup(name, speakers) } },
+        onSaveGroup = { name, speakers ->
+            if (container.accessStore.access.value.unlocked >= Tier.PRO) {
+                scope.launch { settings.saveGroup(name, speakers) }
+            } else upgrade(Tier.PRO)
+        },
         onDeleteGroup = { name -> scope.launch { settings.deleteGroup(name) } },
         onPlay = launch::play,
         onAdd = launch::add,

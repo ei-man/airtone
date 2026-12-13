@@ -22,16 +22,36 @@ For Google Play, use [the Play description](play/en-US/full_description.txt). Th
 
 ## Google Play Console
 
-Suggested category **Music & Audio**. The current build is free, with no ads, account or purchase flow. Review the listing, privacy policy, Data safety and product configuration again if billing is introduced.
+Suggested category **Music & Audio**. AirTone is a free download with optional one-time purchases. Set up the products below and review the billing SDK disclosures in Data safety before submission.
 
 - Supply a public support email. Set the website to https://github.com/ei-man/airtone and the privacy URL to https://github.com/ei-man/airtone/blob/main/PRIVACY.md after verifying access.
 - Complete content rating, target audience, countries, app access and the foreground service declaration. Use the signed Play AAB for internal testing. Confirm Play App Signing and package availability before enrolling.
 - Check whether the account requires [closed testing before production](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en).
 - Review the [Data safety form](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en) against the shipping bundle. There is no developer collection service. Audio goes off-device to user-selected receivers, with phone and source labels on supported devices. Review audio, device and app information, ephemeral processing and user-initiated transfer separately. DLNA serves WAV over local HTTP, so avoid claiming universal encryption. Settings can be backed up by Android. Passwords and logs are excluded. Exporting logs is manual.
 
+### Lifetime products
+
+Set up a merchant profile and upload the signed Play bundle for internal testing. Create six [one-time products](https://support.google.com/googleplay/android-developer/answer/16430488) with one standard Buy option each. Keep quantity at one and do not enable rentals, automatic promotions or purchases outside the app. The three upgrade products depend on prior ownership. Activate all six in the same regions.
+
+| Product ID | Name | EUR | USD |
+| --- | --- | ---: | ---: |
+| `airtone_pro` | AirTone Pro | 4.99 | 4.99 |
+| `airtone_supporter` | AirTone Supporter | 9.99 | 9.99 |
+| `airtone_patron` | AirTone Patron | 19.99 | 19.99 |
+| `pro_to_supporter` | Pro to Supporter | 5.00 | 5.00 |
+| `pro_to_patron` | Pro to Patron | 15.00 | 15.00 |
+| `supporter_to_patron` | Supporter to Patron | 10.00 | 10.00 |
+
+Review each country's displayed prices after tax and rounding. Set the upgrade price to the difference between the two local prices. Repeat after any price change. The app displays Google's prices. It cannot change them at checkout.
+
+1. Add [licence testers](https://developer.android.com/google/play/billing/test) and install from the test track. Confirm the test payment method appears before completing any purchase.
+2. Use separate tester accounts or refund and revoke between paths. Check all three direct purchases, Pro → Supporter → Patron, Pro → Patron and Supporter → Patron. Confirm the prices and that purchased tiers disappear from checkout.
+3. Exercise cancellation, declined and pending payments. Confirm no extra access until payment succeeds. Check acknowledgement in Play Console. Verify offline playback, restoration after reinstall, and loss of the refunded tier after a fresh inventory check. Revoke upgrades before their prerequisite when refunding a whole chain.
+4. The trial is local and can reset with app data. For purchase tests, check ownership in Settings before streaming on two speakers. A running trial can mask a refund. Keep the release blocked until live Play testing passes.
+
 ### Reviewer instructions
 
-No login is required. Put the phone and an AirPlay or DLNA receiver on the same local network. Play audio from an app that allows playback capture. Open AirTone, grant audio and local network permissions when prompted, set a low volume, switch on a speaker and accept Android’s screen sharing prompt. The selected speaker plays the audio. Use the speaker switch or the notification’s Stop action to end streaming.
+No AirTone login is required. One speaker is always free. A second speaker starts a free seven-day trial on first successful group playback. Open Settings → Your plan to review purchases. Put the phone and an AirPlay or DLNA receiver on the same local network. Play audio from an app that allows playback capture. Open AirTone, grant audio and local network permissions when prompted, set a low volume, switch on a speaker and accept Android’s screen sharing prompt. The selected speaker plays the audio. Use the speaker switch or the notification’s Stop action to end streaming.
 
 ### Foreground service declaration
 
