@@ -124,6 +124,14 @@ internal fun SpeakerSheetMain(
 
     PageRow(R.drawable.ic_line_edit, "Rename", null, onRename, Modifier.testTag("speaker_rename"))
 
+    if (controls.onInspect != null && controls.session.statusFor(receiver) == null) {
+        PageRow(
+            R.drawable.ic_line_hide, "Hide speaker", null,
+            onClick = { controls.onHide(receiver); onDone() },
+            modifier = Modifier.testTag("speaker_hide"),
+        )
+    }
+
     if (receiver.protocols.size == 1) {
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             RowLabel(R.drawable.ic_line_airplay, "Connection")
@@ -156,9 +164,6 @@ internal fun SpeakerSheetMain(
         PageRow(R.drawable.ic_line_info, "Details", null, onInspect, Modifier.testTag("speaker_details"))
     }
 
-    if (!inSession && controls.onInspect != null && controls.session.statusFor(receiver) == null) {
-        TextButton(onClick = { controls.onHide(receiver); onDone() }) { Text("Hide speaker") }
-    }
     Spacer(Modifier.height(12.dp))
     SheetButtons(confirm = "Done", onConfirm = onDone)
 }

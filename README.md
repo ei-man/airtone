@@ -19,7 +19,7 @@ AirTone sends music and other app audio over Wi-Fi to AirPlay 2, AirPlay 1 and U
 
 ## Features
 
-- **Choose the source.** Stream all apps that allow audio capture, or select one or more apps. Choose **Select multiple** in the source picker.
+- **Choose the source.** The default is **All audio**. To limit playback, check one or more apps and tap **Apply**.
 - **Hide unused speakers** from the speaker menu. Expand **Hidden** to restore them even when offline.
 - **Several speakers at once**, kept in step on one shared clock, with a volume slider for each. Tap **Save group** while playing to start the same speakers together next time. Use the group menu to rename it. Tap **Keep balance** or **Same level** under the group name to change how the group slider works. After changing speakers, choose **Update saved group** in the group menu.
 - **Switch connections** in a playing speaker’s menu when it offers both AirPlay and DLNA. Only that speaker reconnects.

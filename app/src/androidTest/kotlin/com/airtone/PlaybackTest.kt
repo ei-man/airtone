@@ -47,8 +47,10 @@ class PlaybackTest {
     }
 
     @Test fun freshInstall() {
+        find(By.text("All audio"))
         tap(By.res("capture_source"))
         tap(By.text("A Test low"))
+        tap(By.text("Apply (1)"))
         tap(By.desc("Start playing to $first"))
         tap(By.text("Continue"))
         find(By.text("Share one app"))
@@ -56,7 +58,9 @@ class PlaybackTest {
         tap(By.text("A Test low"))
         receiver("first")
         device.executeShellCommand("am start -W -n com.airtone/.MainActivity")
-        stop(first)
+        find(By.desc("Stop playing to $first"))
+        stopFromNotification()
+        find(By.desc("Start playing to $first"))
     }
 
     @Test fun playback() {
@@ -201,19 +205,23 @@ class PlaybackTest {
     @Test fun switchSource() {
         connect()
         receiver("bothSources")
-        for ((label, sound) in listOf("A Test low" to "low", "A Test high" to "high")) {
-            tap(By.res("capture_source"))
-            tap(By.text(label))
-            receiver(sound)
-        }
         tap(By.res("capture_source"))
-        tap(By.text("Select multiple"))
+        tap(By.text("A Test low"))
+        tap(By.text("Apply (1)"))
+        receiver("low")
+        tap(By.res("capture_source"))
+        tap(By.text("A Test low"))
+        tap(By.text("A Test high"))
+        tap(By.text("Apply (1)"))
+        receiver("high")
+        tap(By.res("capture_source"))
         tap(By.text("A Test low"))
         tap(By.text("Apply (2)"))
         find(By.text("2 apps"))
         receiver("bothSources")
         tap(By.res("capture_source"))
         tap(By.text("All audio"))
+        tap(By.text("Apply"))
         receiver("bothSources")
         stop(first)
     }
@@ -242,6 +250,10 @@ class PlaybackTest {
             device.wakeUp()
             device.executeShellCommand("wm dismiss-keyguard")
         }
+        stopFromNotification()
+    }
+
+    private fun stopFromNotification() {
         device.openNotification()
         find(By.text(first))
         tap(By.text("Stop"))
