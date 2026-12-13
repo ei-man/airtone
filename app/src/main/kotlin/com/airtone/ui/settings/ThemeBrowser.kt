@@ -139,11 +139,7 @@ private fun PreviewSpeaker(name: String, icon: Int, initiallyPlaying: Boolean) {
             nameColor = MaterialTheme.colorScheme.onSurface,
             leading = { Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary) },
             trailing = { PlaySwitch(playing, { playing = it }) },
-            slider = if (playing) {
-                { VolumeSlider(volume, "Preview volume for $name", { volume = it }) }
-            } else {
-                null
-            },
+            slider = { VolumeSlider(volume, "Preview volume for $name", { volume = it }, active = playing) },
         )
     }
 }

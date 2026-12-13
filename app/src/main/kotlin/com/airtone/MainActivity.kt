@@ -115,7 +115,6 @@ private fun AirToneApp(
             top == Destination.Privacy -> PrivacyPolicyScreen(onBack = ::back)
             top == Destination.Settings -> SettingsScreen(
                 speakers = discovered,
-                controls = controls,
                 onBack = ::back,
                 onLicences = { open(Destination.Licences) },
                 onPrivacy = { open(Destination.Privacy) },

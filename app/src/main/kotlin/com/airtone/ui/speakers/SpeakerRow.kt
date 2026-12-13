@@ -145,8 +145,8 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
                 )
             }
         },
-        slider = if (member) {
-            { SpeakerVolume(receiver, controls, active = true) }
+        slider = if (receiver.isSupported) {
+            { SpeakerVolume(receiver, controls, active = member) }
         } else {
             null
         },
@@ -205,7 +205,7 @@ internal fun SpeakerRow(receiver: Receiver, controls: SpeakerControls) {
 }
 
 @Composable
-internal fun SpeakerVolume(receiver: Receiver, controls: SpeakerControls, active: Boolean) {
+private fun SpeakerVolume(receiver: Receiver, controls: SpeakerControls, active: Boolean) {
     VolumeSlider(
         level = StreamingController.levelFor(receiver, controls.volumeLevels),
         description = "Volume for ${receiver.displayName}",
@@ -278,7 +278,7 @@ internal fun SpeakerListItem(
         }
         // Not in the supporting slot, where ListItem would centre the glyph on it.
         slider?.let {
-            Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) { it() }
+            Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp)) { it() }
         }
     }
 }

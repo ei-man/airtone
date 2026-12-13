@@ -35,9 +35,7 @@ class PlaybackTest {
         find(By.desc("Start playing to $first"), 30_000)
         find(By.desc("Start playing to $second"), 30_000)
         for (speaker in listOf(first, second)) {
-            tap(By.desc("Settings for $speaker"))
             volume(speaker, if (physical) .21 else .55)
-            tap(By.text("Done"))
         }
     }
 
@@ -54,7 +52,12 @@ class PlaybackTest {
             }
             receiver("sync")
         }
+        if (automatic) {
+            tap(By.text("Keep balance"))
+            tap(By.text("Same level"))
+        }
         volume(first, if (physical) .13 else .80)
+        if (automatic) find(By.text("Keep balance"))
         receiver("individual")
         volume("all speakers", if (physical) .08 else .44)
         receiver("group")
