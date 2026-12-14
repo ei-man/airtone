@@ -57,10 +57,10 @@ class UpgradeTest {
             }
         }
         compose.onNodeWithText("€4.99").performScrollTo().performClick()
-        compose.onNodeWithText("AirTone Pro · Lifetime").assertExists()
+        compose.onNodeWithText("Pro · Lifetime").assertExists()
         compose.onNodeWithText("8 extra themes until", substring = true).assertExists()
         compose.onNodeWithText("€15.00").performScrollTo().performClick()
-        compose.onNodeWithText("AirTone Patron · Lifetime").assertExists()
+        compose.onNodeWithText("Patron · Lifetime").assertExists()
         compose.onNodeWithText("until", substring = true).assertDoesNotExist()
     }
 

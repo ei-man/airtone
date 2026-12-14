@@ -7,7 +7,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.window.Dialog
 import com.airtone.model.SessionState
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -27,10 +26,8 @@ class AccessStore(context: Context, sessions: StateFlow<SessionState>) : Plan(co
         val scope = rememberCoroutineScope()
         val shop by billing.shop.collectAsState()
         LaunchedEffect(billing) { billing.refresh(showPrices = true) }
-        Dialog(onDismissRequest = dismiss) {
-            UpgradeContent(shop, required, dismiss, retry = { billing.refresh(showPrices = true) }) { product, price ->
-                scope.launch { billing.buy(activity, product, price) }
-            }
+        UpgradeScreen(shop, required, dismiss, retry = { billing.refresh(showPrices = true) }) { product, price ->
+            scope.launch { billing.buy(activity, product, price) }
         }
     }
 }
