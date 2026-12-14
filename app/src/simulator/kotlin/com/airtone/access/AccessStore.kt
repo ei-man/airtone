@@ -4,12 +4,11 @@ import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import com.airtone.AirToneApplication
 import com.airtone.R
 import com.airtone.model.SessionState
+import com.airtone.ui.AirToneSheet
+import com.airtone.ui.Segments
 import com.airtone.ui.settings.ActionRow
 import com.airtone.ui.settings.Group
 import java.time.Duration
@@ -73,53 +74,71 @@ class AccessStore(context: Context, sessions: StateFlow<SessionState>) : Plan(co
         }
     }
 
+    private enum class Trial(val label: String) {
+        NOT_ACTIVATED("Not activated"), ACTIVATED("Activated"), EXPIRED("Expired")
+    }
+
     @Composable
     internal fun Controls(dismiss: () -> Unit) {
         val access = LocalAccess.current
-        fun reset(tier: Tier, start: Long?) {
-            pending = null
-            val direct = Product.entries.find { it.from == Tier.FREE && it.to == tier }
-            purchases(setOfNotNull(direct?.id))
-            trial(start)
-            dismiss()
+        val current = when {
+            access.trialAvailable -> Trial.NOT_ACTIVATED
+            access.trialUntil != null -> Trial.ACTIVATED
+            else -> Trial.EXPIRED
         }
-        AlertDialog(
-            onDismissRequest = dismiss,
-            title = { Text("Purchase simulator") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pending?.let { product ->
-                        Text("Pending · ${product.to.label}")
-                        Row {
-                            TextButton(onClick = { approve(product); dismiss() }) { Text("Approve") }
-                            TextButton(onClick = { pending = null; dismiss() }) { Text("Decline") }
-                        }
-                        HorizontalDivider()
+        AirToneSheet(onDismiss = dismiss) {
+            Text("Purchase simulator", style = MaterialTheme.typography.headlineSmall)
+            Text("Patron trial", Modifier.padding(top = 24.dp, bottom = 8.dp))
+            Segments(
+                options = Trial.entries,
+                selected = current,
+                label = { it.label },
+                tag = { "trial_${it.name}" },
+                onSelect = { choice ->
+                    if (choice != current) {
+                        val now = System.currentTimeMillis()
+                        trial(when (choice) {
+                            Trial.NOT_ACTIVATED -> null
+                            Trial.ACTIVATED -> now
+                            Trial.EXPIRED -> now - Duration.ofDays(8).toMillis()
+                        })
                     }
-                    Text("Replace your test plan and trial. Real purchases are unaffected.")
-                    val expired = System.currentTimeMillis() - Duration.ofDays(8).toMillis()
-                    for ((label, start) in listOf("Free" to null, "Trial" to System.currentTimeMillis(), "Expired" to expired)) {
-                        FilledTonalButton(onClick = { reset(Tier.FREE, start) }, Modifier.fillMaxWidth()) { Text(label) }
+                },
+            )
+            Text("Purchased tier", Modifier.padding(top = 20.dp, bottom = 8.dp))
+            Segments(
+                options = Tier.entries,
+                selected = access.owned,
+                label = { it.label },
+                tag = { "tier_${it.name}" },
+                onSelect = { tier ->
+                    if (tier != access.owned) {
+                        pending = null
+                        val direct = Product.entries.find { it.from == Tier.FREE && it.to == tier }
+                        purchases(setOfNotNull(direct?.id))
                     }
-                    HorizontalDivider()
-                    for (tier in Tier.entries.drop(1)) {
-                        FilledTonalButton(onClick = { reset(tier, expired) }, Modifier.fillMaxWidth()) { Text(tier.label) }
-                    }
-                    if (access.trialUntil != null && access.owned != Tier.FREE) {
-                        TextButton(onClick = { trial(expired); dismiss() }) { Text("End trial and keep purchases") }
-                    }
-                    prices.keys.find { it.id in receipts && it.to == access.owned }?.let { last ->
-                        HorizontalDivider()
-                        TextButton(onClick = {
-                            pending = null
-                            purchases(receipts - last.id)
-                            dismiss()
-                        }) { Text("Revoke ${last.to.label}") }
-                    }
+                },
+            )
+            pending?.let { product ->
+                Text("Pending · ${product.to.label}", Modifier.padding(top = 16.dp))
+                Row {
+                    TextButton(onClick = { approve(product) }) { Text("Approve") }
+                    TextButton(onClick = { pending = null }) { Text("Decline") }
                 }
-            },
-            confirmButton = { TextButton(onClick = dismiss) { Text("Close") } },
-        )
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                val last = prices.keys.find { it.id in receipts && it.to == access.owned }
+                if (last != null) {
+                    TextButton(onClick = {
+                        pending = null
+                        purchases(receipts - last.id)
+                    }) { Text("Revoke ${last.to.label}") }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                TextButton(onClick = dismiss) { Text("Done") }
+            }
+        }
     }
 }
 
@@ -131,7 +150,7 @@ internal fun BillingControls() {
         ActionRow(
             icon = R.drawable.ic_line_flask,
             title = "Purchase simulator",
-            description = "Debug build · Change your plan or resolve a test payment.",
+            description = "Trial and tier · No real charges",
             tag = "setting_simulator",
             onClick = { open = true },
         )
