@@ -46,6 +46,24 @@ class UpgradeTest {
         assertEquals("pro_to_patron", checkout)
     }
 
+    @Test fun `buying during the trial distinguishes lifetime access from temporary extras`() {
+        val plan = mutableStateOf(Access(Tier.FREE, trialUntil = 1_800_000_000_000L))
+        compose.setContent {
+            CompositionLocalProvider(LocalAccess provides plan.value) {
+                AirToneTheme {
+                    UpgradeContent(Shop(mapOf(Product.PRO to "€4.99", Product.PRO_PATRON to "€15.00")),
+                        Tier.FREE, {}, {}) { offer, _ -> plan.value = plan.value.copy(owned = offer.to) }
+                }
+            }
+        }
+        compose.onNodeWithText("€4.99").performScrollTo().performClick()
+        compose.onNodeWithText("AirTone Pro · Lifetime").assertExists()
+        compose.onNodeWithText("8 extra themes until", substring = true).assertExists()
+        compose.onNodeWithText("€15.00").performScrollTo().performClick()
+        compose.onNodeWithText("AirTone Patron · Lifetime").assertExists()
+        compose.onNodeWithText("until", substring = true).assertDoesNotExist()
+    }
+
     @Test fun `retry reloads prices without starting a purchase and disappears on success`() {
         val shop = mutableStateOf(Shop(message = "Google Play unavailable", retryable = true))
         compose.setContent {
@@ -57,7 +75,7 @@ class UpgradeTest {
                 }
             }
         }
-        compose.onNodeWithText("Retry").performScrollTo().performClick()
+        compose.onNodeWithText("Retry").performClick()
         compose.onNodeWithText("€4.99").assertExists()
         compose.onNodeWithText("Retry").assertDoesNotExist()
     }

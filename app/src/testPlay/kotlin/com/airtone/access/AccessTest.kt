@@ -44,7 +44,8 @@ class AccessTest {
         assertTrue(pro.canStartGroup)
         assertEquals(AppTheme.DEFAULT, pro.theme(AppTheme.STUDIO))
         val supporter = Catalog(setOf("airtone_supporter")).access(start, end)
-        assertEquals(AppTheme.STUDIO, supporter.theme(AppTheme.STUDIO))
+        assertEquals(AppTheme.NEON, supporter.theme(AppTheme.NEON))
+        assertEquals(AppTheme.DEFAULT, supporter.theme(AppTheme.STUDIO))
         assertEquals(AppTheme.DEFAULT, supporter.theme(AppTheme.EVENT_HORIZON))
         assertEquals(AppTheme.CARBON, expired.theme(AppTheme.CARBON))
     }

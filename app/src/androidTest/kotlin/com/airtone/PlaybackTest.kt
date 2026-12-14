@@ -60,7 +60,7 @@ class PlaybackTest {
         device.executeShellCommand("am start -W -n com.airtone/.MainActivity")
         find(By.desc("Stop playing to $first"))
         tap(By.desc("Settings"))
-        find(By.textContains("start a 7-day trial"))
+        scrollToPlan("start a 7-day trial")
         tap(By.res("setting_upgrades"))
         find(By.text("One-time purchases. No subscriptions."))
         tap(By.text("Close"))
@@ -68,7 +68,7 @@ class PlaybackTest {
         join()
         receiver("sync")
         tap(By.desc("Settings"))
-        find(By.textContains("Full access until"))
+        scrollToPlan("Full access until")
         device.pressBack()
         tap(By.desc("Stop playing to $second"))
         receiver("first")
@@ -328,6 +328,16 @@ class PlaybackTest {
     private fun volume(name: String, fraction: Double) {
         val bounds = find(By.desc("Volume for $name")).visibleBounds
         device.click(bounds.left + (fraction * bounds.width()).toInt(), bounds.centerY())
+    }
+
+    private fun scrollToPlan(text: String) {
+        val plan = By.textContains(text)
+        repeat(4) {
+            if (lookFor(plan, 500) != null) return
+            val x = device.displayWidth / 2
+            device.swipe(x, device.displayHeight * 3 / 4, x, device.displayHeight / 3, 35)
+        }
+        find(plan)
     }
 
     private fun find(selector: BySelector, timeout: Long = 15_000) =

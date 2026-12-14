@@ -55,6 +55,7 @@ import com.airtone.model.BufferDepth
 import com.airtone.model.Receiver
 import com.airtone.model.ReconnectWindow
 import com.airtone.access.LocalAccess
+import com.airtone.access.BillingControls
 import com.airtone.access.UpgradeRow
 import com.airtone.ui.DetailScreen
 import com.airtone.ui.Segments
@@ -132,7 +133,6 @@ fun SettingsScreen(
                 .verticalScroll(scroll)
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
         ) {
-            UpgradeRow()
             Group("Look") {
                 ActionRow(
                     icon = R.drawable.ic_line_eye,
@@ -232,6 +232,7 @@ fun SettingsScreen(
                 }
             }
 
+            UpgradeRow()
             Group("Advanced") {
                 SwitchRow(
                     icon = R.drawable.ic_line_flask,
@@ -318,6 +319,8 @@ fun SettingsScreen(
                     },
                 )
             }
+
+            BillingControls()
 
             val dismiss = { dialog = null }
             when (dialog) {
