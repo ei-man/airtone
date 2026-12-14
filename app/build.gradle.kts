@@ -202,6 +202,8 @@ abstract class CheckPlayReleasePolicy : DefaultTask() {
     private companion object {
         // Avoid bare "accessibilityservice": Compose UI reads AccessibilityServiceInfo for TalkBack.
         val FORBIDDEN_PLAY_TOKENS = listOf(
+            "Purchase simulator",
+            "simulated_access",
             "project_media",
             "shizuku",
             "accessibilityservice;",
@@ -215,8 +217,10 @@ abstract class CheckPlayReleasePolicy : DefaultTask() {
 val checkPlayReleasePolicy = tasks.register<CheckPlayReleasePolicy>("checkPlayReleasePolicy")
 
 androidComponents {
+    val simulate = providers.gradleProperty("simulatePurchases").isPresent
     onVariants(selector().withFlavor("distribution" to "play")) { variant ->
-        variant.sources.kotlin?.addStaticSourceDirectory("src/googlePlay/kotlin")
+        val backend = if (variant.name == "playDebug" && simulate) "simulator" else "googlePlay"
+        variant.sources.kotlin?.addStaticSourceDirectory("src/$backend/kotlin")
     }
     onVariants { variant ->
         variant.sources.res?.addGeneratedSourceDirectory(copyPrivacyPolicy, CopyPrivacyPolicy::resources)

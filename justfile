@@ -21,6 +21,11 @@ install:
     ./gradlew -q :app:assembleFossDebug
     adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
 
+# Update the selected device with Play debug and local test purchases
+simulate:
+    ./gradlew -q :app:assemblePlayDebug -PsimulatePurchases
+    adb install -r -t app/build/outputs/apk/play/debug/app-play-debug.apk
+
 # Run JVM tests
 test:
     ./gradlew test
