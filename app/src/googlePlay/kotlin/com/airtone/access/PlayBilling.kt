@@ -28,13 +28,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal data class Shop(
-    val prices: Map<Product, String> = emptyMap(),
-    val message: String? = null,
-    val busy: Boolean = false,
-    val retryable: Boolean = false,
-)
-
 private val Purchase.productIds get() = productsList.map { it.productId }
 
 private val BillingResult.ok get() = responseCode == BillingResponseCode.OK
