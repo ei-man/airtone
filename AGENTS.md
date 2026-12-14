@@ -52,7 +52,9 @@ stands, and clear to the next agent starting cold with only this file.
 ```
 app/            Compose UI, StreamingService/Controller, SpeakerGroup, settings
 app/src/foss/   Side-loaded build only: volume-key accessibility service, Shizuku
-app/src/play/   Stubs for the foss-only pieces
+app/src/play/   Plan, upgrade screens and stubs for the foss-only pieces
+app/src/googlePlay/  Google Play billing, including normal Play debug builds
+app/src/simulator/   Local checkout for Play debug with -PsimulatePurchases
 core/model/     Pure JVM: domain types, RTP clock, DriftController, ProtocolLog
 core/discovery/ mDNS (NsdManager on Android 14+, own lookup below) and SSDP discovery
 core/protocol/  Pure JVM: AirPlay 1 and 2, RTSP, packets, NTP timing
@@ -74,6 +76,7 @@ just e2e-matrix       # Android 10 Play, DLNA and mixed receivers
 just soak             # one hour of continuous two-speaker playback
 just release-check    # releaseChecks, Shairport interop and all playback scenarios
 just install          # update the selected device with FOSS debug
+just simulate         # install Play debug with simulated purchases
 just logs             # follow the AirTone tag
 ```
 

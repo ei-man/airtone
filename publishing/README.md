@@ -29,6 +29,12 @@ Suggested category **Music & Audio**. AirTone is a free download with optional o
 - Check whether the account requires [closed testing before production](https://support.google.com/googleplay/android-developer/answer/14151465?hl=en).
 - Review the [Data safety form](https://support.google.com/googleplay/android-developer/answer/10787469?hl=en) against the shipping bundle. There is no developer collection service. Audio goes off-device to user-selected receivers, with phone and source labels on supported devices. Review audio, device and app information, ephemeral processing and user-initiated transfer separately. DLNA serves WAV over local HTTP, so avoid claiming universal encryption. Settings can be backed up by Android. Passwords and logs are excluded. Exporting logs is manual.
 
+### Try upgrades locally
+
+Run `just simulate` to install Play debug with simulated purchases on the selected adb device. This replaces the installed AirTone build in place. Simulator purchases and trial dates are separate from Google Play. Use **Settings → Your plan → Purchase simulator** to choose a starting plan. **Expired** gives you a free account with the trial used up. Open the plan above the simulator to try checkout. Approve, decline, cancel, or leave a payment pending. Resolve pending payments in the simulator before exiting the app. Revoke the latest purchase there to step back through upgrades.
+
+Prices are examples in euros. This tests AirTone’s upgrade screens and access rules. Use the normal Play build for Google checkout, acknowledgement and restoration tests. Run `just install` to return to FOSS debug.
+
 ### Lifetime products
 
 Set up a merchant profile and upload the signed Play bundle for internal testing. Create six [one-time products](https://support.google.com/googleplay/android-developer/answer/16430488) with one standard Buy option each. Keep quantity at one and do not enable rentals, automatic promotions or purchases outside the app. The three upgrade products depend on prior ownership. Activate all six in the same regions.
