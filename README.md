@@ -95,7 +95,13 @@ The FOSS debug APK is at `app/build/outputs/apk/foss/debug/app-foss-debug.apk`.
 Gradle needs the JDK bundled with Android Studio, and the SDK location in `local.properties`.
 
 With [just](https://just.systems/) installed, run `just` to list the development commands.
-`just build` builds both debug APKs and `just test` runs the JVM suite.
+`just build` builds two local APKs without debugging or R8. `just install`
+installs them side by side as AirTone Play (simulated purchases) and AirTone Foss.
+Use `just install-debug` for debugging or `just install-release` to test R8
+optimisation. All three use the same local purchase simulator in Play.
+The production Play release always uses Google Play Billing.
+
+`just test` runs the JVM suite.
 `just check` also streams audio from an Android emulator to two virtual speakers.
 See the [playback setup](tools/e2e/README.md) for Linux prerequisites and
 [AGENTS.md](AGENTS.md) for developer notes.

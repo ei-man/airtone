@@ -54,7 +54,7 @@ app/            Compose UI, StreamingService/Controller, SpeakerGroup, settings
 app/src/foss/   Side-loaded build only: volume-key accessibility service, Shizuku
 app/src/play/   Plan, upgrade screens and stubs for the foss-only pieces
 app/src/googlePlay/  Google Play billing, including normal Play debug builds
-app/src/simulator/   Local checkout for Play debug with -PsimulatePurchases
+app/src/simulator/   Local checkout for side-by-side Play builds and opt-in Play debug
 core/model/     Pure JVM: domain types, RTP clock, DriftController, ProtocolLog
 core/discovery/ mDNS (NsdManager on Android 14+, own lookup below) and SSDP discovery
 core/protocol/  Pure JVM: AirPlay 1 and 2, RTSP, packets, NTP timing
@@ -68,15 +68,16 @@ tools/          Desktop helpers; each opens with a docstring
 
 ```bash
 just                  # list the commands
-just build            # both debug builds
+just build            # both local APKs without debugging or R8
 just test             # JVM tests
 just check            # JVM tests and core playback
 just e2e-all          # AirPlay scenarios on three isolated emulators
 just e2e-matrix       # Android 10 Play, DLNA and mixed receivers
 just soak             # one hour of continuous two-speaker playback
 just release-check    # releaseChecks, Shairport interop and all playback scenarios
-just install          # update the selected device with FOSS debug
-just simulate         # install Play debug with simulated purchases
+just install          # update both phone builds side by side
+just install-debug    # same local apps with debugging
+just install-release  # same local apps with R8 optimisation
 just logs             # follow the AirTone tag
 ```
 
@@ -98,10 +99,14 @@ The justfile finds Android Studio's JDK at `/opt/android-studio/jbr` when
 - **Version pins carry their reason** in `gradle/libs.versions.toml` and the
   build files. Read it before bumping one: CMake stays on 3.x for
   libsamplerate.
-- **Every variant shares one application id (`com.airtone`, labelled
-  "AirTone").** Both `release` and `debug` sign with the release key when
-  `AIRTONE_KEYSTORE` or `~/.secrets/airtone/signing.env` is present, so
-  every `adb install -r` updates the single installed app in place.
+- **Use `just install` for phone updates.** It installs both local APKs without debugging or R8 with
+  `-PsideBySide`: AirTone Play (`com.airtone`, simulated purchases) and
+  AirTone Foss (`com.airtone.foss`). They have separate data and permissions.
+  Use the FOSS package name for its adb commands, including PROJECT_MEDIA.
+  Normal builds, emulator scenarios and releases keep `com.airtone` (AirTone).
+  Local fast and optimized builds exist only with `-PsideBySide`. Production
+  Play release always uses Google Billing. All build types use the release key when `AIRTONE_KEYSTORE` or
+  `~/.secrets/airtone/signing.env` is present.
 - **Robolectric runs at `sdk = 36`**, and the unit tests need
   `--add-exports java.base/jdk.internal.access` (in `app/build.gradle.kts`).
 - Get the changelog number with `./gradlew -q :app:printVersionCode -PappVersion=X.Y.Z`.

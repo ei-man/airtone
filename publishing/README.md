@@ -31,9 +31,11 @@ Suggested category **Music & Audio**. AirTone is a free download with optional o
 
 ### Try upgrades locally
 
-Run `just simulate` to install Play debug with simulated purchases on the selected adb device. This replaces the installed AirTone build in place. Simulator purchases and trial dates are separate from Google Play. Use **Settings → Developer tools → Purchase simulator** to choose a starting plan. **Expired** gives you a free account with the trial used up. Open **Settings → Support** to try checkout. Approve, decline, cancel, or leave a payment pending. Resolve pending payments in the simulator before exiting the app. Revoke the latest purchase there to step back through upgrades.
+Run `just install` to update AirTone Play (simulated purchases) and AirTone Foss side by side. Use `just install-release` for the same setup with R8 optimisation. Both commands use local builds. Production Play releases always use Google Play Billing. Each app has separate settings and permissions. Simulated purchases and trial dates are separate from Google Play.
 
-Prices are examples in euros. This tests AirTone’s upgrade screens and access rules. Use the normal Play build for Google checkout, acknowledgement and restoration tests. Run `just install` to return to FOSS debug.
+In **Settings → Developer tools → Purchase simulator**, select the Patron trial status and purchased tier independently. Changes apply immediately. Open **Settings → Support** to try checkout. Approve, decline, cancel, or leave a payment pending. Resolve pending payments in the simulator before exiting the app. Revoke the latest purchase there to step back through upgrades.
+
+Prices are examples in euros. This tests AirTone’s upgrade screens and access rules. Use the normal Play build for Google checkout, acknowledgement and restoration tests.
 
 ### Lifetime products
 

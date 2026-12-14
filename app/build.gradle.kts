@@ -10,6 +10,7 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
+val sideBySide = providers.gradleProperty("sideBySide").isPresent
 val appVersion = providers.gradleProperty("appVersion").get()
 val appCode = run {
     require(appVersion.matches(Regex("""[0-9]{1,6}\.[0-9]{1,2}\.[0-9]{1,2}"""))) {
@@ -34,6 +35,7 @@ android {
 
     defaultConfig {
         applicationId = "com.airtone"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
@@ -98,6 +100,17 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+        }
+        if (sideBySide) {
+            for (type in listOf("fast", "optimized")) {
+                create(type) {
+                    initWith(getByName("release"))
+                    matchingFallbacks += "release"
+                    signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+                    isMinifyEnabled = type == "optimized"
+                    isShrinkResources = isMinifyEnabled
+                }
+            }
         }
         debug {
             signingConfigs.findByName("release")?.let { signingConfig = it }
@@ -217,9 +230,22 @@ abstract class CheckPlayReleasePolicy : DefaultTask() {
 val checkPlayReleasePolicy = tasks.register<CheckPlayReleasePolicy>("checkPlayReleasePolicy")
 
 androidComponents {
+    if (sideBySide) {
+        onVariants { variant ->
+            if (variant.buildType != "release") {
+                val foss = variant.flavorName == "foss"
+                if (foss) variant.applicationId.set("com.airtone.foss")
+                variant.manifestPlaceholders.put("appLabel", if (foss) "AirTone Foss" else "AirTone Play")
+            }
+        }
+    }
     val simulate = providers.gradleProperty("simulatePurchases").isPresent
     onVariants(selector().withFlavor("distribution" to "play")) { variant ->
-        val backend = if (variant.name == "playDebug" && simulate) "simulator" else "googlePlay"
+        val backend = when (variant.buildType) {
+            "fast", "optimized" -> "simulator"
+            "debug" -> if (simulate || sideBySide) "simulator" else "googlePlay"
+            else -> "googlePlay"
+        }
         variant.sources.kotlin?.addStaticSourceDirectory("src/$backend/kotlin")
     }
     onVariants { variant ->

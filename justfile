@@ -12,19 +12,26 @@ export PATH := ANDROID_HOME / "platform-tools" + ":" + env("PATH")
 default:
     just --list --unsorted
 
-# Build both debug APKs
-build:
-    ./gradlew :app:assembleFossDebug :app:assemblePlayDebug
+[private]
+_build type:
+    ./gradlew -q -PsideBySide :app:assemblePlay{{capitalize(type)}} :app:assembleFoss{{capitalize(type)}}
 
-# Update AirTone on the selected adb device with the FOSS debug APK
-install:
-    ./gradlew -q :app:assembleFossDebug
-    adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
+[private]
+_install type: (_build type)
+    adb install -r -t app/build/outputs/apk/play/{{type}}/app-play-{{type}}.apk
+    adb install -r -t app/build/outputs/apk/foss/{{type}}/app-foss-{{type}}.apk
 
-# Update the selected device with Play debug and local test purchases
-simulate:
-    ./gradlew -q :app:assemblePlayDebug -PsimulatePurchases
-    adb install -r -t app/build/outputs/apk/play/debug/app-play-debug.apk
+# Build both local APKs without debugging or R8
+build: (_build "fast")
+
+# Install both local apps side by side with simulated Play purchases
+install: (_install "fast")
+
+# Install both local apps with debugging enabled
+install-debug: (_install "debug")
+
+# Install both local apps with full R8 optimisation and simulated Play purchases
+install-release: (_install "optimized")
 
 # Run JVM tests
 test:
