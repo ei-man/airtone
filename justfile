@@ -67,11 +67,11 @@ e2e-watch:
 # Install on ANDROID_SERIAL and check playback on two real speakers by ear
 e2e-phone first second *options:
     : "${ANDROID_SERIAL:?Set ANDROID_SERIAL to select the phone}"
-    ./gradlew -q :app:assembleFossDebug :app:assembleFossDebugAndroidTest :tools:e2e:music:assembleLowDebug
+    ./gradlew -q -PsideBySide :app:assembleFossDebug :app:assembleFossDebugAndroidTest :tools:e2e:music:assembleLowDebug
     adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
     adb install -r -t app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk
     adb install -r tools/e2e/music/build/outputs/apk/low/debug/music-low-debug.apk
-    python3 tools/e2e/playback.py --serial "$ANDROID_SERIAL" --speakers "$@"
+    python3 tools/e2e/playback.py --serial "$ANDROID_SERIAL" --package com.airtone.foss --speakers "$@"
 
 # Run JVM tests and core playback before committing
 check: test e2e

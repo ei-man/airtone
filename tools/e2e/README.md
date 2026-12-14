@@ -47,8 +47,8 @@ four-second music loop.
 ## Same core flow on a phone
 
 Choose two available speakers whose controls fit on screen. Stop other media,
-unlock the phone, allow AirTone's permissions and select All audio. Keep the
-phone volume low. This installs the debug build over the existing app, plays
+unlock the phone, allow AirTone Foss permissions and select All audio. Keep the
+phone volume low. This updates only AirTone Foss to the debug build, plays
 a rising tone and changes remembered speaker levels to roughly 20, then lower.
 
 ```bash
@@ -61,7 +61,7 @@ what you hear at each step. The runner closes the apps on exit. No microphone
 recording is involved.
 
 For automated decoder checks on a phone with these APKs installed, run
-`python3 tools/e2e/playback.py --serial "$ANDROID_SERIAL" --network NAME`
+`python3 tools/e2e/playback.py --serial "$ANDROID_SERIAL" --package com.airtone.foss --network NAME`
 on an existing Docker network where each container has its own address
 reachable from the phone and multicast discovery works. The emulator's
 private bridge is isolated from the phone.

@@ -18,6 +18,7 @@ import org.junit.Test
 class PlaybackTest {
     private val args = InstrumentationRegistry.getArguments()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val app = instrumentation.targetContext.packageName
     private val device = UiDevice.getInstance(instrumentation)
     private val automatic = args.getString("emulator") == "true"
     private val physical = args.getString("physical") == "true"
@@ -31,7 +32,7 @@ class PlaybackTest {
         val names = receiver("names").split('\t')
         first = names[0]
         second = names[1]
-        device.executeShellCommand("am start -W -n com.airtone/.MainActivity")
+        device.executeShellCommand("am start -W -n $app/com.airtone.MainActivity")
         if (args.getString("scenario") == "freshInstall") {
             for (permission in listOf("local_network", "microphone", "notifications")) {
                 tap(By.res("allow_$permission"))
@@ -57,7 +58,7 @@ class PlaybackTest {
         tap(By.text("Next"))
         tap(By.text("A Test low"))
         receiver("first")
-        device.executeShellCommand("am start -W -n com.airtone/.MainActivity")
+        device.executeShellCommand("am start -W -n $app/com.airtone.MainActivity")
         find(By.desc("Stop playing to $first"))
         tap(By.desc("Settings"))
         scrollToPlan("7-day trial")
