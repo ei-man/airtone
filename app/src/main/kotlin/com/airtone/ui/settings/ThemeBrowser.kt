@@ -114,7 +114,7 @@ internal fun ThemeBrowser(
                             onClick = { if (locked) upgrade(theme.tier) else onApply(theme) },
                             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                         ) {
-                            Text(if (locked) "Unlock with ${theme.tier.label}" else "Apply")
+                            Text(if (locked) "Get with ${theme.tier.label}" else "Apply")
                         }
                     }
                 }
@@ -158,20 +158,25 @@ internal fun ThemeBrowser(
 private fun ThemeHeading(tier: Tier, access: Access) {
     val status = when {
         tier == Tier.FREE -> "Included"
-        tier <= access.owned -> "Unlocked"
+        tier <= access.owned -> "Yours"
         tier <= access.unlocked -> "Trial until ${access.trialEnd}"
-        else -> "Locked"
+        else -> "Tap to try"
     }
     Row(
         Modifier.fillMaxWidth().padding(top = if (tier == Tier.FREE) 0.dp else 12.dp).semantics { heading() },
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(tier.label, style = MaterialTheme.typography.titleMedium)
+        Column {
+            Text(if (tier == Tier.FREE) tier.label else "Thank-you themes", style = MaterialTheme.typography.titleMedium)
+            if (tier != Tier.FREE) {
+                Text("With ${tier.label}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             val color = MaterialTheme.colorScheme.onSurfaceVariant
             val icon = when {
-                tier > access.unlocked -> R.drawable.ic_line_lock
+                tier > access.unlocked -> R.drawable.ic_line_eye
                 tier > access.owned -> R.drawable.ic_line_timer
                 else -> R.drawable.ic_line_check
             }
