@@ -20,13 +20,13 @@ class AccessStore(context: Context, sessions: StateFlow<SessionState>) : Plan(co
     }
 
     @Composable
-    fun Upgrades(required: Tier, dismiss: () -> Unit) {
+    fun Upgrades(required: Tier, onTrial: (() -> Unit)? = null, dismiss: () -> Unit) {
         val billing = this.billing
         val activity = LocalActivity.current ?: return
         val scope = rememberCoroutineScope()
         val shop by billing.shop.collectAsState()
         LaunchedEffect(billing) { billing.refresh(showPrices = true) }
-        UpgradeSheet(shop, required, dismiss, retry = { billing.refresh(showPrices = true) }) { product, price ->
+        UpgradeSheet(shop, required, dismiss, retry = { billing.refresh(showPrices = true) }, activateTrial = ::activateTrial, joinWithTrial = onTrial) { product, price ->
             scope.launch { billing.buy(activity, product, price) }
         }
     }

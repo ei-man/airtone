@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +23,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.airtone.AirToneApplication
+import com.airtone.access.LocalAccess
 import com.airtone.access.LocalUpgrade
 import com.airtone.access.Tier
 import com.airtone.capture.CaptureSource
@@ -139,18 +141,7 @@ fun StreamingLaunchHost(
         }
     }
 
-    // Resolve every password before spending the one capture grant.
-    suspend fun prepare(targets: List<Receiver>, add: Boolean) {
-        if ((add || targets.size > 1) && !store.access.value.canStartGroup) {
-            abandon()
-            upgrade = Tier.PRO
-            return
-        }
-        val missing = targets.firstOrNull { it.requiresPassword && passwords.get(it.id) == null }
-        if (missing != null) {
-            step = LaunchStep.Password(missing, targets, wasRejected = false, add = add)
-            return
-        }
+    suspend fun play(targets: List<Receiver>, add: Boolean) {
         val first = targets.first()
         val joined = if (add) controller.addReceiver(first) else controller.moveTo(first)
         if (joined) {
@@ -167,6 +158,18 @@ fun StreamingLaunchHost(
             askForConsent(targets, source)
         } else {
             step = LaunchStep.Explain(targets, source)
+        }
+    }
+
+    // Resolve every password before spending the one capture grant.
+    suspend fun prepare(targets: List<Receiver>, add: Boolean) {
+        val access = store.access.value
+        val group = add || targets.size > 1
+        val missing = targets.firstOrNull { it.requiresPassword && passwords.get(it.id) == null }
+        when {
+            missing != null -> step = LaunchStep.Password(missing, targets, wasRejected = false, add = add)
+            group && !access.canStartGroup -> step = LaunchStep.GroupAccess(targets, add)
+            else -> play(targets, add)
         }
     }
 
@@ -196,6 +199,20 @@ fun StreamingLaunchHost(
     }
 
     when (val current = step) {
+        is LaunchStep.GroupAccess -> {
+            if (LocalAccess.current.canStartGroup) {
+                LaunchedEffect(current) { play(current.targets, current.add) }
+            } else {
+                store.Upgrades(
+                    required = Tier.PRO,
+                    onTrial = {
+                        store.activateOnPlayback()
+                        scope.launch { play(current.targets, current.add) }
+                    },
+                    dismiss = ::abandon,
+                )
+            }
+        }
         is LaunchStep.Password -> PasswordPromptSheet(
             receiverName = current.receiver.displayName,
             wasRejected = current.wasRejected,
@@ -272,6 +289,8 @@ internal class LaunchState : ViewModel() {
 /** Where a start stands between "play here" and the service taking over. */
 internal sealed interface LaunchStep {
     data object Idle : LaunchStep
+
+    data class GroupAccess(val targets: List<Receiver>, val add: Boolean) : LaunchStep
 
     /** [wasRejected]: a stored password was just refused. [add]: join, don't move or start. */
     data class Password(

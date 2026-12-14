@@ -10,9 +10,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class AccessStore(context: Context, sessions: StateFlow<SessionState>) {
     val access: StateFlow<Access> = MutableStateFlow(Access(Tier.PATRON))
     fun resume() = Unit
+    fun activateOnPlayback() = Unit
 
     @Composable
-    fun Upgrades(required: Tier, dismiss: () -> Unit) = Unit
+    fun Upgrades(required: Tier, onTrial: (() -> Unit)? = null, dismiss: () -> Unit) = Unit
 }
 
 @Composable

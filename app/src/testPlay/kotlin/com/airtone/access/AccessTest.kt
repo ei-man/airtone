@@ -32,7 +32,7 @@ class AccessTest {
         val start = 1_800_000_000_000L
         val end = start + Duration.ofDays(7).toMillis()
         val free = Catalog(emptySet())
-        assertTrue(free.access(null, start).canStartGroup)
+        assertFalse(free.access(null, start).canStartGroup)
         assertEquals(Tier.FREE, free.access(null, start).unlocked)
         val trial = free.access(start, end - 1)
         assertTrue(trial.canStartGroup)

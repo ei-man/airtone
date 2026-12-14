@@ -57,8 +57,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.airtone.access.LocalAccess
-import com.airtone.access.Tier
 import com.airtone.model.SessionState
 import com.airtone.R
 import com.airtone.model.Receiver
@@ -78,7 +76,6 @@ fun SpeakerList(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
 ) {
-    val access = LocalAccess.current
     val session = controls.session
     // From the session: a speaker that stops advertising mid-stream still plays.
     // The discovered copy where there is one, so a rename shows at once.
@@ -126,17 +123,6 @@ fun SpeakerList(
             }
         }
 
-        if (access.trialAvailable && access.owned == Tier.FREE && playing.size == 1 &&
-            others.any { it.isSupported && session.compatibleWith(it) }
-        ) {
-            item {
-                Text(
-                    "Add a second speaker to try everything free for 7 days. No automatic charge.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
         items(refused + others, key = { it.id }) { receiver ->
             SpeakerCard(
                 playing = false,
