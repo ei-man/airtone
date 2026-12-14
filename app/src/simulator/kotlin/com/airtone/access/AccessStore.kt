@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.airtone.AirToneApplication
 import com.airtone.R
 import com.airtone.model.SessionState
@@ -54,10 +53,8 @@ class AccessStore(context: Context, sessions: StateFlow<SessionState>) : Plan(co
             declined -> Shop(message = "Payment declined. No charge.", retryable = true)
             else -> Shop(prices.filterKeys { it in catalog.offers }, message = "Simulator · No real charges")
         }
-        Dialog(onDismissRequest = dismiss) {
-            UpgradeContent(shop, required, dismiss, retry = { declined = false }) { product, _ ->
-                checkout = product
-            }
+        UpgradeScreen(shop, required, dismiss, retry = { declined = false }) { product, _ ->
+            checkout = product
         }
         checkout?.let { product ->
             AlertDialog(
