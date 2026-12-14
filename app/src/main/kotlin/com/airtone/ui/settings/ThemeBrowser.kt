@@ -46,7 +46,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.airtone.R
 import com.airtone.access.Access
 import com.airtone.access.LocalAccess
@@ -91,7 +94,22 @@ internal fun ThemeBrowser(
             Backdrop {
                 DetailScreen(theme.label, back) { insets ->
                     Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp)) {
-                        Text("Preview only. These controls won’t change playback.", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "PREVIEW",
+                            Modifier.fillMaxWidth().semantics { heading() },
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 4.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            "These controls won’t change playback.",
+                            Modifier.fillMaxWidth().padding(top = 4.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
                         Column(
                             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -114,7 +132,7 @@ internal fun ThemeBrowser(
                             onClick = { if (locked) upgrade(theme.tier) else onApply(theme) },
                             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
                         ) {
-                            Text(if (locked) "Get with ${theme.tier.label}" else "Apply")
+                            Text(if (locked) "Get by becoming a ${theme.tier.label}" else "Apply")
                         }
                     }
                 }
@@ -167,12 +185,7 @@ private fun ThemeHeading(tier: Tier, access: Access) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column {
-            Text(if (tier == Tier.FREE) tier.label else "Thank-you themes", style = MaterialTheme.typography.titleMedium)
-            if (tier != Tier.FREE) {
-                Text("With ${tier.label}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        Text(tier.label, style = MaterialTheme.typography.titleMedium)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             val color = MaterialTheme.colorScheme.onSurfaceVariant
             val icon = when {

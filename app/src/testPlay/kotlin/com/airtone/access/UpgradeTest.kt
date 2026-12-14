@@ -92,7 +92,7 @@ class UpgradeTest {
             }
         }
         compose.onNodeWithText("Ember").performClick()
-        compose.onNodeWithText("Get with Supporter").performClick()
+        compose.onNodeWithText("Get by becoming a Supporter").performClick()
         assertEquals(Tier.SUPPORTER, required)
     }
 }
