@@ -26,7 +26,7 @@ class AccessStore(context: Context, sessions: StateFlow<SessionState>) : Plan(co
         val scope = rememberCoroutineScope()
         val shop by billing.shop.collectAsState()
         LaunchedEffect(billing) { billing.refresh(showPrices = true) }
-        UpgradeScreen(shop, required, dismiss, retry = { billing.refresh(showPrices = true) }) { product, price ->
+        UpgradeSheet(shop, required, dismiss, retry = { billing.refresh(showPrices = true) }) { product, price ->
             scope.launch { billing.buy(activity, product, price) }
         }
     }

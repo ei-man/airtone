@@ -53,7 +53,7 @@ class AccessStore(context: Context, sessions: StateFlow<SessionState>) : Plan(co
             declined -> Shop(message = "Payment declined. No charge.", retryable = true)
             else -> Shop(prices.filterKeys { it in catalog.offers }, message = "Simulator · No real charges")
         }
-        UpgradeScreen(shop, required, dismiss, retry = { declined = false }) { product, _ ->
+        UpgradeSheet(shop, required, dismiss, retry = { declined = false }) { product, _ ->
             checkout = product
         }
         checkout?.let { product ->

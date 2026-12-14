@@ -4,7 +4,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,12 +36,12 @@ class UpgradeTest {
         compose.setContent {
             CompositionLocalProvider(LocalAccess provides Access(catalog.owned)) {
                 AirToneTheme(dark = true) {
-                    UpgradeContent(Shop(prices), Tier.FREE, {}, {}) { offer, _ -> checkout = offer.id }
+                    UpgradeSheet(Shop(prices), Tier.FREE, {}, {}) { offer, _ -> checkout = offer.id }
                 }
             }
         }
         if (System.getProperty("roborazzi.test.record") == "true") {
-            compose.onRoot().captureRoboImage("build/renders/15-upgrades.png")
+            compose.onNode(isRoot() and hasAnyDescendant(hasText("€5.00"))).captureRoboImage("build/renders/15-upgrades.png")
         }
         compose.onNodeWithText("€5.00").assertExists()
         compose.onNodeWithText("€15.00").performScrollTo().performClick()
@@ -51,17 +53,17 @@ class UpgradeTest {
         compose.setContent {
             CompositionLocalProvider(LocalAccess provides plan.value) {
                 AirToneTheme {
-                    UpgradeContent(Shop(mapOf(Product.PRO to "€4.99", Product.PRO_PATRON to "€15.00")),
+                    UpgradeSheet(Shop(mapOf(Product.PRO to "€4.99", Product.PRO_PATRON to "€15.00")),
                         Tier.FREE, {}, {}) { offer, _ -> plan.value = plan.value.copy(owned = offer.to) }
                 }
             }
         }
         compose.onNodeWithText("€4.99").performScrollTo().performClick()
-        compose.onNodeWithText("Pro · Lifetime").assertExists()
-        compose.onNodeWithText("8 extra themes until", substring = true).assertExists()
+        compose.onNodeWithText("Lifetime").assertExists()
+        compose.onNodeWithText("Trial · 8 extra themes", substring = true).assertExists()
         compose.onNodeWithText("€15.00").performScrollTo().performClick()
-        compose.onNodeWithText("Patron · Lifetime").assertExists()
-        compose.onNodeWithText("until", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("All 12 themes").assertExists()
+        compose.onNodeWithText("Trial ·", substring = true).assertDoesNotExist()
     }
 
     @Test fun `retry reloads prices without starting a purchase and disappears on success`() {
@@ -69,7 +71,7 @@ class UpgradeTest {
         compose.setContent {
             CompositionLocalProvider(LocalAccess provides Access(Tier.FREE)) {
                 AirToneTheme {
-                    UpgradeContent(shop.value, Tier.FREE, {}, retry = {
+                    UpgradeSheet(shop.value, Tier.FREE, {}, retry = {
                         shop.value = Shop(mapOf(Product.PRO to "€4.99"))
                     }) { _, _ -> error("Retry started checkout") }
                 }
