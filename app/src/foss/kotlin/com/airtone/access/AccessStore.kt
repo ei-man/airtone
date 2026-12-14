@@ -17,3 +17,8 @@ class AccessStore(context: Context, sessions: StateFlow<SessionState>) {
 
 @Composable
 fun UpgradeRow() = Unit
+
+@Composable
+internal fun BillingControls() = Unit
+
+internal const val showThemeTiers = false

@@ -2,6 +2,11 @@ package com.airtone.access
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.airtone.ui.theme.AppTheme
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 enum class Tier(val label: String) {
     FREE("Free"), PRO("Pro"), SUPPORTER("Supporter"), PATRON("Patron")
@@ -10,8 +15,8 @@ enum class Tier(val label: String) {
 val AppTheme.tier: Tier
     get() = when (this) {
         AppTheme.FOREST_GLOW, AppTheme.PHONE, AppTheme.NORDIC, AppTheme.CARBON -> Tier.FREE
-        AppTheme.PAPER_HIFI, AppTheme.SWISS_BLUE, AppTheme.EMBER, AppTheme.STUDIO -> Tier.SUPPORTER
-        AppTheme.AURORA_GLASS, AppTheme.NEON, AppTheme.SAKURA, AppTheme.EVENT_HORIZON -> Tier.PATRON
+        AppTheme.PAPER_HIFI, AppTheme.SWISS_BLUE, AppTheme.EMBER, AppTheme.NEON -> Tier.SUPPORTER
+        AppTheme.AURORA_GLASS, AppTheme.STUDIO, AppTheme.SAKURA, AppTheme.EVENT_HORIZON -> Tier.PATRON
     }
 
 data class Access(
@@ -20,6 +25,10 @@ data class Access(
     val trialUntil: Long? = null,
 ) {
     val unlocked = if (trialUntil != null) Tier.PATRON else owned
+    val trialEnd: String? get() = trialUntil?.takeIf { owned != Tier.PATRON }?.let {
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            .withLocale(Locale.getDefault()).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it))
+    }
     val canStartGroup get() = unlocked >= Tier.PRO || trialAvailable
     fun theme(choice: AppTheme) = if (choice.tier <= unlocked) choice else AppTheme.DEFAULT
 }

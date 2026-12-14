@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -42,12 +43,16 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.airtone.R
+import com.airtone.access.Access
 import com.airtone.access.LocalAccess
 import com.airtone.access.LocalUpgrade
+import com.airtone.access.Tier
+import com.airtone.access.showThemeTiers
 import com.airtone.access.tier
 import com.airtone.model.Receiver
 import com.airtone.ui.DetailScreen
@@ -77,7 +82,7 @@ internal fun ThemeBrowser(
     val upgrade = LocalUpgrade.current
     var preview by rememberSaveable { mutableStateOf<AppTheme?>(null) }
     val grid = rememberLazyGridState()
-    val themes = remember { AppTheme.entries.sortedBy { it.tier } }
+    val groups = remember { AppTheme.entries.groupBy { it.tier } }
     val theme = preview
     val back = { if (theme == null) onBack() else preview = null }
     BackHandler(onBack = back)
@@ -101,6 +106,10 @@ internal fun ThemeBrowser(
                             }
                         }
                         val locked = theme.tier > access.unlocked
+                        if (!locked && theme.tier > access.owned) {
+                            Text("Trial until ${access.trialEnd}. Keep this theme with ${theme.tier.label}.",
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
                         Button(
                             onClick = { if (locked) upgrade(theme.tier) else onApply(theme) },
                             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -116,7 +125,7 @@ internal fun ThemeBrowser(
 
     DetailScreen("Look", back) { insets ->
         Column(Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp)) {
-            Text("Light or dark", modifier = Modifier.padding(vertical = 8.dp))
+            Text("Appearance", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
             Segments(
                 options = Appearance.entries,
                 selected = appearance,
@@ -124,6 +133,7 @@ internal fun ThemeBrowser(
                 tag = { "setting_appearance_${it.name.lowercase()}" },
                 onSelect = onAppearance,
             )
+            Box(Modifier.padding(top = 24.dp)) { Divider() }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 state = grid,
@@ -131,10 +141,42 @@ internal fun ThemeBrowser(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(vertical = 16.dp),
             ) {
-                items(themes) { option ->
-                    ThemeTile(option, current == option) { preview = option }
+                for ((tier, themes) in groups) {
+                    if (showThemeTiers) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { ThemeHeading(tier, access) }
+                    }
+                    items(themes, key = { it.name }) { option ->
+                        ThemeTile(option, current == option) { preview = option }
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ThemeHeading(tier: Tier, access: Access) {
+    val status = when {
+        tier == Tier.FREE -> "Included"
+        tier <= access.owned -> "Unlocked"
+        tier <= access.unlocked -> "Trial until ${access.trialEnd}"
+        else -> "Locked"
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = if (tier == Tier.FREE) 0.dp else 12.dp).semantics { heading() },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(tier.label, style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            val color = MaterialTheme.colorScheme.onSurfaceVariant
+            val icon = when {
+                tier > access.unlocked -> R.drawable.ic_line_lock
+                tier > access.owned -> R.drawable.ic_line_timer
+                else -> R.drawable.ic_line_check
+            }
+            Icon(painterResource(icon), null, Modifier.padding(end = 4.dp).size(16.dp), tint = color)
+            Text(status, style = MaterialTheme.typography.labelMedium, color = color)
         }
     }
 }
@@ -196,8 +238,5 @@ private fun ThemeTile(theme: AppTheme, current: Boolean, onClick: () -> Unit) {
             }
         }
         Text(theme.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-        if (theme.tier > LocalAccess.current.owned) {
-            Text(theme.tier.label, style = MaterialTheme.typography.labelSmall, color = scheme.primary)
-        }
     }
 }

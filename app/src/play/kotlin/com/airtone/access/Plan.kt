@@ -39,9 +39,12 @@ abstract class Plan internal constructor(context: Context, sessions: StateFlow<S
                 if (time != null) return@collectLatest
                 sessions.first { it.streamingReceivers.size >= 2 }
                 trial(System.currentTimeMillis())
-                if (catalog.owned != Tier.PATRON) {
-                    Toast.makeText(context, "All features unlocked for 7 days. No automatic charge.", Toast.LENGTH_LONG).show()
+                val message = when (catalog.owned) {
+                    Tier.FREE -> "All features unlocked for 7 days. No automatic charge."
+                    Tier.PRO, Tier.SUPPORTER -> "Try all 12 themes for 7 days. Your lifetime plan stays the same."
+                    Tier.PATRON -> return@collectLatest
                 }
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
         }
     }
