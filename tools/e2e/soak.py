@@ -4,7 +4,7 @@ import re
 import time
 
 
-def monitor(seconds, adb, pair):
+def monitor(seconds, adb, pair, package):
     if pair:
         from shairport import check_sync, sweep_level
     start = next_report = time.monotonic()
@@ -35,12 +35,12 @@ def monitor(seconds, adb, pair):
                     lost = now
                     failures += 1
         if now >= next_report or time.monotonic() >= deadline:
-            report = adb("shell", "dumpsys", "meminfo", "com.airtone")
+            report = adb("shell", "dumpsys", "meminfo", package)
             pss = re.search(r"TOTAL PSS:\s+(\d+)", report)
             if not pss:
                 raise AssertionError("Missing AirTone process memory reading")
             memory.append(int(pss[1]) / 1024)
-            pid = adb("shell", "pidof", "com.airtone")
+            pid = adb("shell", "pidof", package)
             log = adb("logcat", "-d", "--pid", pid, "-s", "AirTone:I")
             health = [line.split("HEALTH ")[1] for line in log.splitlines() if "HEALTH t=" in line]
             print(f"{now-start:.0f}s PSS={memory[-1]:.1f} MiB", health[-1] if health else "")

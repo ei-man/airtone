@@ -22,7 +22,7 @@ PROMPTS = {
 
 def listen(request):
     if request == "first" and args.airplay2:
-        pid = adb("shell", "pidof", "com.airtone")
+        pid = adb("shell", "pidof", args.package)
         log = adb("logcat", "-d", "--pid", pid, "-s", "AirTone:I")
         negotiated = [line for line in log.splitlines() if "negotiated ALAC over AirPlay" in line]
         if not negotiated or "over AirPlay 2" not in negotiated[-1]:
@@ -48,7 +48,7 @@ def run(test, server, names, verify, pair):
                "-e", "physical", str(bool(args.speakers)).lower(),
                "-e", "emulator", str(args.serial.startswith("emulator-")).lower(),
                "-e", "class", f"com.airtone.PlaybackTest#{test}",
-               "com.airtone.test/androidx.test.runner.AndroidJUnitRunner"]
+               f"{args.package}.test/androidx.test.runner.AndroidJUnitRunner"]
     with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as process:
         while process.poll() is None:
             if time.monotonic() - start > 200 + args.soak and args.network:
@@ -66,7 +66,7 @@ def run(test, server, names, verify, pair):
                     if request == "names":
                         result = "\t".join(names)
                     elif request == "soak":
-                        result = soak.monitor(args.soak, adb, pair)
+                        result = soak.monitor(args.soak, adb, pair, args.package)
                     else:
                         result = verify(request)
                 except (AssertionError, subprocess.SubprocessError) as error:
@@ -93,7 +93,7 @@ def suite(pair, server):
                 try:
                     run(test, server, names, verify, pair)
                 finally:
-                    for package in ["com.airtone.music.high", "com.airtone.music.low", "com.airtone"]:
+                    for package in ["com.airtone.music.high", "com.airtone.music.low", args.package]:
                         adb("shell", "am", "force-stop", package)
             if not args.watch or input("Enter to rebuild and repeat, q to quit: "):
                 break
@@ -105,6 +105,7 @@ def suite(pair, server):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
+    parser.add_argument("--package", default="com.airtone", choices=["com.airtone", "com.airtone.foss"])
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--network")
     target.add_argument("--speakers", nargs=2)
