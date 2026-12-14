@@ -60,10 +60,12 @@ class UpgradeTest {
         }
         compose.onNodeWithText("€4.99").performScrollTo().performClick()
         compose.onNodeWithText("Thanks for buying Pro").assertExists()
-        compose.onNodeWithText("8 thank-you themes until", substring = true).assertExists()
+        compose.onNodeWithText("8 extra themes").assertExists()
+        compose.onNodeWithText("Active").assertExists()
+        compose.onNodeWithText("Ends ", substring = true).assertExists()
         compose.onNodeWithText("+€15.00").performScrollTo().performClick()
         compose.onNodeWithText("Thank you, Patron").assertExists()
-        compose.onNodeWithText("until", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Patron trial").assertDoesNotExist()
     }
 
     @Test fun `retry reloads prices without starting a purchase and disappears on success`() {
@@ -77,7 +79,7 @@ class UpgradeTest {
                 }
             }
         }
-        compose.onNodeWithText("Retry").performClick()
+        compose.onNodeWithText("Retry").performScrollTo().performClick()
         compose.onNodeWithText("€4.99").assertExists()
         compose.onNodeWithText("Retry").assertDoesNotExist()
     }

@@ -44,7 +44,7 @@ class AccessStore(context: Context, sessions: StateFlow<SessionState>) : Plan(co
     }
 
     @Composable
-    fun Upgrades(required: Tier, dismiss: () -> Unit) {
+    fun Upgrades(required: Tier, onTrial: (() -> Unit)? = null, dismiss: () -> Unit) {
         val catalog = Catalog(receipts)
         var checkout by remember { mutableStateOf<Product?>(null) }
         var declined by remember { mutableStateOf(false) }
@@ -53,7 +53,7 @@ class AccessStore(context: Context, sessions: StateFlow<SessionState>) : Plan(co
             declined -> Shop(message = "Payment declined. No charge.", retryable = true)
             else -> Shop(prices.filterKeys { it in catalog.offers }, message = "Simulator · No real charges")
         }
-        UpgradeSheet(shop, required, dismiss, retry = { declined = false }) { product, _ ->
+        UpgradeSheet(shop, required, dismiss, retry = { declined = false }, activateTrial = ::activateTrial, joinWithTrial = onTrial) { product, _ ->
             checkout = product
         }
         checkout?.let { product ->

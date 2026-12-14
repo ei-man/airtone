@@ -1,6 +1,5 @@
 package com.airtone.access
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -11,12 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +23,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,8 +54,8 @@ private val Tier.thanks get() = when (this) {
 }
 
 private val Access.trialBenefit get() = when (owned) {
-    Tier.FREE -> "Full access"
-    Tier.PRO -> "8 thank-you themes"
+    Tier.FREE -> "All features and 12 themes"
+    Tier.PRO -> "8 extra themes"
     Tier.SUPPORTER -> "4 Patron themes"
     Tier.PATRON -> null
 }
@@ -64,13 +67,12 @@ fun UpgradeRow() {
     Group("Support") {
         ActionRow(
             icon = R.drawable.ic_line_heart,
-            title = access.owned.thanks,
+            title = if (access.owned == Tier.FREE) "Support AirTone" else "${access.owned.label} · Lifetime",
             description = when {
-                access.trialEnd != null -> "${access.trialBenefit} until ${access.trialEnd}"
-                access.owned == Tier.FREE && access.trialAvailable -> "Pay once for every speaker · 7-day trial with a second speaker"
-                access.owned == Tier.FREE -> "Pay once for every speaker · Thank-you themes"
-                access.owned == Tier.PATRON -> "Every speaker · All 12 themes"
-                else -> "Give a bit more for thank-you themes"
+                access.trialEnd != null -> "Patron trial ends ${access.trialEnd}"
+                access.owned == Tier.FREE && access.trialAvailable -> "7-day trial · Patron benefits"
+                access.owned == Tier.FREE -> "Pro and supporter themes"
+                else -> "Thanks for supporting AirTone"
             },
             tag = "setting_upgrades",
             onClick = { upgrade(Tier.FREE) },
@@ -91,6 +93,8 @@ internal fun UpgradeSheet(
     required: Tier,
     dismiss: () -> Unit,
     retry: () -> Unit,
+    activateTrial: () -> Unit = {},
+    joinWithTrial: (() -> Unit)? = null,
     buy: (Product, String) -> Unit,
 ) {
     val access = LocalAccess.current
@@ -98,33 +102,47 @@ internal fun UpgradeSheet(
     val type = MaterialTheme.typography
     val offers = Product.entries.filter { it.from == access.owned && it.to >= required }
     val pro = offers.firstOrNull { it.to == Tier.PRO }
-    val gifts = offers - setOfNotNull(pro)
-    AirToneSheet(onDismiss = dismiss) {
-        Welcome(access, required)
-        if (pro != null) ProOffer(pro, shop, buy, trialAvailable = access.trialAvailable)
-        if (gifts.isNotEmpty()) {
-            val heading = when {
-                pro != null -> "Or give a bit more"
-                access.owned == Tier.FREE -> "Give a bit more"
-                else -> "Want to give a bit more?"
+    val gifts = offers.filter { it.to > Tier.PRO }
+    var showGifts by rememberSaveable(required, access.owned) {
+        mutableStateOf(required > access.owned || access.owned != Tier.SUPPORTER)
+    }
+    // Keep the status bar outside the sheet so its moving top inset cannot change the measured height.
+    AirToneSheet(onDismiss = dismiss, modifier = Modifier.statusBarsPadding()) { close ->
+        Welcome(access)
+        PatronTrial(
+            access = access,
+            activateTrial = activateTrial,
+            joinWithTrial = joinWithTrial?.let { join -> { close(join) } },
+            dismiss = { close(dismiss) },
+        )
+        if (pro != null) {
+            Surface(Modifier.padding(top = 16.dp), shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
+                OfferRow(pro, shop, buy)
             }
+        }
+        if (gifts.isNotEmpty() && !showGifts) {
+            TextButton(onClick = { showGifts = true }, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp)) {
+                Text("View Patron upgrade")
+            }
+        }
+        if (gifts.isNotEmpty() && showGifts) {
+            val heading = if (required > Tier.PRO && required > access.owned) "Get this theme" else "Help me build AirTone"
             Text(heading, Modifier.padding(top = 24.dp).semantics { heading() }, style = type.titleMedium)
             Text(
-                if (access.owned == Tier.FREE) "Everything in Pro, plus themes as a thank-you." else "Themes as a thank-you.",
-                Modifier.padding(top = 2.dp, bottom = 10.dp), style = type.bodyMedium, color = colors.onSurfaceVariant,
+                "I build AirTone on my own in my spare time.\nExtra themes as a thank-you",
+                Modifier.padding(top = 3.dp, bottom = 12.dp), style = type.bodyMedium, color = colors.onSurfaceVariant,
             )
             Surface(shape = MaterialTheme.shapes.large, color = colors.surfaceContainerLow) {
                 Column {
                     for ((index, product) in gifts.withIndex()) {
                         if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant)
-                        GiftRow(product, shop, buy)
+                        OfferRow(product, shop, buy)
                     }
                 }
             }
-            if (access.owned != Tier.FREE) {
-                Text("You only pay the difference.", Modifier.padding(top = 10.dp, start = 4.dp),
-                    style = type.bodyMedium, color = colors.onSurfaceVariant)
-            }
+            val terms = if (access.owned == Tier.FREE) "One-time purchases · Yours for life" else "One-time upgrade · Pay only the difference"
+            Text(terms, Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp),
+                style = type.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
         }
         val notice = if (shop.busy) "Checking Google Play…" else shop.message
         if (notice != null) {
@@ -135,77 +153,102 @@ internal fun UpgradeSheet(
 }
 
 @Composable
-private fun Welcome(access: Access, required: Tier) {
+private fun Welcome(access: Access) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(52.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Favorite, null, Modifier.size(28.dp), tint = colors.onPrimaryContainer)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            val bars = listOf(8, 18, 12, 26, 36, 20, 10)
+            for (height in bars) WaveBar(height)
+            Icon(Icons.Rounded.Favorite, null, Modifier.size(44.dp), tint = colors.primary)
+            for (height in bars.asReversed()) WaveBar(height)
         }
-        val title = if (access.owned == Tier.FREE && required == Tier.PRO) "Play on more speakers" else access.owned.thanks
-        Text(title, Modifier.padding(top = 14.dp).semantics { heading() }, style = type.headlineSmall, textAlign = TextAlign.Center)
-        Text(
-            when (access.owned) {
-                Tier.FREE -> "AirTone is made by one person. No ads, no tracking, no subscription."
-                Tier.PRO -> "Unlimited speakers and saved groups are yours to keep."
-                Tier.SUPPORTER -> "Every speaker and 8 themes are yours to keep."
-                Tier.PATRON -> "Every speaker and all 12 themes are yours. Your support keeps AirTone going."
-            },
-            Modifier.padding(top = 6.dp), style = type.bodyLarge, color = colors.onSurfaceVariant, textAlign = TextAlign.Center,
-        )
-        access.trialEnd?.let { end ->
-            Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_line_timer), null, Modifier.size(20.dp), tint = colors.primary)
-                Text("${access.trialBenefit} until $end", style = type.bodyMedium)
+        Text(access.owned.thanks, Modifier.padding(top = 14.dp).semantics { heading() }, style = type.headlineSmall, textAlign = TextAlign.Center)
+        val summary = when (access.owned) {
+            Tier.FREE -> null
+            Tier.PRO -> "Pro for life · Multi-speaker streaming · Speaker groups"
+            Tier.SUPPORTER -> "Supporter for life · Pro and 8 themes"
+            Tier.PATRON -> "Patron for life · Pro and all 12 themes"
+        }
+        if (summary != null) {
+            Text(summary, Modifier.padding(top = 6.dp), style = type.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
+        if (access.owned >= Tier.SUPPORTER) {
+            Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Swatches(Tier.SUPPORTER)
+                if (access.owned == Tier.PATRON) Swatches(Tier.PATRON)
             }
         }
     }
 }
 
 @Composable
-private fun ProOffer(product: Product, shop: Shop, buy: (Product, String) -> Unit, trialAvailable: Boolean) {
+private fun WaveBar(height: Int) {
+    Box(Modifier.size(4.dp, height.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.3f + height / 55f), CircleShape))
+}
+
+@Composable
+private fun PatronTrial(access: Access, activateTrial: () -> Unit, joinWithTrial: (() -> Unit)?, dismiss: () -> Unit) {
+    val benefit = access.trialBenefit ?: return
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
+    val end = access.trialEnd
+    val status = when {
+        access.trialAvailable -> "Available"
+        end != null -> "Active"
+        else -> "Expired"
+    }
     Surface(
-        Modifier.padding(top = 22.dp),
+        Modifier.fillMaxWidth().padding(top = 20.dp),
         shape = MaterialTheme.shapes.large,
-        color = colors.surfaceContainerLow,
-        border = BorderStroke(1.dp, colors.primary),
+        color = colors.primary.copy(alpha = 0.07f),
     ) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text("Pro", style = type.titleMedium)
-                Text("Unlimited speakers · Saved groups", style = type.bodyMedium, color = colors.onSurfaceVariant)
-                Text("Pay once, keep it", style = type.bodyMedium, color = colors.onSurfaceVariant)
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(painterResource(R.drawable.ic_line_timer), null, Modifier.size(20.dp), tint = colors.primary)
+                Text("Patron trial", Modifier.weight(1f).semantics { heading() }, style = type.titleMedium)
+                Text(status, style = type.labelLarge, color = if (access.unlocked == Tier.PATRON) colors.primary else colors.onSurfaceVariant)
             }
-            shop.prices[product]?.let { price ->
-                Button(onClick = { buy(product, price) }, enabled = !shop.busy) { Text(price) }
+            if (access.trialAvailable || end != null) {
+                Text(if (end == null) "$benefit · 7 days free" else benefit, Modifier.padding(top = 6.dp), style = type.bodyMedium)
+                when {
+                    end != null -> Text("Ends $end · No charge", style = type.bodyMedium, color = colors.onSurfaceVariant)
+                    joinWithTrial != null -> {
+                        Text("Starts when two speakers play together. No automatic charge.",
+                            style = type.bodyMedium, color = colors.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(onClick = dismiss) { Text("Not now") }
+                            Button(onClick = joinWithTrial) { Text("Activate trial") }
+                        }
+                    }
+                    access.owned != Tier.FREE -> TextButton(onClick = activateTrial) { Text("Activate trial") }
+                    else -> Text("Add a second speaker to activate", style = type.bodyMedium, color = colors.onSurfaceVariant)
+                }
             }
         }
-    }
-    if (trialAvailable) {
-        Text("Free for 7 days when you play on a second speaker. No charge.",
-            Modifier.padding(top = 10.dp, start = 4.dp), style = type.bodyMedium, color = colors.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun GiftRow(product: Product, shop: Shop, buy: (Product, String) -> Unit) {
-    val description = when (product) {
-        Product.SUPPORTER, Product.PRO_SUPPORTER -> "4 thank-you themes"
-        Product.PATRON, Product.PRO_PATRON -> "All 8 thank-you themes"
-        Product.SUPPORTER_PATRON -> "4 more thank-you themes"
-        Product.PRO -> error("Pro is offered on its own")
+private fun OfferRow(product: Product, shop: Shop, buy: (Product, String) -> Unit) {
+    val type = MaterialTheme.typography
+    val description = when (product.to) {
+        Tier.PRO -> "Multi-speaker streaming\nSpeaker groups"
+        Tier.SUPPORTER -> "Includes Pro\n4 Supporter themes"
+        Tier.PATRON -> "Includes Pro\n4 Supporter themes\n4 Patron themes"
+        Tier.FREE -> error("Free is not a purchase")
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(product.to.label, style = MaterialTheme.typography.titleMedium)
-            Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            for (tier in Tier.entries.filter { it > maxOf(product.from, Tier.PRO) && it <= product.to }) Swatches(tier)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(product.to.label, Modifier.weight(1f), style = type.titleMedium)
+            shop.prices[product]?.let { price ->
+                val label = if (product.from == Tier.FREE) price else "+$price"
+                Button(onClick = { buy(product, price) }, enabled = !shop.busy) { Text(label) }
+            }
         }
-        shop.prices[product]?.let { price ->
-            val label = if (product.from == Tier.FREE) price else "+$price"
-            FilledTonalButton(onClick = { buy(product, price) }, enabled = !shop.busy) { Text(label) }
+        Text(description, style = type.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (product.to > Tier.PRO) {
+            Box(Modifier.padding(top = 8.dp)) { Swatches(product.to) }
         }
     }
 }
@@ -220,7 +263,7 @@ private fun Swatches(tier: Tier) {
             val look = theme.look(dark)
             val shape = RoundedCornerShape(7.dp)
             Box(
-                Modifier.size(40.dp, 30.dp).clip(shape).drawBehind { look.backdrop.forEach { drawRect(it) } }
+                Modifier.weight(1f, fill = false).size(48.dp, 32.dp).clip(shape).drawBehind { look.backdrop.forEach { drawRect(it) } }
                     .border(1.dp, outline, shape).padding(4.dp)
                     .background(look.activeFill, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp),
                 contentAlignment = Alignment.Center,

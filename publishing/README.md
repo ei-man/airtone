@@ -57,7 +57,7 @@ Review each country's displayed prices after tax and rounding. Set the upgrade p
 
 ### Reviewer instructions
 
-No AirTone login is required. One speaker is always free. A second speaker starts a free seven-day trial on first successful group playback. Open Settings → Support to review purchases. Put the phone and an AirPlay or DLNA receiver on the same local network. Play audio from an app that allows playback capture. Open AirTone, grant audio and local network permissions when prompted, set a low volume, switch on a speaker and accept Android’s screen sharing prompt. The selected speaker plays the audio. Use the speaker switch or the notification’s Stop action to end streaming.
+No AirTone login is required. One speaker is always free. When adding a second speaker, choose **Activate trial** for seven free days of Patron benefits. The trial starts when both speakers play. Choose **Not now** to stay on one speaker. Open Settings → Support to review purchases. Put the phone and an AirPlay or DLNA receiver on the same local network. Play audio from an app that allows playback capture. Open AirTone, grant audio and local network permissions when prompted, set a low volume, switch on a speaker and accept Android’s screen sharing prompt. The selected speaker plays the audio. Use the speaker switch or the notification’s Stop action to end streaming.
 
 ### Foreground service declaration
 

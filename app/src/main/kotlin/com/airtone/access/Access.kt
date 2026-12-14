@@ -29,7 +29,7 @@ data class Access(
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
             .withLocale(Locale.getDefault()).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it))
     }
-    val canStartGroup get() = unlocked >= Tier.PRO || trialAvailable
+    val canStartGroup get() = unlocked >= Tier.PRO
     fun theme(choice: AppTheme) = if (choice.tier <= unlocked) choice else AppTheme.DEFAULT
 }
 

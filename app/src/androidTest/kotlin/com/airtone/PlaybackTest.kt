@@ -63,13 +63,27 @@ class PlaybackTest {
         scrollToPlan("7-day trial")
         tap(By.res("setting_upgrades"))
         find(By.text("Support AirTone"), 5_000)
-        device.pressBack()
+        device.waitForIdle(1_000)
+        find(By.desc("Close sheet"))
+        val middle = device.displayWidth / 2
+        device.swipe(middle, device.displayHeight * 3 / 4, middle, device.displayHeight / 3, 20)
+        device.waitForIdle(1_000)
+        val handle = find(By.desc("Drag handle")).visibleBounds
+        device.swipe(handle.centerX(), handle.centerY(), handle.centerX(), device.displayHeight - 1, 25)
         find(By.res("setting_upgrades"))
         device.pressBack()
-        join()
+        tap(By.desc("Also play on $second"))
+        find(By.text("Support AirTone"))
+        find(By.text("Pro"))
+        tap(By.text("Not now"))
+        find(By.desc("Stop playing to $first"))
+        receiver("first")
+        tap(By.desc("Also play on $second"))
+        tap(By.text("Activate trial"))
+        find(By.res("stop_all"))
         receiver("sync")
         tap(By.desc("Settings"))
-        scrollToPlan("Full access until")
+        scrollToPlan("Patron trial ends")
         device.pressBack()
         tap(By.desc("Stop playing to $second"))
         receiver("first")
@@ -313,6 +327,9 @@ class PlaybackTest {
 
     private fun join() {
         tap(By.desc("Also play on $second"))
+        if (automatic && lookFor(By.res("stop_all"), 800) == null) {
+            lookFor(By.text("Activate trial"), 2_000)?.click()
+        }
         find(By.res("stop_all"))
     }
 
