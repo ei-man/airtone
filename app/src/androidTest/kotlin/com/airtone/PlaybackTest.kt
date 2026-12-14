@@ -60,10 +60,11 @@ class PlaybackTest {
         device.executeShellCommand("am start -W -n com.airtone/.MainActivity")
         find(By.desc("Stop playing to $first"))
         tap(By.desc("Settings"))
-        scrollToPlan("start a 7-day trial")
+        scrollToPlan("7-day trial")
         tap(By.res("setting_upgrades"))
-        find(By.text("Lifetime upgrades"))
-        tap(By.desc("Back"))
+        find(By.text("Lifetime upgrades"), 5_000)
+        device.pressBack()
+        find(By.res("setting_upgrades"))
         device.pressBack()
         join()
         receiver("sync")
@@ -335,7 +336,8 @@ class PlaybackTest {
         repeat(4) {
             if (lookFor(plan, 500) != null) return
             val x = device.displayWidth / 2
-            device.swipe(x, device.displayHeight * 3 / 4, x, device.displayHeight / 3, 35)
+            device.swipe(x, device.displayHeight * 3 / 4, x, device.displayHeight / 3, 65)
+            device.waitForIdle(1_500)
         }
         find(plan)
     }
