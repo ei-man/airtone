@@ -62,7 +62,7 @@ class PlaybackTest {
         tap(By.desc("Settings"))
         scrollToPlan("7-day trial")
         tap(By.res("setting_upgrades"))
-        find(By.text("Lifetime upgrades"), 5_000)
+        find(By.text("Support AirTone"), 5_000)
         device.pressBack()
         find(By.res("setting_upgrades"))
         device.pressBack()

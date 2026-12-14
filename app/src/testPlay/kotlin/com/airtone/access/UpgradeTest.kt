@@ -41,10 +41,10 @@ class UpgradeTest {
             }
         }
         if (System.getProperty("roborazzi.test.record") == "true") {
-            compose.onNode(isRoot() and hasAnyDescendant(hasText("€5.00"))).captureRoboImage("build/renders/15-upgrades.png")
+            compose.onNode(isRoot() and hasAnyDescendant(hasText("+€5.00"))).captureRoboImage("build/renders/15-upgrades.png")
         }
-        compose.onNodeWithText("€5.00").assertExists()
-        compose.onNodeWithText("€15.00").performScrollTo().performClick()
+        compose.onNodeWithText("+€5.00").assertExists()
+        compose.onNodeWithText("+€15.00").performScrollTo().performClick()
         assertEquals("pro_to_patron", checkout)
     }
 
@@ -59,11 +59,11 @@ class UpgradeTest {
             }
         }
         compose.onNodeWithText("€4.99").performScrollTo().performClick()
-        compose.onNodeWithText("Lifetime").assertExists()
-        compose.onNodeWithText("Trial · 8 extra themes", substring = true).assertExists()
-        compose.onNodeWithText("€15.00").performScrollTo().performClick()
-        compose.onNodeWithText("All 12 themes").assertExists()
-        compose.onNodeWithText("Trial ·", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Thanks for buying Pro").assertExists()
+        compose.onNodeWithText("8 thank-you themes until", substring = true).assertExists()
+        compose.onNodeWithText("+€15.00").performScrollTo().performClick()
+        compose.onNodeWithText("Thank you, Patron").assertExists()
+        compose.onNodeWithText("until", substring = true).assertDoesNotExist()
     }
 
     @Test fun `retry reloads prices without starting a purchase and disappears on success`() {
@@ -92,7 +92,7 @@ class UpgradeTest {
             }
         }
         compose.onNodeWithText("Ember").performClick()
-        compose.onNodeWithText("Unlock with Supporter").performClick()
+        compose.onNodeWithText("Get with Supporter").performClick()
         assertEquals(Tier.SUPPORTER, required)
     }
 }

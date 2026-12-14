@@ -31,7 +31,7 @@ Suggested category **Music & Audio**. AirTone is a free download with optional o
 
 ### Try upgrades locally
 
-Run `just simulate` to install Play debug with simulated purchases on the selected adb device. This replaces the installed AirTone build in place. Simulator purchases and trial dates are separate from Google Play. Use **Settings → Developer tools → Purchase simulator** to choose a starting plan. **Expired** gives you a free account with the trial used up. Open **Settings → Your plan** to try checkout. Approve, decline, cancel, or leave a payment pending. Resolve pending payments in the simulator before exiting the app. Revoke the latest purchase there to step back through upgrades.
+Run `just simulate` to install Play debug with simulated purchases on the selected adb device. This replaces the installed AirTone build in place. Simulator purchases and trial dates are separate from Google Play. Use **Settings → Developer tools → Purchase simulator** to choose a starting plan. **Expired** gives you a free account with the trial used up. Open **Settings → Support** to try checkout. Approve, decline, cancel, or leave a payment pending. Resolve pending payments in the simulator before exiting the app. Revoke the latest purchase there to step back through upgrades.
 
 Prices are examples in euros. This tests AirTone’s upgrade screens and access rules. Use the normal Play build for Google checkout, acknowledgement and restoration tests. Run `just install` to return to FOSS debug.
 
@@ -57,7 +57,7 @@ Review each country's displayed prices after tax and rounding. Set the upgrade p
 
 ### Reviewer instructions
 
-No AirTone login is required. One speaker is always free. A second speaker starts a free seven-day trial on first successful group playback. Open Settings → Your plan to review purchases. Put the phone and an AirPlay or DLNA receiver on the same local network. Play audio from an app that allows playback capture. Open AirTone, grant audio and local network permissions when prompted, set a low volume, switch on a speaker and accept Android’s screen sharing prompt. The selected speaker plays the audio. Use the speaker switch or the notification’s Stop action to end streaming.
+No AirTone login is required. One speaker is always free. A second speaker starts a free seven-day trial on first successful group playback. Open Settings → Support to review purchases. Put the phone and an AirPlay or DLNA receiver on the same local network. Play audio from an app that allows playback capture. Open AirTone, grant audio and local network permissions when prompted, set a low volume, switch on a speaker and accept Android’s screen sharing prompt. The selected speaker plays the audio. Use the speaker switch or the notification’s Stop action to end streaming.
 
 ### Foreground service declaration
 
