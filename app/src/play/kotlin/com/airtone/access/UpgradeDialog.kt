@@ -1,6 +1,5 @@
 package com.airtone.access
 
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,14 +14,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.airtone.R
 import com.airtone.ui.settings.ActionRow
 import com.airtone.ui.settings.Group
@@ -31,7 +25,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import kotlinx.coroutines.launch
 
 private fun Access.summary(): String = when {
     owned == Tier.PATRON -> "All features and themes unlocked"
@@ -56,21 +49,16 @@ fun UpgradeRow() {
             tag = "setting_upgrades",
             onClick = { upgrade(Tier.FREE) },
         )
+        BillingControls()
     }
 }
 
-@Composable
-internal fun UpgradeDialog(billing: PlayBilling, required: Tier, dismiss: () -> Unit) {
-    val activity = LocalActivity.current ?: return
-    val scope = rememberCoroutineScope()
-    val shop by billing.shop.collectAsState()
-    LaunchedEffect(billing) { billing.refresh(showPrices = true) }
-    Dialog(onDismissRequest = dismiss) {
-        UpgradeContent(shop, required, dismiss, retry = { billing.refresh(showPrices = true) }) { product, price ->
-            scope.launch { billing.buy(activity, product, price) }
-        }
-    }
-}
+internal data class Shop(
+    val prices: Map<Product, String> = emptyMap(),
+    val message: String? = null,
+    val busy: Boolean = false,
+    val retryable: Boolean = false,
+)
 
 @Composable
 internal fun UpgradeContent(

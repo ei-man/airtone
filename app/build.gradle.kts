@@ -215,6 +215,9 @@ abstract class CheckPlayReleasePolicy : DefaultTask() {
 val checkPlayReleasePolicy = tasks.register<CheckPlayReleasePolicy>("checkPlayReleasePolicy")
 
 androidComponents {
+    onVariants(selector().withFlavor("distribution" to "play")) { variant ->
+        variant.sources.kotlin?.addStaticSourceDirectory("src/googlePlay/kotlin")
+    }
     onVariants { variant ->
         variant.sources.res?.addGeneratedSourceDirectory(copyPrivacyPolicy, CopyPrivacyPolicy::resources)
         if (variant.name == "playRelease") {
