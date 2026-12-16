@@ -5,6 +5,12 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
 }
 
+subprojects {
+    tasks.withType<Test>().configureEach {
+        testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
 // Everything a release must pass: tools/release.sh runs it before committing,
 // and the release workflow runs it again on a clean machine.
 tasks.register("releaseChecks") {

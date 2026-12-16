@@ -56,6 +56,8 @@ androidx-test-runner = { group = "androidx.test", name = "runner", version.ref =
 androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version = "2.3.0" }
 androidx-test-rules = { group = "androidx.test", name = "rules", version.ref = "androidxTestRules" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+# The instrumented Android 16 image for Robolectric 4.17 and @Config(sdk = [36]).
+android-test-sdk = { module = "org.robolectric:android-all-instrumented", version = "16-robolectric-13921718-i7" }
 roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", version.ref = "roborazzi" }
 roborazzi-compose = { group = "io.github.takahirom.roborazzi", name = "roborazzi-compose", version.ref = "roborazzi" }
 
