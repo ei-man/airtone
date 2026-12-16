@@ -31,7 +31,7 @@ Suggested category **Music & Audio**. AirTone is a free download with optional o
 
 ### Try upgrades locally
 
-Run `just install` to update AirTone Play (simulated purchases) and AirTone Foss side by side. Use `just install-release` for the same setup with R8 optimisation. Both commands use local builds. Production Play releases always use Google Play Billing. Each app has separate settings and permissions. Simulated purchases and trial dates are separate from Google Play.
+Run `just install-release` to update AirTone Play (`com.airtone.simulator`) and AirTone Foss (`com.airtone.foss`) with R8 optimisation. Use `just install` for faster builds. Both can stay installed alongside AirTone from Google Play (`com.airtone`). Each has independent settings, permissions and trial state. Only the Google Play download uses real checkout among these three.
 
 In **Settings → Developer tools → Purchase simulator**, select the Patron trial status and purchased tier independently. Changes apply immediately. Open **Settings → Support** to try checkout. Approve, decline, cancel, or leave a payment pending. Resolve pending payments in the simulator before exiting the app. Revoke the latest purchase there to step back through upgrades.
 

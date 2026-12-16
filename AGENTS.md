@@ -99,10 +99,11 @@ The justfile finds Android Studio's JDK at `/opt/android-studio/jbr` when
 - **Version pins carry their reason** in `gradle/libs.versions.toml` and the
   build files. Read it before bumping one: CMake stays on 3.x for
   libsamplerate.
-- **Use `just install` for phone updates.** It installs both local APKs without debugging or R8 with
-  `-PsideBySide`: AirTone Play (`com.airtone`, simulated purchases) and
-  AirTone Foss (`com.airtone.foss`). They have separate data and permissions.
-  Use the FOSS package name for its adb commands, including PROJECT_MEDIA.
+- **Use `just install-release` for phone updates.** It installs both optimized local APKs with
+  `-PsideBySide`. AirTone Play (`com.airtone.simulator`, simulated purchases) and
+  AirTone Foss (`com.airtone.foss`) have separate data and permissions.
+  Use the corresponding package name for adb commands, including PROJECT_MEDIA.
+  Opt-in `-PsimulatePurchases` Play debug builds also use `com.airtone.simulator`.
   Normal builds, emulator scenarios and releases keep `com.airtone` (AirTone).
   Local fast and optimized builds exist only with `-PsideBySide`. Production
   Play release always uses Google Billing. All build types use the release key when `AIRTONE_KEYSTORE` or
@@ -158,7 +159,8 @@ releases.
 
 - **Wireless adb:** `export ANDROID_SERIAL=$(just wifi <serial>)`.
   The TLS port changes whenever adbd restarts.
-- **Grant local network access first** (Android 17). Without it, discovery
+- **Grant local network access first** (Android 17). The examples below use
+  the standard build. Substitute the local package on the phone. Without permission, discovery
   still works but every LAN socket fails, which looks like a network fault:
   `adb shell pm grant com.airtone android.permission.ACCESS_LOCAL_NETWORK`.
 - **No capture-consent dialog means the `PROJECT_MEDIA` op is set.** Reset it

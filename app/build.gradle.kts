@@ -237,22 +237,20 @@ abstract class CheckPlayReleasePolicy : DefaultTask() {
 val checkPlayReleasePolicy = tasks.register<CheckPlayReleasePolicy>("checkPlayReleasePolicy")
 
 androidComponents {
-    if (sideBySide) {
-        onVariants { variant ->
-            if (variant.buildType != "release") {
-                val foss = variant.flavorName == "foss"
-                if (foss) variant.applicationId.set("com.airtone.foss")
-                variant.manifestPlaceholders.put("appLabel", if (foss) "AirTone Foss" else "AirTone Play")
-            }
+    val simulatePurchases = providers.gradleProperty("simulatePurchases").isPresent
+    onVariants(selector().withFlavor("distribution" to "foss")) { variant ->
+        if (sideBySide && variant.buildType != "release") {
+            variant.applicationId.set("com.airtone.foss")
+            variant.manifestPlaceholders.put("appLabel", "AirTone Foss")
         }
     }
-    val simulate = providers.gradleProperty("simulatePurchases").isPresent
     onVariants(selector().withFlavor("distribution" to "play")) { variant ->
-        val backend = when (variant.buildType) {
-            "fast", "optimized" -> "simulator"
-            "debug" -> if (simulate || sideBySide) "simulator" else "googlePlay"
-            else -> "googlePlay"
+        val simulator = variant.buildType != "release" && (sideBySide || simulatePurchases)
+        if (simulator) {
+            variant.applicationId.set("com.airtone.simulator")
+            variant.manifestPlaceholders.put("appLabel", "AirTone Play")
         }
+        val backend = if (simulator) "simulator" else "googlePlay"
         variant.sources.kotlin?.addStaticSourceDirectory("src/$backend/kotlin")
     }
     onVariants { variant ->

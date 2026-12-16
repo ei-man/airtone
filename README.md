@@ -96,7 +96,9 @@ Gradle needs the JDK bundled with Android Studio, and the SDK location in `local
 
 With [just](https://just.systems/) installed, run `just` to list the development commands.
 `just build` builds two local APKs without debugging or R8. `just install`
-installs them side by side as AirTone Play (simulated purchases) and AirTone Foss.
+installs them side by side as AirTone Play (`com.airtone.simulator`, simulated
+purchases) and AirTone Foss (`com.airtone.foss`). Both can stay installed
+alongside the Google Play download (`com.airtone`).
 Use `just install-debug` for debugging or `just install-release` to test R8
 optimisation. All three use the same local purchase simulator in Play.
 The production Play release always uses Google Play Billing.
