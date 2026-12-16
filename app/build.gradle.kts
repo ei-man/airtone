@@ -27,6 +27,9 @@ tasks.register("printVersionCode") {
     doLast { println(code) }
 }
 
+// Resolve once through Gradle's cache instead of fetching the SDK from Maven in each test JVM.
+val robolectricSdk = configurations.create("robolectricSdk") { isCanBeConsumed = false }
+
 android {
     namespace = "com.airtone"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -132,10 +135,14 @@ android {
         // Robolectric renders the real layout, so it needs the real resources.
         unitTests.isIncludeAndroidResources = true
 
-        // Robolectric fakes a FileDescriptor through JDK internals. Without this
-        // the first Android call fails with "Failed to interact with raw
-        // FileDescriptor internals; perhaps JRE has changed?".
         unitTests.all { test ->
+            val sdk = robolectricSdk.incoming.files
+            test.inputs.files(sdk).withPathSensitivity(PathSensitivity.NAME_ONLY)
+            test.doFirst { test.systemProperty("robolectric.dependency.dir", sdk.singleFile.parent) }
+
+            // Robolectric fakes a FileDescriptor through JDK internals. Without this
+            // the first Android call fails with "Failed to interact with raw
+            // FileDescriptor internals; perhaps JRE has changed?".
             test.jvmArgs(
                 "--add-exports=java.base/jdk.internal.access=ALL-UNNAMED",
                 "--add-opens=java.base/java.io=ALL-UNNAMED",
@@ -294,6 +301,7 @@ dependencies {
     // Robolectric draws the screens on the JVM and Roborazzi writes PNGs; see ScreenRenderTest.
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.robolectric)
+    robolectricSdk(libs.android.test.sdk)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.compose.ui.test.junit4)
