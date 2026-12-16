@@ -6,7 +6,9 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
 
 /**
  * Uses a real listening socket rather than a mock: the probe's whole job is to
@@ -25,11 +27,11 @@ class TcpReachabilityProbeTest {
     /** The case that matters: a receiver that has gone away. */
     @Test
     fun reportsClosedPortAsUnreachable() = runTest {
-        // Bind then release, so the port is one nothing is listening on.
-        val port = ServerSocket(0).use { it.localPort }
-
-        val probe = TcpReachabilityProbe()
-        assertFalse(probe.isReachable(receiverOn(port)))
+        // Hold the port without listening so no other test can claim it.
+        Socket().use { socket ->
+            socket.bind(InetSocketAddress("127.0.0.1", 0))
+            assertFalse(TcpReachabilityProbe().isReachable(receiverOn(socket.localPort)))
+        }
     }
 
     /**
