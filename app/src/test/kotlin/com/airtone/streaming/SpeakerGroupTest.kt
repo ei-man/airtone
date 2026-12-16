@@ -23,7 +23,7 @@ import com.airtone.protocol.UncompressedAlacEncoder
 import com.sun.net.httpserver.HttpServer
 import java.io.ByteArrayOutputStream
 import java.net.InetSocketAddress
-import java.net.ServerSocket
+import java.net.Socket
 import java.net.URL
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -58,6 +58,7 @@ class SpeakerGroupTest {
     @Volatile private var resolved: Receiver? = null
 
     private val log = ProtocolLog(Files.createTempDirectory("speaker-group-test").toFile())
+    private val offline = Socket()
     private val fakes = mutableListOf<FakeRaopReceiver>()
 
     private val group = SinkGroup(sampleRate = 44_100, latencyFrames = DEPTH_FRAMES, startTimestamp = Int.MAX_VALUE - 50 * 352)
@@ -118,6 +119,7 @@ class SpeakerGroupTest {
         speakers.close { wavServer?.close() }
         pumping = false
         pump.join()
+        offline.close()
         fakes.forEach { it.close() }
         log.close()
     }
@@ -571,6 +573,7 @@ class SpeakerGroupTest {
         )
 
         init {
+            // Otherwise the JDK client can reuse a socket the renderer is already closing.
             http.createContext("/AVTransport") { exchange ->
                 val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
                 val action = exchange.requestHeaders.getFirst("SOAPACTION").substringAfter('#').trim('"')
@@ -590,12 +593,14 @@ class SpeakerGroupTest {
                     playing = false
                 }
                 val response = "<s:Envelope><s:Body><u:${action}Response/></s:Body></s:Envelope>".toByteArray()
+                exchange.responseHeaders.set("Connection", "close")
                 exchange.sendResponseHeaders(200, response.size.toLong())
                 exchange.responseBody.use { it.write(response) }
             }
             http.createContext("/RenderingControl") { exchange ->
                 val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
                 volume = Regex("<DesiredVolume>([0-9]+)</DesiredVolume>").find(body)?.groupValues?.get(1)?.toInt()
+                exchange.responseHeaders.set("Connection", "close")
                 exchange.sendResponseHeaders(200, 0)
                 exchange.responseBody.close()
             }
@@ -643,10 +648,10 @@ class SpeakerGroupTest {
 
     private fun fake() = FakeRaopReceiver().also { fakes += it }
 
-    /** A speaker whose port refuses connections, as one switched off does. */
+    /** Reserve a port without listening. A released port can be reused by the next fake. */
     private fun deadReceiver(): Receiver {
-        val port = ServerSocket(0).use { it.localPort }
-        return fake().receiver.copy(id = "000000000000@Off", name = "Off", port = port)
+        offline.bind(InetSocketAddress("127.0.0.1", 0))
+        return fake().receiver.copy(id = "000000000000@Off", name = "Off", port = offline.localPort)
     }
 
     private fun member(fake: FakeRaopReceiver) = speakers.members.value.first { it.receiver.id == fake.receiver.id }

@@ -44,6 +44,7 @@ class DlnaSessionTest {
         @Volatile var reportedUri: String? = null
 
         init {
+            // Otherwise the JDK client can reuse a socket the renderer is already closing.
             http.createContext("/AVTransport") { exchange ->
                 val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
                 val action = exchange.requestHeaders.getFirst("SOAPACTION").substringAfter('#').trim('"')
@@ -66,12 +67,14 @@ class DlnaSessionTest {
                     else -> ""
                 }
                 val response = "<s:Envelope><s:Body><u:${action}Response>$payload</u:${action}Response></s:Body></s:Envelope>".toByteArray()
+                exchange.responseHeaders.set("Connection", "close")
                 exchange.sendResponseHeaders(200, response.size.toLong())
                 exchange.responseBody.use { it.write(response) }
             }
             http.createContext("/RenderingControl") { exchange ->
                 val body = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
                 actions += "SetVolume=" + Regex("<DesiredVolume>(\\d+)</DesiredVolume>").find(body)!!.groupValues[1]
+                exchange.responseHeaders.set("Connection", "close")
                 exchange.sendResponseHeaders(200, 0)
                 exchange.responseBody.close()
             }
