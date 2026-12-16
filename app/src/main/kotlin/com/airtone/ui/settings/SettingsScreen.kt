@@ -69,6 +69,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
 
+private const val REPOSITORY_URL = "https://github.com/ei-man/airtone"
+
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
@@ -300,11 +302,19 @@ fun SettingsScreen(
                 )
                 Divider()
                 ActionRow(
+                    icon = R.drawable.ic_line_message,
+                    title = "Help and feedback",
+                    description = "Report a problem or suggest a feature on GitHub.",
+                    tag = "setting_contact",
+                    onClick = { uriHandler.openUri("$REPOSITORY_URL/issues") },
+                )
+                Divider()
+                ActionRow(
                     icon = R.drawable.ic_line_code,
-                    title = "AirTone is open source!",
-                    description = "See the code, report a problem or suggest a feature on GitHub.",
+                    title = "Source code",
+                    description = "View AirTone on GitHub.",
                     tag = "setting_source",
-                    onClick = { uriHandler.openUri("https://github.com/ei-man/airtone") },
+                    onClick = { uriHandler.openUri(REPOSITORY_URL) },
                 )
                 SupportRow()
                 Divider()

@@ -1,6 +1,6 @@
 # AirTone privacy policy
 
-Effective 14 December 2026.
+Effective 17 December 2026.
 
 ## In short
 
@@ -42,4 +42,6 @@ The build of AirTone published outside Google Play can also do two optional thin
 
 ## Changes and contact
 
-The current version of this policy is always at https://github.com/ei-man/airtone/blob/main/PRIVACY.md, and its history there shows every change. For questions, open an issue at https://github.com/ei-man/airtone/issues.
+Read the latest policy at https://github.com/ei-man/airtone/blob/main/PRIVACY.md.
+
+For questions, use https://github.com/ei-man/airtone/issues. Issues are public. Leave out personal details, network addresses and speaker names.
