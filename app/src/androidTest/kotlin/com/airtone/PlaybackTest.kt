@@ -85,6 +85,13 @@ class PlaybackTest {
         val middle = device.displayWidth / 2
         device.swipe(middle, device.displayHeight * 3 / 4, middle, device.displayHeight / 3, 20)
         device.waitForIdle(1_000)
+        tap(By.text("Redeem code"))
+        find(By.clazz("android.widget.EditText")).text = "INVALID"
+        tap(By.text("Redeem"))
+        find(By.text("Invalid code. Check it and try again."))
+        tap(By.text("Cancel"))
+        find(By.text("Support AirTone"))
+        device.waitForIdle(1_000)
         val handle = find(By.desc("Drag handle")).visibleBounds
         device.swipe(handle.centerX(), handle.centerY(), handle.centerX(), device.displayHeight - 1, 25)
         find(By.res("setting_upgrades"))

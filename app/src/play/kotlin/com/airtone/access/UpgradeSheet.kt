@@ -156,18 +156,20 @@ internal fun UpgradeSheet(
                     }
                 }
             }
-            val terms = if (access.owned == Tier.FREE) "One-time purchases · Yours for life" else "One-time upgrade · Pay only the difference"
-            Text(terms, Modifier.align(Alignment.CenterHorizontally).padding(top = 16.dp),
-                style = type.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
         }
-        val notice = if (shop.busy) "Checking Google Play…" else shop.message
+        val terms = when (access.owned) {
+            Tier.FREE -> "One-time purchases · Yours for life"
+            Tier.PRO, Tier.SUPPORTER -> "Pay only the difference"
+            Tier.PATRON -> null
+        }
+        val notice = if (shop.busy) "Checking Google Play…" else shop.message ?: terms
         if (notice != null) {
-            Text(notice, Modifier.padding(top = 14.dp), style = type.bodyMedium, color = colors.onSurfaceVariant)
-        }
-        if (shop.retryable) TextButton(onClick = retry) { Text("Retry") }
-        if (access.owned != Tier.PATRON) {
-            TextButton(onClick = { enteringCode = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("Redeem code")
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(notice, Modifier.weight(1f), style = type.bodyMedium, color = colors.onSurfaceVariant)
+                if (shop.retryable) TextButton(onClick = retry) { Text("Retry") }
+                if (access.owned != Tier.PATRON) {
+                    TextButton(onClick = { enteringCode = true }) { Text("Redeem code") }
+                }
             }
         }
     }
