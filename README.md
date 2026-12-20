@@ -4,6 +4,8 @@ An Android app to play your phone's audio on AirPlay and DLNA speakers.
 
 Stream music, podcasts and other app audio over Wi-Fi. Play on multiple speakers in sync, even when mixing AirPlay 1, AirPlay 2 and DLNA.
 
+[![Download the FOSS APK from GitHub](https://img.shields.io/github/v/release/ei-man/airtone?label=Download%20FOSS%20APK&color=16864b&logo=github)](https://github.com/ei-man/airtone/releases/latest)
+
 > **Help test AirTone on Google Play**
 >
 > Have an AirPlay or DLNA speaker? [Join the testers group](https://groups.google.com/g/airtone-testers), then [opt in on Google Play](https://play.google.com/apps/testing/com.airtone) with the same Google account.
@@ -30,16 +32,15 @@ Stream music, podcasts and other app audio over Wi-Fi. Play on multiple speakers
 
 ## Getting started
 
-1. [Build the FOSS APK from source](#building-from-source). The first public download will be available on the [Releases page](https://github.com/ei-man/airtone/releases).
-2. Open the APK on your phone. If asked, allow installation from the app that opened it.
-3. Join the speakers' Wi-Fi, open AirTone and grant the requested permissions.
-4. Play music, turn on a speaker in AirTone and accept Android's sharing prompt. Turn on another speaker to join it.
+1. Install AirTone from the Google Play test above or [download the FOSS APK](https://github.com/ei-man/airtone/releases/latest) and open it on your phone. [Compare editions](#google-play-vs-foss) before switching.
+2. Connect to the speakers' Wi-Fi, open AirTone and grant the requested permissions.
+3. Play music, turn on a speaker in AirTone and accept Android's sharing prompt. Turn on another speaker to join it.
 
 Android requires microphone and screen-sharing permissions to capture app audio. AirTone never records your microphone or screen.
 
 ## Requirements
 
-- Android 10 or newer.
+- Android 10 or newer. The FOSS APK requires a 64-bit ARM device.
 - Speakers on the same network as the phone.
 
 ### Limitations
