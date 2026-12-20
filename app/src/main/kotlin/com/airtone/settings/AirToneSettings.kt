@@ -91,10 +91,7 @@ class AirToneSettings(context: Context) {
         deviceStore.edit { it[CAPTURE_EXPLAINED] = explained }
     }
 
-    /**
-     * The microphone and notifications are asked once at first launch; a stream
-     * start asks again for any refused.
-     */
+    /** The user finished setup, even if they skipped optional permissions. */
     val permissionsAsked: Flow<Boolean> = deviceFlag(PERMISSIONS_ASKED)
 
     suspend fun setPermissionsAsked() {

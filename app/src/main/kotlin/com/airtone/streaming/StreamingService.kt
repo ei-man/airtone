@@ -1,6 +1,7 @@
 package com.airtone.streaming
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -21,6 +22,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import com.airtone.AirToneApplication
 import com.airtone.AppContainer
 import com.airtone.audio.AudioStreamer
@@ -73,6 +75,13 @@ class StreamingService : Service() {
     private var sharing: Waiting? = null
     private var session: Session? = null
     private val notification by lazy { StreamingNotification(this) }
+    private val notificationAccess = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (projection != null && !intent.getBooleanExtra(NotificationManager.EXTRA_BLOCKED_STATE, true)) {
+                notification.repost()
+            }
+        }
+    }
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -93,6 +102,18 @@ class StreamingService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        ContextCompat.registerReceiver(
+            this, notificationAccess,
+            IntentFilter().apply {
+                addAction(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED)
+                addAction(NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> start()
@@ -103,6 +124,7 @@ class StreamingService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(notificationAccess)
         if (projection != null) {
             releaseProjection()
             controller.update(SessionState.Idle)

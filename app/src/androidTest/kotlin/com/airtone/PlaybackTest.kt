@@ -34,11 +34,14 @@ class PlaybackTest {
         second = names[1]
         device.executeShellCommand("am start -W -n $app/com.airtone.MainActivity")
         if (args.getString("scenario") == "freshInstall") {
-            for (permission in listOf("local_network", "microphone", "notifications")) {
-                tap(By.res("allow_$permission"))
-                val allow = if (permission == "microphone") "permission_allow_foreground_only_button" else "permission_allow_button"
-                tap(By.res("com.android.permissioncontroller", allow))
-            }
+            val permissions = "com.android.permissioncontroller"
+            tap(By.res("allow_local_network"))
+            tap(By.res(permissions, "permission_allow_button"))
+            tap(By.res("allow_microphone"))
+            tap(By.res(permissions, "permission_allow_foreground_only_button"))
+            tap(By.res("allow_notifications"))
+            tap(By.res(permissions, "permission_deny_button"))
+            tap(By.res("continue_permissions"))
         }
         find(By.desc("Start playing to $first"), 30_000)
         find(By.desc("Start playing to $second"), 30_000)
@@ -54,13 +57,26 @@ class PlaybackTest {
         tap(By.text("Apply (1)"))
         tap(By.desc("Start playing to $first"))
         tap(By.text("Continue"))
+        check(lookFor(By.res("com.android.permissioncontroller", "permission_allow_button"), 1_000) == null) {
+            "Starting playback asked for notifications again after I declined them"
+        }
         find(By.text("Share one app"))
         tap(By.text("Next"))
-        tap(By.text("A Test low"))
+        // Android's screen selection must not override AirTone's audio selection.
+        tap(By.text("A Test high"))
         receiver("first")
         device.executeShellCommand("am start -W -n $app/com.airtone.MainActivity")
         find(By.desc("Stop playing to $first"))
         tap(By.desc("Settings"))
+        tap(By.res("setting_notifications"))
+        tap(By.pkg("com.android.settings").checkable(true).checked(false))
+        device.pressBack()
+        find(By.res("setting_volume_buttons"))
+        check(!device.hasObject(By.res("setting_notifications")))
+        device.openNotification()
+        find(By.text(first), 5_000)
+        device.executeShellCommand("cmd statusbar collapse")
+        find(By.res("setting_volume_buttons"))
         scrollToPlan("7-day trial")
         tap(By.res("setting_upgrades"))
         find(By.text("Support AirTone"), 5_000)

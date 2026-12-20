@@ -101,7 +101,7 @@ fun SourcePickerDialog(
                 )
                 Text(
                     text = "Apps that block recording stay silent." +
-                        if (asksConsent) " In Android's recording prompt, any option works." else "",
+                        if (asksConsent) " Android’s screen-sharing prompt won’t change your audio selection." else "",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),

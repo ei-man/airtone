@@ -10,11 +10,13 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -59,11 +63,7 @@ import com.airtone.ui.RefreshOnResume
 import com.airtone.ui.theme.LocalLook
 import kotlinx.coroutines.launch
 
-/**
- * First-launch permissions on one screen, each explained and asked on its own.
- * Local network access blocks the app until granted; the microphone and
- * notifications may be skipped, since starting a stream asks again.
- */
+/** Local network access is required up front. Only microphone access is requested again at playback. */
 @Composable
 fun PermissionGate(content: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -86,18 +86,22 @@ fun PermissionGate(content: @Composable () -> Unit) {
 
     RefreshOnResume { grants = Grants.of(context) }
     LaunchedEffect(asked, grants) {
-        if (asked == false && grants.missing().isEmpty()) settings.setPermissionsAsked()
+        if (asked == false && grants.complete) settings.setPermissionsAsked()
     }
 
-    val optionalPending = asked == false && grants.missing().isNotEmpty()
+    val showSetup = asked == false && !grants.complete
     when {
         asked == null -> Unit
-        grants.localNetwork && !optionalPending -> content()
+        grants.localNetwork && !showSetup -> content()
         else -> PermissionScreen(
             grants = grants,
             refused = refused,
             onAllow = { permission ->
-                if (permission in refused) {
+                if (permission !in refused) {
+                    launcher.launch(arrayOf(permission))
+                } else if (permission == NotificationPermission.NAME) {
+                    NotificationPermission.openSettings(context)
+                } else {
                     runCatching {
                         context.startActivity(
                             Intent(
@@ -106,8 +110,6 @@ fun PermissionGate(content: @Composable () -> Unit) {
                             ),
                         )
                     }.onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) } }
-                } else {
-                    launcher.launch(arrayOf(permission))
                 }
             },
             onContinue = { scope.launch { settings.setPermissionsAsked() } },
@@ -116,27 +118,19 @@ fun PermissionGate(content: @Composable () -> Unit) {
 }
 
 internal data class Grants(val localNetwork: Boolean, val microphone: Boolean, val notifications: Boolean) {
-    fun missing() = buildList {
-        if (!localNetwork) add(LocalNetworkPermission.NAME)
-        addAll(missingForCapture())
-    }
-
-    fun missingForCapture() = buildList {
-        if (!microphone) add(Manifest.permission.RECORD_AUDIO)
-        if (!notifications) add(NotificationPermission.NAME)
-    }
+    val complete get() = localNetwork && microphone && notifications
 
     companion object {
         fun of(context: Context) = Grants(
             localNetwork = LocalNetworkPermission.isGranted(context),
-            microphone = context.isGranted(Manifest.permission.RECORD_AUDIO),
-            notifications = NotificationPermission.isGranted(context),
+            microphone = context.hasAudioPermission(),
+            notifications = !NotificationPermission.needsPrompt || NotificationPermission.enabled(context),
         )
-
-        private fun Context.isGranted(permission: String) =
-            ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
     }
 }
+
+internal fun Context.hasAudioPermission() =
+    ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
 @Composable
 internal fun PermissionScreen(
@@ -151,7 +145,7 @@ internal fun PermissionScreen(
                 .fillMaxSize()
                 .padding(insets)
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 48.dp, bottom = 24.dp),
+                .padding(horizontal = 20.dp, vertical = 24.dp),
         ) {
             Text(
                 text = "Before you start",
@@ -160,11 +154,7 @@ internal fun PermissionScreen(
             )
             Spacer(Modifier.size(6.dp))
             Text(
-                text = when (1 + listOf(LocalNetworkPermission.isRequired, NotificationPermission.isRequired).count { it }) {
-                    1 -> "AirTone needs one permission."
-                    2 -> "AirTone needs two permissions."
-                    else -> "AirTone needs three permissions."
-                },
+                text = "Choose what AirTone can access.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -187,26 +177,38 @@ internal fun PermissionScreen(
                     icon = R.drawable.ic_line_mic,
                     title = "Microphone",
                     need = "Needed to stream",
-                    text = "Android files app audio under the microphone. AirTone never turns the microphone on.",
+                    text = "Android considers app audio part of the microphone permission. AirTone never uses your microphone.",
                     permission = Manifest.permission.RECORD_AUDIO,
                     tag = "allow_microphone",
                     granted = grants.microphone,
                     refused = refused,
                     onAllow = onAllow,
                 )
-                if (NotificationPermission.isRequired) {
+                if (NotificationPermission.needsPrompt) {
                     PermissionCard(
                         icon = R.drawable.ic_line_bell,
                         title = "Notifications",
                         need = "Optional",
                         optional = true,
-                        text = "To show what's streaming, with Speakers and Stop buttons.",
+                        text = NotificationPermission.DESCRIPTION,
                         permission = NotificationPermission.NAME,
                         tag = "allow_notifications",
                         granted = grants.notifications,
                         refused = refused,
                         onAllow = onAllow,
-                    )
+                    ) {
+                        Image(
+                            painterResource(R.drawable.streaming_notification),
+                            contentDescription = "Example notification while streaming to Kitchen and Living Room",
+                            contentScale = ContentScale.FillWidth,
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .padding(top = 12.dp)
+                                .widthIn(max = 400.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(21)),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.size(24.dp))
@@ -233,6 +235,7 @@ private fun PermissionCard(
     refused: Set<String>,
     onAllow: (String) -> Unit,
     optional: Boolean = false,
+    preview: @Composable ColumnScope.() -> Unit = {},
 ) {
     val look = LocalLook.current
     val scheme = MaterialTheme.colorScheme
@@ -283,6 +286,7 @@ private fun PermissionCard(
             color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 52.dp),
         )
+        preview()
     }
 }
 

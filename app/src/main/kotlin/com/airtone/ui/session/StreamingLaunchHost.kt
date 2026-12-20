@@ -1,5 +1,6 @@
 package com.airtone.ui.session
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -35,8 +36,8 @@ import com.airtone.model.SessionState
 import com.airtone.ui.RefreshOnResume
 import com.airtone.ui.capture.SourcePickerDialog
 import com.airtone.ui.permission.CaptureExplanationSheet
-import com.airtone.ui.permission.Grants
 import com.airtone.ui.permission.PasswordPromptSheet
+import com.airtone.ui.permission.hasAudioPermission
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -112,32 +113,27 @@ fun StreamingLaunchHost(
         }
     }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
+    val microphoneLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
     ) {
-        // Notifications are optional; without RECORD_AUDIO there is nothing to send.
-        // Read real permission state: an empty grant map on activity recreation isn't a grant.
-        val consent = step as? LaunchStep.Consent
-        if (Grants.of(context).microphone) {
+        val consent = step as? LaunchStep.Consent ?: return@rememberLauncherForActivityResult
+        if (context.hasAudioPermission()) {
             projectionLauncher.launch(captureIntent(context))
         } else {
-            if (consent != null) {
-                controller.failStart(
-                    consent.targets.first(),
-                    ReceiverStatus.Stage.Failed("AirTone needs microphone access to capture audio.", fix = Fix.MICROPHONE),
-                )
-            }
+            controller.failStart(
+                consent.targets.first(),
+                ReceiverStatus.Stage.Failed("AirTone needs microphone access to capture audio.", fix = Fix.MICROPHONE),
+            )
             abandon()
         }
     }
 
     fun askForConsent(targets: List<Receiver>, source: CaptureSource) {
         step = LaunchStep.Consent(targets, source)
-        val missing = Grants.of(context).missingForCapture()
-        if (missing.isEmpty()) {
+        if (context.hasAudioPermission()) {
             projectionLauncher.launch(captureIntent(context))
         } else {
-            permissionLauncher.launch(missing.toTypedArray())
+            microphoneLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -225,7 +221,6 @@ fun StreamingLaunchHost(
             onDismiss = ::abandon,
         )
         is LaunchStep.Explain -> CaptureExplanationSheet(
-            receiverName = current.targets.joinToString { it.displayName },
             onContinue = {
                 scope.launch { settings.setCaptureExplained(true) }
                 askForConsent(current.targets, current.source)

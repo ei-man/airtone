@@ -13,20 +13,19 @@ import com.airtone.ui.switcher.SwitchReceiverActivity
 
 internal class StreamingNotification(private val context: Context) {
     private val channelId = "streaming"
-    private var last: Pair<String, String>? = null
+    private var current: Notification? = null
 
     fun update(alive: List<SpeakerGroup.Member>) {
         val title = notificationTitle(alive.map { it.receiver.displayName })
         val status = notificationStatus(alive.map { it.stage })
-        val next = title to status
-        if (next != last) {
-            last = next
-            notify(build(title, status))
-        }
+        val shown = current?.extras
+        if (shown?.getCharSequence(Notification.EXTRA_TITLE) == title &&
+            shown.getCharSequence(Notification.EXTRA_TEXT) == status
+        ) return
+        notify(build(title, status))
     }
 
     fun sharing(seconds: Long?) {
-        last = null
         val status = if (seconds == null) "No audio captured. Tap Stop to end sharing."
             else "No audio captured. Sharing ends automatically."
         notify(build("Screen sharing active", status, seconds))
@@ -41,6 +40,12 @@ internal class StreamingNotification(private val context: Context) {
     }
 
     private fun notify(notification: Notification) {
+        current = notification
+        repost()
+    }
+
+    fun repost() {
+        val notification = current ?: return
         runCatching { context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification) }
     }
 

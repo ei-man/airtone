@@ -59,6 +59,8 @@ import com.airtone.access.BillingControls
 import com.airtone.access.UpgradeRow
 import com.airtone.ui.DetailScreen
 import com.airtone.ui.Segments
+import com.airtone.ui.permission.NotificationPermission
+import com.airtone.ui.rememberOnResume
 import com.airtone.ui.switcher.SwitchTileService
 import com.airtone.ui.switcher.TileAddedDialog
 import com.airtone.ui.theme.LocalLook
@@ -101,6 +103,7 @@ fun SettingsScreen(
     val savedTheme by settings.theme.collectAsStateWithLifecycle(initialValue = settings.currentTheme())
     val theme = LocalAccess.current.theme(savedTheme)
     val appearance by settings.appearance.collectAsStateWithLifecycle(initialValue = settings.currentAppearance())
+    val notificationsEnabled = rememberOnResume { NotificationPermission.enabled(context) }
     val tileInShade by settings.tileAdded.collectAsStateWithLifecycle(initialValue = settings.currentTileAdded())
 
     // Off the main thread in the container scope: leaving Settings won't abort a large export.
@@ -164,6 +167,16 @@ fun SettingsScreen(
                     tag = "setting_volume_buttons",
                     onClick = { dialog = SettingsDialog.VOLUME_KEYS },
                 )
+                if (!notificationsEnabled) {
+                    Divider()
+                    ActionRow(
+                        icon = R.drawable.ic_line_bell,
+                        title = "Allow notifications",
+                        description = NotificationPermission.DESCRIPTION,
+                        tag = "setting_notifications",
+                        onClick = { NotificationPermission.openSettings(context) },
+                    )
+                }
                 Divider()
                 SettingRow(
                     icon = R.drawable.ic_line_timer,

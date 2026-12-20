@@ -25,7 +25,7 @@ after `just e2e` to run them sequentially on one emulator.
 | Test | What must happen |
 | --- | --- |
 | playback | Discover two speakers, play on one, join in sync, change individual and group levels, remove each, stop |
-| freshInstall (run alone via `just fresh`) | Grant permissions through Android, choose one app in both pickers, swipe the support sheet closed, decline the trial, confirm single-speaker playback, activate the trial and stop from the notification |
+| freshInstall (run alone via `just fresh`) | Decline notifications, start without another prompt, verify AirTone’s audio selection wins over Android’s screen choice, enable notifications mid-stream and verify they appear before changing speakers, dismiss the support sheet, decline then activate the trial and stop from the notification |
 | keepSharing | Stop audio, switch rooms without a prompt, then verify expiry and explicit Stop both require consent again |
 | cancelAndRetry | Cancel Android's sharing prompt, then successfully start and stop |
 | phoneVolume | Mute phone output, route volume keys to the speaker, restore phone volume |
