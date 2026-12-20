@@ -4,6 +4,12 @@ An Android app to play your phone's audio on AirPlay and DLNA speakers.
 
 Stream music, podcasts and other app audio over Wi-Fi. Play on multiple speakers in sync, even when mixing AirPlay 1, AirPlay 2 and DLNA.
 
+> **Help test AirTone on Google Play**
+>
+> Have an AirPlay or DLNA speaker? [Join the testers group](https://groups.google.com/g/airtone-testers), then [opt in on Google Play](https://play.google.com/apps/testing/com.airtone) with the same Google account.
+>
+> Try AirTone with your speakers, [share feedback](https://github.com/ei-man/airtone/issues) and stay opted in for at least 14 days. No purchase needed.
+
 <p>
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="30%" alt="Playing to a saved group with individual and group volume controls">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="30%" alt="Saved group ready to play">
@@ -64,7 +70,7 @@ For a reproducible problem, [report a bug](https://github.com/ei-man/airtone/iss
 | Volume keys control the speakers even while the app you're streaming is on screen | | ✓, needs an accessibility permission |
 | Skip Android's screen-sharing prompt | | ✓, set up once through adb or [Shizuku](https://shizuku.rikka.app/) |
 
-The Google Play and FOSS releases both use `com.airtone`, so you can only install one at a time. If their signatures differ, switching requires uninstalling first, which removes local settings.
+Google Play and FOSS both use `com.airtone` with different signing keys. Switching between them requires uninstalling AirTone first, which removes local settings.
 
 ## Support development
 
