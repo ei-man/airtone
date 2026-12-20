@@ -29,7 +29,9 @@ Google Play handles payments. AirTone has no billing server and never receives y
 
 When you open or return to AirTone, it checks purchase status with Google Play and uses purchase tokens to confirm payments. It requests local prices when you view upgrades.
 
-AirTone saves your trial start time and purchased upgrade IDs on your phone. Android backups exclude both. Reinstalling with the same Google Play account restores lifetime purchases.
+AirTone saves your trial start time and purchased upgrade IDs on your phone. Reinstalling with the same Google Play account restores lifetime purchases.
+
+If you redeem a complimentary code, AirTone checks it offline and saves a fingerprint of the code on your phone. Android backups exclude trial, purchase and redemption records.
 
 ## Optional FOSS shortcuts
 

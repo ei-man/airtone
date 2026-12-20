@@ -124,7 +124,7 @@ internal fun ThemeBrowser(
                             }
                         }
                         val locked = theme.tier > access.unlocked
-                        if (!locked && theme.tier > access.owned) {
+                        if (access.trialEnd != null && theme.tier > access.owned) {
                             Text("Trial until ${access.trialEnd}. Keep this theme with ${theme.tier.label}.",
                                 style = MaterialTheme.typography.bodyMedium)
                         }
@@ -177,6 +177,7 @@ private fun ThemeHeading(tier: Tier, access: Access) {
     val status = when {
         tier == Tier.FREE -> "Included"
         tier <= access.owned -> "Yours"
+        access.complimentary -> "Complimentary"
         tier <= access.unlocked -> "Trial until ${access.trialEnd}"
         else -> "Tap to try"
     }
@@ -190,7 +191,7 @@ private fun ThemeHeading(tier: Tier, access: Access) {
             val color = MaterialTheme.colorScheme.onSurfaceVariant
             val icon = when {
                 tier > access.unlocked -> R.drawable.ic_line_eye
-                tier > access.owned -> R.drawable.ic_line_timer
+                tier > access.owned && !access.complimentary -> R.drawable.ic_line_timer
                 else -> R.drawable.ic_line_check
             }
             Icon(painterResource(icon), null, Modifier.padding(end = 4.dp).size(16.dp), tint = color)

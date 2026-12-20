@@ -23,9 +23,10 @@ data class Access(
     val owned: Tier,
     val trialAvailable: Boolean = false,
     val trialUntil: Long? = null,
+    val complimentary: Boolean = false,
 ) {
-    val unlocked = if (trialUntil != null) Tier.PATRON else owned
-    val trialEnd: String? get() = trialUntil?.takeIf { owned != Tier.PATRON }?.let {
+    val unlocked = if (complimentary || trialUntil != null) Tier.PATRON else owned
+    val trialEnd: String? get() = trialUntil?.takeIf { !complimentary && owned != Tier.PATRON }?.let {
         DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
             .withLocale(Locale.getDefault()).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(it))
     }

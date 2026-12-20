@@ -13,18 +13,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,6 +37,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.airtone.R
@@ -67,8 +71,13 @@ fun UpgradeRow() {
     Group("Support") {
         ActionRow(
             icon = R.drawable.ic_line_heart,
-            title = if (access.owned == Tier.FREE) "Support AirTone" else "${access.owned.label} · Lifetime",
+            title = when {
+                access.complimentary -> "Complimentary Patron"
+                access.owned == Tier.FREE -> "Support AirTone"
+                else -> "${access.owned.label} · Lifetime"
+            },
             description = when {
+                access.complimentary -> "All features and 12 themes"
                 access.trialEnd != null -> "Patron trial ends ${access.trialEnd}"
                 access.owned == Tier.FREE && access.trialAvailable -> "7-day trial · Patron benefits"
                 access.owned == Tier.FREE -> "Pro and supporter themes"
@@ -95,6 +104,7 @@ internal fun UpgradeSheet(
     retry: () -> Unit,
     activateTrial: () -> Unit = {},
     joinWithTrial: (() -> Unit)? = null,
+    redeem: (String) -> Boolean,
     buy: (Product, String) -> Unit,
 ) {
     val access = LocalAccess.current
@@ -106,9 +116,15 @@ internal fun UpgradeSheet(
     var showGifts by rememberSaveable(required, access.owned) {
         mutableStateOf(required > access.owned || access.owned != Tier.SUPPORTER)
     }
+    var enteringCode by remember { mutableStateOf(false) }
     // Keep the status bar outside the sheet so its moving top inset cannot change the measured height.
     AirToneSheet(onDismiss = dismiss, modifier = Modifier.statusBarsPadding()) { close ->
+        if (enteringCode && !access.complimentary && access.owned != Tier.PATRON) {
+            RedeemCode(redeem, cancel = { enteringCode = false })
+            return@AirToneSheet
+        }
         Welcome(access)
+        if (access.complimentary) return@AirToneSheet
         PatronTrial(
             access = access,
             activateTrial = activateTrial,
@@ -149,6 +165,35 @@ internal fun UpgradeSheet(
             Text(notice, Modifier.padding(top = 14.dp), style = type.bodyMedium, color = colors.onSurfaceVariant)
         }
         if (shop.retryable) TextButton(onClick = retry) { Text("Retry") }
+        if (access.owned != Tier.PATRON) {
+            TextButton(onClick = { enteringCode = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Redeem code")
+            }
+        }
+    }
+}
+
+@Composable
+private fun RedeemCode(redeem: (String) -> Boolean, cancel: () -> Unit) {
+    var code by remember { mutableStateOf("") }
+    var invalid by remember { mutableStateOf(false) }
+    Text("Redeem code", style = MaterialTheme.typography.headlineSmall)
+    OutlinedTextField(
+        value = code,
+        onValueChange = {
+            code = it
+            invalid = false
+        },
+        label = { Text("Complimentary access code") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+        isError = invalid,
+        supportingText = { if (invalid) Text("Invalid code. Check it and try again.") },
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = cancel) { Text("Cancel") }
+        Button(enabled = code.isNotBlank(), onClick = { invalid = !redeem(code) }) { Text("Redeem") }
     }
 }
 
@@ -162,6 +207,11 @@ private fun Welcome(access: Access) {
             for (height in bars) WaveBar(height)
             Icon(Icons.Rounded.Favorite, null, Modifier.size(44.dp), tint = colors.primary)
             for (height in bars.asReversed()) WaveBar(height)
+        }
+        if (access.complimentary) {
+            Text("Complimentary Patron", Modifier.padding(top = 14.dp).semantics { heading() }, style = type.headlineSmall)
+            Text("All features and 12 themes", style = type.bodyMedium, color = colors.onSurfaceVariant)
+            return@Column
         }
         Text(access.owned.thanks, Modifier.padding(top = 14.dp).semantics { heading() }, style = type.headlineSmall, textAlign = TextAlign.Center)
         val summary = when (access.owned) {
