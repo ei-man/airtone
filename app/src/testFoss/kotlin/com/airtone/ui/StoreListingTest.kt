@@ -28,10 +28,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -39,11 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.airtone.ui.preview.ReceiverListSample
 import com.airtone.ui.preview.SpeakerListCase
-import com.airtone.ui.preview.SwitchPanelSample
-import com.airtone.ui.settings.ThemeBrowser
-import com.airtone.ui.theme.AirToneTheme
 import com.airtone.ui.theme.AppTheme
-import com.airtone.ui.theme.Appearance
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.awt.image.BufferedImage
 import java.io.File
@@ -57,10 +51,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Draws the store listing's images into `fastlane/metadata/android/en-US/images`,
- * where F-Droid and IzzyOnDroid read them, and from where they go to Play by
- * hand. Skipped unless recording, like [ScreenRenderTest]. `tools/release.sh`
- * runs it, and the release workflow runs it again to check the images match:
+ * Checks the shared store screenshots and redraws the feature graphic.
+ * The screenshots include Android's notification shade, so keep the approved
+ * PNGs intact. Run locally or in the release workflow with
  *
  * ```
  * ./gradlew :app:testFossDebugUnitTest --tests '*StoreListingTest' -Proborazzi.test.record=true --rerun
@@ -68,7 +61,6 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-// Exact 9:16 at 3x avoids fractional pixels dropping the image below Play’s 1080 × 1920 target.
 @Config(sdk = [36], qualifiers = "w450dp-h800dp-480dpi")
 class StoreListingTest {
 
@@ -79,28 +71,20 @@ class StoreListingTest {
     fun onlyWhenRecording() = assumeTrue(System.getProperty("roborazzi.test.record") == "true")
 
     @Test
-    fun group() = screenshot("1") { ReceiverListSample(SpeakerListCase.GROUP, THEME, savedGroup = true) }
-
-    @Test
-    fun savedGroup() = screenshot("2") { ReceiverListSample(SpeakerListCase.IDLE, THEME, savedGroup = true) }
-
-    @Test
-    fun playing() = screenshot("3") { ReceiverListSample(SpeakerListCase.PLAYING, AppTheme.AURORA_GLASS, dark = false) }
-
-    @Test
-    fun panel() = screenshot("4") { SwitchPanelSample(SpeakerListCase.GROUP, THEME) }
-
-    @Test
-    fun themes() = screenshot("5") {
-        AirToneTheme(THEME, dark = true) {
-            ThemeBrowser(THEME, Appearance.DARK, emptyList(), {}, {}, {})
+    fun phoneScreenshots() {
+        val folder = File(IMAGES, "phoneScreenshots")
+        val names = (1..5).map { "$it.png" }
+        check(folder.listFiles()?.filter { it.isFile }?.map { it.name }?.sorted() == names) {
+            "Expected $names in $folder"
+        }
+        for (name in names) {
+            val image = checkNotNull(ImageIO.read(File(folder, name))) { "Cannot read $name" }
+            check(image.width >= 1080 && image.height >= 1920 && image.width * 16 == image.height * 9) {
+                "$name must be a 9:16 portrait of at least 1080 × 1920"
+            }
+            check(!image.colorModel.hasAlpha()) { "$name must have no alpha channel" }
         }
     }
-
-    @Test
-    // Fit the Save group action and all four speakers at the same 1350 × 2400 output size.
-    @Config(qualifiers = "w540dp-h960dp-400dpi")
-    fun eventHorizon() = screenshot("6") { ReceiverListSample(SpeakerListCase.GROUP, AppTheme.EVENT_HORIZON) }
 
     /** 1024 × 500, drawn at twice the size of its dp. */
     @Test
@@ -110,30 +94,13 @@ class StoreListingTest {
                 Box(Modifier.size(512.dp, 250.dp).testTag("feature")) { FeatureGraphic() }
             }
         }
-        save(compose.onNodeWithTag("feature"), "featureGraphic")
-    }
-
-    private fun screenshot(name: String, screen: @Composable () -> Unit) {
-        compose.setContent(screen)
-        save(compose.onRoot(), "phoneScreenshots/$name")
-    }
-
-    /**
-     * Without the alpha channel Roborazzi writes, which Play turns down. Matching
-     * pixels leave the file alone: PNG bytes can differ between machines, and the
-     * release workflow asks git whether anything changed.
-     */
-    private fun save(node: SemanticsNodeInteraction, name: String) {
-        val file = File(IMAGES, "$name.png")
         val drawn = File.createTempFile("store-listing", ".png")
-        node.captureRoboImage(drawn.path)
+        compose.onNodeWithTag("feature").captureRoboImage(drawn.path)
         val rgba = ImageIO.read(drawn)
         drawn.delete()
-        if (name.startsWith("phoneScreenshots/")) {
-            check(rgba.width >= 1080 && rgba.height >= 1920 && rgba.width * 16 == rgba.height * 9) {
-                "$name rendered at ${rgba.width} × ${rgba.height}. Expected a 9:16 portrait at least 1080 × 1920."
-            }
-        }
+
+        // Play requires RGB. Compare pixels because PNG encoding varies between machines.
+        val file = File(IMAGES, "featureGraphic.png")
         val rgb = BufferedImage(rgba.width, rgba.height, BufferedImage.TYPE_INT_RGB)
         rgb.createGraphics().apply { drawImage(rgba, 0, 0, null); dispose() }
         if (!file.exists() || !rgb.samePixelsAs(ImageIO.read(file))) ImageIO.write(rgb, "png", file)
@@ -146,7 +113,6 @@ class StoreListingTest {
 
     private companion object {
         val IMAGES = File("../fastlane/metadata/android/en-US/images")
-        val THEME = AppTheme.FOREST_GLOW
     }
 }
 

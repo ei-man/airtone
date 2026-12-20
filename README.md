@@ -13,9 +13,9 @@ Stream music, podcasts and other app audio over Wi-Fi. Play on multiple speakers
 > Try AirTone with your speakers, [share feedback](https://github.com/ei-man/airtone/issues) and stay opted in for at least 14 days. No purchase needed.
 
 <p>
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="30%" alt="Playing to a saved group with individual and group volume controls">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="30%" alt="Saved group ready to play">
-  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="30%" alt="Quick Settings speaker controls">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="30%" alt="Playing audio in the kitchen">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="30%" alt="Kitchen and living room playing in sync with individual and group volume controls">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="30%" alt="AirTone Quick Settings tile and streaming notification">
 </p>
 
 ## Features

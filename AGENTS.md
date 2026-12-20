@@ -98,17 +98,17 @@ The justfile finds Android Studio's JDK at `/opt/android-studio/jbr` when
   Minor and patch each have two decimal places (0–99).
 - **Releases: write `changelogs/<versionCode>.txt`, which the stores and the
   GitHub Release show, then run `just release X.Y.Z`.** It runs
-  `releaseChecks`, sets `appVersion` in `gradle.properties`, redraws the store
-  images, commits both and pushes. That change starts
-  `.github/workflows/release.yml`: it fails if the images don't match, runs
+  `releaseChecks`, sets `appVersion` in `gradle.properties`, redraws the feature
+  graphic, commits the changes and pushes. That change starts
+  `.github/workflows/release.yml`: it checks the store images, runs
   `releaseChecks` again, tags `vX.Y.Z`, publishes the signed `foss` APK and
   keeps the Play bundle as an artifact. After a failed run, push the fix and run
   the workflow by hand. Signing reads
   `AIRTONE_KEYSTORE`/`AIRTONE_KEYSTORE_PASSWORD`.
 - **Store listing: `fastlane/metadata/android/en-US`**, read by F-Droid and
-  IzzyOnDroid, copied into Play by hand. `StoreListingTest` draws the images.
-  Leave them to the release script, not each UI change, as every version stays
-  in git.
+  IzzyOnDroid, copied into Play by hand. Use the same numbered PNGs in
+  `images/phoneScreenshots` for every store. `StoreListingTest` checks those
+  files and redraws only the feature graphic at release time.
 - Run `just check` before code commits. Use `just e2e-all` for streaming or
   lifecycle changes. Run `just release-check` before releases.
   `just e2e-watch` keeps the

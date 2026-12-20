@@ -55,11 +55,11 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" "cmake;3.31.6" > /dev/null
 
       # --rerun: a cached result would draw nothing and pass.
-      - name: Check the store images are current
+      - name: Check the screenshots and feature graphic
         run: |
           ./gradlew :app:testFossDebugUnitTest --tests '*StoreListingTest' -Proborazzi.test.record=true --rerun
           if ! git diff --exit-code --stat -- fastlane; then
-            echo "::error::Store images are out of date. Release with tools/release.sh, which redraws them."
+            echo "::error::Feature graphic is out of date. Release with tools/release.sh to redraw it."
             exit 1
           fi
 

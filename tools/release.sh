@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Release a version: runs the tests, lint and builds, sets appVersion, redraws the
-# store images, commits both and pushes to main, which starts
+# feature graphic, commits the changes and pushes to main, which starts
 # .github/workflows/release.yml.
 #
 # Write fastlane/metadata/android/en-US/changelogs/<versionCode>.txt first; this
-# stops and names the file if it's missing. Asks before committing, so the images
-# can be looked at. Everything else must already be committed, as the images are
-# drawn from the working tree and the workflow checks them against the commit.
+# stops and names the file if it's missing. Review the feature graphic before confirming.
+# Commit everything else first.
 #
 #   ./tools/release.sh 1.2.3
 set -euo pipefail
