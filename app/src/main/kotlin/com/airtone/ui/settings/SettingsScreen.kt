@@ -163,7 +163,7 @@ fun SettingsScreen(
                 ActionRow(
                     icon = R.drawable.ic_line_vol,
                     title = "Volume buttons",
-                    description = "They control the speakers while you stream. Tap if they don't.",
+                    description = "Adjust speaker volume even with the screen off. Tap for help.",
                     tag = "setting_volume_buttons",
                     onClick = { dialog = SettingsDialog.VOLUME_KEYS },
                 )
@@ -347,7 +347,7 @@ fun SettingsScreen(
 
             val dismiss = { dialog = null }
             when (dialog) {
-                SettingsDialog.VOLUME_KEYS -> VolumeKeyHelpSheet(onDismiss = dismiss)
+                SettingsDialog.VOLUME_KEYS -> VolumeKeyHelpSheet(silenceThisPhone, onDismiss = dismiss)
                 SettingsDialog.TILE_ADDED -> TileAddedDialog(added = true, onDismiss = dismiss)
                 SettingsDialog.ADD_TILE_BY_HAND -> TileAddedDialog(added = false, onDismiss = dismiss)
                 SettingsDialog.SHARING -> DurationSheet(

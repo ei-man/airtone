@@ -37,7 +37,7 @@ If you redeem a complimentary code, AirTone checks it offline and saves a finger
 
 Both are off by default.
 
-- **Volume keys.** An accessibility service adjusts speaker volume while streaming. It responds only to volume keys and never reads your screen.
+- **Volume buttons in other apps.** An optional accessibility service makes speaker volume control more reliable. It responds only to volume buttons while streaming and never reads your screen.
 - **Screen-sharing prompt.** A one-time setting through adb or Shizuku lets you skip repeated prompts. Changing it sends no data off your phone.
 
 ## Questions

@@ -4,6 +4,7 @@
 <li>Save speaker groups to start several rooms together.</li>
 <li>Stream all phone audio or choose specific apps.</li>
 <li>Control volume for each speaker or the whole group.</li>
+<li>Adjust speaker volume with your phone’s buttons, even with the screen off.</li>
 <li>Start streaming from Quick Settings.</li>
 </ul>
 
@@ -11,7 +12,7 @@
 
 <p><b>Optional shortcuts</b></p>
 <ul>
-<li>Control speaker volume with your phone’s volume keys while another app is open. Requires an accessibility service.</li>
+<li>Enable the optional accessibility service for more reliable volume control in other apps.</li>
 <li>Skip repeated screen-sharing prompts with a one-time setup using adb or Shizuku.</li>
 </ul>
 

@@ -10,47 +10,36 @@ import com.airtone.ui.SheetLine
 import com.airtone.ui.rememberOnResume
 import com.airtone.volumekeys.VolumeKeyInterception
 
-/**
- * Why the volume buttons sometimes miss the speaker, worded per flavour: `play`
- * has no key filter to grant.
- */
 @Composable
-internal fun VolumeKeyHelpSheet(onDismiss: () -> Unit) {
+internal fun VolumeKeyHelpSheet(mutePhone: Boolean, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val enabled = rememberOnResume { VolumeKeyInterception.isEnabled(context) }
-    val everywhere = VolumeKeyInterception.isSupported && enabled
     val canSetUp = VolumeKeyInterception.isSupported && !enabled
 
     AirToneSheet(onDismiss = onDismiss) { close ->
         SheetHeading(R.drawable.ic_line_vol, "Volume buttons")
-        if (everywhere) {
-            SheetLine(
-                R.drawable.ic_line_check,
-                "AirTone's volume key service is on, so the buttons reach the speaker **from any app**.",
-            )
+        SheetLine(
+            R.drawable.ic_line_check,
+            "Use your phone's buttons to adjust speaker volume while streaming, even with the **screen off**.",
+        )
+        SheetLine(
+            R.drawable.ic_line_vol,
+            when {
+                VolumeKeyInterception.isSupported && enabled ->
+                    "The **AirTone volume keys** service is on. It sends button presses directly to AirTone."
+                mutePhone ->
+                    "**Mute phone while streaming** helps the buttons work in other apps. " +
+                        "If another app takes over, open AirTone to adjust the volume."
+                else ->
+                    "If another app takes over the buttons, try turning on **Mute phone while streaming**."
+            },
+        )
+        if (canSetUp) {
             SheetLine(
                 R.drawable.ic_line_shield,
-                "If they stop working, check the service is still on under **Accessibility** in " +
-                    "your phone's settings. Android turns services off after an update or a restore.",
+                "For more reliable control, enable **AirTone volume keys** under **Accessibility**. " +
+                    "It never reads your screen.",
             )
-        } else {
-            SheetLine(
-                R.drawable.ic_line_check,
-                "They control the speakers while AirTone is open, and from the **home and lock screens**.",
-            )
-            SheetLine(
-                R.drawable.ic_line_vol,
-                "In another app, Android gives the buttons to **that app** instead.",
-            )
-            if (canSetUp) {
-                SheetLine(
-                    R.drawable.ic_line_shield,
-                    "AirTone can take them back with **accessibility permission**. It only sees " +
-                        "the presses, nothing on your screen.",
-                )
-            }
-        }
-        if (canSetUp) {
             SheetButtons(
                 confirm = "Open settings",
                 onConfirm = {

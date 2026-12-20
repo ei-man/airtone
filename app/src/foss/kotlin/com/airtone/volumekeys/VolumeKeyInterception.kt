@@ -5,12 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 
-/**
- * Side-loaded distribution: global volume-key interception is available.
- *
- * See [VolumeKeyAccessibilityService] for why an accessibility service is the
- * only mechanism that works, and what it deliberately does not do.
- */
 object VolumeKeyInterception {
 
     const val isSupported: Boolean = true

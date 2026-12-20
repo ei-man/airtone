@@ -18,10 +18,9 @@ import com.airtone.AirToneApplication
 /**
  * Intercepts the volume keys for the receivers.
  *
- * The remote `MediaSession` handles them everywhere but one place: Android
- * sends them to the *foreground* app's session, so with the captured app on
- * screen they go to local playback. Only a key filter gets in first. Presses go
- * back through that media session (`StreamingController.adjustVolume`).
+ * Android can route presses to the foreground app. This filter catches them
+ * before routing, even when the phone is unmuted and the usual fallback
+ * can't distinguish a local volume change from a speaker adjustment.
  *
  * Deliberately narrow: only volume up/down, only while streaming; no screen
  * content or events; side-loaded build only ([VolumeKeyInterception]).

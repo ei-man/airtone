@@ -68,8 +68,11 @@ For a reproducible problem, [report a bug](https://github.com/ei-man/airtone/iss
 | Multiple speakers and saved groups | Pro | Included |
 | Four more themes | Supporter (includes Pro) | Included |
 | All twelve themes | Patron (includes Supporter) | Included |
-| Volume keys control the speakers even while the app you're streaming is on screen | | ✓, needs an accessibility permission |
+| Adjust speaker volume with the phone's buttons, even with the screen off | ✓ | ✓ |
+| Optional accessibility service for more reliable volume control in other apps | | ✓ |
 | Skip Android's screen-sharing prompt | | ✓, set up once through adb or [Shizuku](https://shizuku.rikka.app/) |
+
+In both editions, **Mute phone while streaming** is on by default. It helps the volume buttons control the speakers while you use other apps.
 
 Google Play and FOSS both use `com.airtone` with different signing keys. Switching between them requires uninstalling AirTone first, which removes local settings.
 
