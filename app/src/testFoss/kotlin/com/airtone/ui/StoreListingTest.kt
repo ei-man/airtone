@@ -85,7 +85,7 @@ class StoreListingTest {
     fun savedGroup() = screenshot("2") { ReceiverListSample(SpeakerListCase.IDLE, THEME, savedGroup = true) }
 
     @Test
-    fun playing() = screenshot("3") { ReceiverListSample(SpeakerListCase.PLAYING, AppTheme.NORDIC, dark = false) }
+    fun playing() = screenshot("3") { ReceiverListSample(SpeakerListCase.PLAYING, AppTheme.AURORA_GLASS, dark = false) }
 
     @Test
     fun panel() = screenshot("4") { SwitchPanelSample(SpeakerListCase.GROUP, THEME) }
@@ -96,6 +96,11 @@ class StoreListingTest {
             ThemeBrowser(THEME, Appearance.DARK, emptyList(), {}, {}, {})
         }
     }
+
+    @Test
+    // Fit the Save group action and all four speakers at the same 1350 × 2400 output size.
+    @Config(qualifiers = "w540dp-h960dp-400dpi")
+    fun eventHorizon() = screenshot("6") { ReceiverListSample(SpeakerListCase.GROUP, AppTheme.EVENT_HORIZON) }
 
     /** 1024 × 500, drawn at twice the size of its dp. */
     @Test

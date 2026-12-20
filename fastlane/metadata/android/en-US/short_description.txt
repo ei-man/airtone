@@ -1,1 +1,1 @@
-Stream Android audio to AirPlay and DLNA speakers, together or one at a time.
+Play your phone’s audio on AirPlay and DLNA speakers in sync.

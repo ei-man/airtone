@@ -1,23 +1,11 @@
-Play a podcast in the kitchen and take it into the living room. AirTone sends audio from your Android phone to AirPlay and DLNA speakers over your local network. Add a speaker while music is playing or save a group to start several rooms together.
+Stream your Android phone’s audio to AirPlay and DLNA speakers over Wi-Fi. Play on one speaker or several in sync.
 
-Free and paid features
-Play on one speaker and choose from four themes for free. Add a second speaker to try all Patron benefits free for seven days. The trial starts when you accept and both speakers play. No payment details needed. The trial ends automatically without a charge.
+• Stream all phone audio or choose specific apps.
+• Control volume for each speaker or the whole group.
+• Start streaming from Quick Settings.
 
-Pro unlocks unlimited speakers and saved groups. Supporter includes Pro and four extra themes. Patron includes Supporter and four more themes. Preview every theme for free. All purchases are one-time upgrades.
+One speaker is free. Try multi-speaker playback free for seven days, or unlock it with a one-time Pro purchase.
 
-Choose what to play
-Stream all apps that allow audio capture, or select one or more apps to keep other sounds off your speakers. Change the source without disconnecting.
+No ads. No subscriptions. Your audio stays on your network.
 
-Control each room
-Set each speaker’s volume before you connect. Use the group slider to keep the balance between rooms or set every speaker to the same level. Open the speaker list from Android’s Quick Settings.
-
-Play together
-Combine AirPlay and DLNA speakers in one group. If a DLNA speaker sounds early or late, use the built-in sync clicks to adjust its timing. How closely speakers play together depends on their hardware and your network.
-
-Keep audio local
-AirTone has no ads and needs no AirTone account. Google Play handles purchases. Android asks for microphone and screen sharing permissions to capture app audio. AirTone never uses the microphone, captures your screen or saves the audio.
-
-What you need
-Android 10 or later and compatible AirPlay 1, AirPlay 2 or UPnP/DLNA speakers on the same local network. AirTone sends audio only. Apps that block audio capture will be silent. AirPlay 2 receivers that require a PIN, HomeKit pairing or PTP timing need a compatible AirPlay 1 or DLNA mode.
-
-AirPlay is a trademark of Apple Inc. AirTone is independent of Apple.
+Some apps block audio capture. If you hear nothing, try playing audio from a few other apps.

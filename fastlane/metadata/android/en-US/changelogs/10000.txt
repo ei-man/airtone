@@ -1,6 +1,6 @@
-AirTone 1.0 lets you stream audio from selected apps or all supported apps to AirPlay and DLNA speakers.
+Stream your phone’s audio to AirPlay and DLNA speakers over Wi-Fi.
 
-• Play in several rooms and save speaker groups.
-• Set volumes before connecting, then adjust each room or the whole group.
-• Fine-tune DLNA timing with sync clicks.
-• Switch speakers from Quick Settings and preview themes without changing playback.
+• Play in sync across rooms and save speaker groups.
+• Stream all phone audio or choose specific apps.
+• Control volume for each speaker or the whole group.
+• Start streaming from Quick Settings.
