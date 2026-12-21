@@ -39,7 +39,7 @@ Stream music, podcasts and other app audio over Wi-Fi. Play on multiple speakers
 
 ## Getting started
 
-1. Install AirTone from the Google Play test above or [download the FOSS APK](https://github.com/ei-man/airtone/releases/latest) and open it on your phone. [Compare editions](#google-play-vs-foss) before switching.
+1. Install AirTone from the Google Play test above or [download the FOSS APK](https://github.com/ei-man/airtone/releases/latest) and open it on your phone. [Compare editions](#google-play-vs-foss).
 2. Connect to the speakers' Wi-Fi, open AirTone and grant the requested permissions.
 3. Play music, turn on a speaker in AirTone and accept Android's sharing prompt. Turn on another speaker to join it.
 
@@ -79,9 +79,7 @@ Android requires microphone and screen-sharing permissions to capture app audio.
 
 In both editions, **Mute phone while streaming** is on by default. It helps the volume buttons control the speakers while you use other apps.
 
-FOSS builds after 1.0.0 can run alongside the Google Play edition. Both appear as **AirTone** and keep separate settings.
-
-The [1.0.0 APK](https://github.com/ei-man/airtone/releases/tag/v1.0.0) still uses Google Play's package name. Switching between that APK and Google Play requires uninstalling AirTone first, which removes local settings.
+You can install both editions side by side. Both appear as **AirTone** and keep separate settings.
 
 ## Feedback
 
