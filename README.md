@@ -8,9 +8,14 @@ Stream music, podcasts and other app audio over Wi-Fi. Play on multiple speakers
 
 > **Help test AirTone on Google Play**
 >
-> Have an AirPlay or DLNA speaker? [Join the testers group](https://groups.google.com/g/airtone-testers), then [opt in on Google Play](https://play.google.com/apps/testing/com.airtone) with the same Google account.
+> Have an AirPlay or DLNA speaker? I'd love to hear how AirTone works with yours. No purchase needed.
 >
-> Try AirTone with your speakers, [share feedback](https://github.com/ei-man/airtone/issues) and stay opted in for at least 14 days. No purchase needed.
+> 1. [Join the testers group](https://groups.google.com/g/airtone-testers).
+> 2. [Opt in on Google Play](https://play.google.com/apps/testing/com.airtone) with the same Google account and install AirTone.
+> 3. Play something and [tell me which speaker you tried and how it went](https://github.com/ei-man/airtone/issues).
+> 4. Stay opted in for at least **14 days**.
+>
+> Thanks for helping me get AirTone ready for Google Play! ❤️
 
 <p>
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="30%" alt="Playing audio in the kitchen">
