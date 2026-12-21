@@ -317,9 +317,9 @@ fun SettingsScreen(
                 ActionRow(
                     icon = R.drawable.ic_line_message,
                     title = "Help and feedback",
-                    description = "Report a problem or suggest a feature on GitHub.",
+                    description = "Ask a question, report a bug or share feedback on GitHub.",
                     tag = "setting_contact",
-                    onClick = { uriHandler.openUri("$REPOSITORY_URL/issues") },
+                    onClick = { uriHandler.openUri("$REPOSITORY_URL/issues/new/choose") },
                 )
                 Divider()
                 ActionRow(

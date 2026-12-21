@@ -1,6 +1,7 @@
 ---
 name: Report a bug
 about: Something went wrong in AirTone
+labels: bug
 ---
 
 **What happened, and what did you expect instead?**

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Share your speaker experience
+    url: https://github.com/ei-man/airtone/discussions/1
+    about: Tell me which speakers you tried and how they sounded together.
+  - name: Ask a question
+    url: https://github.com/ei-man/airtone/discussions/categories/general
+    about: Get help with setup or playback in GitHub Discussions.

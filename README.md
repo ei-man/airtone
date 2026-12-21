@@ -10,10 +10,12 @@ Stream music, podcasts and other app audio over Wi-Fi. Play on multiple speakers
 >
 > Have an AirPlay or DLNA speaker? I'd love to hear how AirTone works with yours.
 >
-> 1. [Join the testers group](https://groups.google.com/g/airtone-testers).
-> 2. [Opt in on Google Play](https://play.google.com/apps/testing/com.airtone) with the same Google account and install AirTone.
-> 3. Play something and [tell me which speaker you tried and how it went](https://github.com/ei-man/airtone/issues).
+> 1. [Join the testers group](https://groups.google.com/g/airtone-testers) with your Google Play account.
+> 2. [Opt in on Google Play](https://play.google.com/apps/testing/com.airtone).
+> 3. Try AirTone with your speakers and [share your experience](https://github.com/ei-man/airtone/discussions/1).
 > 4. Stay opted in for at least **14 days**.
+>
+> Prefer private feedback? Open [AirTone in the Play Store](https://play.google.com/store/apps/details?id=com.airtone) and tap **Write feedback** under **Private feedback to developer**.
 >
 > Thanks for helping me get AirTone ready for Google Play! ❤️
 
@@ -63,8 +65,6 @@ Android requires microphone and screen-sharing permissions to capture app audio.
 | Connected but silent | Check the selected audio source. Try another app that allows playback capture. |
 | A DLNA speaker sounds early or late | While two speakers play, open the DLNA speaker’s **Sync offset** and choose **Play sync clicks**. Adjust until the clicks sound like one. |
 
-For a reproducible problem, [report a bug](https://github.com/ei-man/airtone/issues/new?template=bug.md).
-
 ## Google Play vs FOSS
 
 | | Google Play | FOSS |
@@ -80,6 +80,12 @@ For a reproducible problem, [report a bug](https://github.com/ei-man/airtone/iss
 In both editions, **Mute phone while streaming** is on by default. It helps the volume buttons control the speakers while you use other apps.
 
 Google Play and FOSS both use `com.airtone` with different signing keys. Switching between them requires uninstalling AirTone first, which removes local settings.
+
+## Feedback
+
+[Tell me how AirTone works with your speakers](https://github.com/ei-man/airtone/discussions/1) or [ask a question](https://github.com/ei-man/airtone/discussions/categories/general).
+
+You can also [report a bug](https://github.com/ei-man/airtone/issues/new?template=bug.md) or [request a feature](https://github.com/ei-man/airtone/issues/new?template=feature.md).
 
 ## Support development
 
