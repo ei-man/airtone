@@ -65,6 +65,7 @@ android {
         }
         create("foss") {
             dimension = "distribution"
+            applicationIdSuffix = ".foss"
             versionNameSuffix = "-foss"
             proguardFile("src/foss/proguard-rules.pro")
         }
@@ -240,7 +241,6 @@ androidComponents {
     val simulatePurchases = providers.gradleProperty("simulatePurchases").isPresent
     onVariants(selector().withFlavor("distribution" to "foss")) { variant ->
         if (sideBySide && variant.buildType != "release") {
-            variant.applicationId.set("com.airtone.foss")
             variant.manifestPlaceholders.put("appLabel", "AirTone Foss")
         }
     }

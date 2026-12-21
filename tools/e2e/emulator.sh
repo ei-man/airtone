@@ -4,7 +4,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
 flavor=${FLAVOR:-foss}
-case $flavor in foss|play) ;; *) echo "Use FLAVOR=foss or play" >&2; exit 2 ;; esac
+case $flavor in
+    foss) package=com.airtone.foss ;;
+    play) package=com.airtone ;;
+    *) echo "Use FLAVOR=foss or play" >&2; exit 2 ;;
+esac
 build() {
     ./gradlew -q :app:assemble${flavor^}Debug :app:assemble${flavor^}DebugAndroidTest :tools:e2e:music:assembleDebug
 }
@@ -105,4 +109,4 @@ adb shell wm density 200
 adb shell settings put global captive_portal_mode 0
 adb shell settings put system screen_off_timeout 1800000
 install_apps "$@"
-python3 -u tools/e2e/playback.py --serial "$ANDROID_SERIAL" --network "$lab" "$@"
+python3 -u tools/e2e/playback.py --serial "$ANDROID_SERIAL" --package "$package" --network "$lab" "$@"

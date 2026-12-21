@@ -88,7 +88,8 @@ The justfile finds Android Studio's JDK at `/opt/android-studio/jbr` when
   AirTone Foss (`com.airtone.foss`) have separate data and permissions.
   Use the corresponding package name for adb commands, including PROJECT_MEDIA.
   Opt-in `-PsimulatePurchases` Play debug builds also use `com.airtone.simulator`.
-  Normal builds, emulator scenarios and releases keep `com.airtone` (AirTone).
+  Standard Play builds use `com.airtone`. All FOSS builds use `com.airtone.foss`,
+  including emulator tests. Both public launcher labels are AirTone.
   Local fast and optimized builds exist only with `-PsideBySide`. Production
   Play release always uses Google Billing. All build types use the release key when `AIRTONE_KEYSTORE` or
   `~/.secrets/airtone/signing.env` is present.
@@ -144,11 +145,11 @@ releases.
 - **Wireless adb:** `export ANDROID_SERIAL=$(just wifi <serial>)`.
   The TLS port changes whenever adbd restarts.
 - **Grant local network access first** (Android 17). The examples below use
-  the standard build. Substitute the local package on the phone. Without permission, discovery
+  FOSS. Substitute the relevant Play package if needed. Without permission, discovery
   still works but every LAN socket fails, which looks like a network fault:
-  `adb shell pm grant com.airtone android.permission.ACCESS_LOCAL_NETWORK`.
+  `adb shell pm grant com.airtone.foss android.permission.ACCESS_LOCAL_NETWORK`.
 - **No capture-consent dialog means the `PROJECT_MEDIA` op is set.** Reset it
-  with `adb shell cmd appops set com.airtone PROJECT_MEDIA default`.
+  with `adb shell cmd appops set com.airtone.foss PROJECT_MEDIA default`.
 - **A VPN that routes the LAN** (Tailscale subnet router, exit node) breaks
   streaming but not discovery, and the app can't route around it. `VpnRoute`
   detects it; the fix is excluding AirTone from the VPN.
@@ -158,7 +159,7 @@ releases.
 - **`cmd statusbar set-tiles` replaces the whole Quick Settings shade** and
   can't be undone. On a phone someone uses, use `add-tile`/`remove-tile`.
 - **Try the older Android speaker search on a new phone:** on a debug build,
-  `adb shell run-as com.airtone touch files/force_own_lookup`, then
+  `adb shell run-as com.airtone.foss touch files/force_own_lookup`, then
   restart the app. `MdnsRaopDiscoveryLiveTest` compares it with the platform's
   on the real network: `./gradlew :core:discovery:connectedDebugAndroidTest`.
 - **Look at the UI without deploying:** `ScreenSamples.kt` (debug source set)

@@ -79,7 +79,9 @@ Android requires microphone and screen-sharing permissions to capture app audio.
 
 In both editions, **Mute phone while streaming** is on by default. It helps the volume buttons control the speakers while you use other apps.
 
-Google Play and FOSS both use `com.airtone` with different signing keys. Switching between them requires uninstalling AirTone first, which removes local settings.
+FOSS builds after 1.0.0 can run alongside the Google Play edition. Both appear as **AirTone** and keep separate settings.
+
+The [1.0.0 APK](https://github.com/ei-man/airtone/releases/tag/v1.0.0) still uses Google Play's package name. Switching between that APK and Google Play requires uninstalling AirTone first, which removes local settings.
 
 ## Feedback
 
@@ -113,9 +115,9 @@ Gradle needs the JDK bundled with Android Studio, and the SDK location in `local
 - `just test` runs the JVM tests.
 - `just check` runs the JVM tests and streams audio from an Android emulator to two virtual speakers.
 
-For local testing, the `just` build and install commands use separate package names
-so both apps can run alongside either release. AirTone Foss uses `com.airtone.foss`.
-AirTone Play uses `com.airtone.simulator` and simulates purchases.
+The local builds are AirTone Play (`com.airtone.simulator`, simulated purchases)
+and AirTone Foss (`com.airtone.foss`). Both can run alongside Google Play (`com.airtone`).
+The local and release FOSS builds share a package and settings.
 
 See the [playback setup](tools/e2e/README.md) for Linux prerequisites and
 [AGENTS.md](AGENTS.md) for developer notes.
