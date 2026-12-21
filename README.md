@@ -118,7 +118,7 @@ and AirTone Foss (`com.airtone.foss`). Both can run alongside Google Play (`com.
 The local and release FOSS builds share a package and settings.
 
 See the [playback setup](tools/e2e/README.md) for Linux prerequisites and
-[AGENTS.md](AGENTS.md) for developer notes.
+[Contributing](CONTRIBUTING.md) for the project structure and how to submit changes.
 
 The recipes use `JAVA_HOME` if set, otherwise they look for Android Studio's JDK
 under `/opt/android-studio/jbr`. Set `ANDROID_HOME` or use `sdk.dir` in

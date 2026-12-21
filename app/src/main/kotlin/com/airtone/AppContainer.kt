@@ -87,7 +87,7 @@ class AppContainer(context: Context) {
         }
     }
 
-    /** Debug builds only, to try the older path on a new phone; see AGENTS.md. */
+    /** Lets debug builds exercise pre-Android 14 discovery on a newer phone. */
     private fun forcesOwnLookup(): Boolean =
         appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
             File(appContext.filesDir, "force_own_lookup").exists()

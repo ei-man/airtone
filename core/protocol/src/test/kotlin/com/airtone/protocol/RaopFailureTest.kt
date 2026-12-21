@@ -69,10 +69,7 @@ class RaopFailureTest {
         assertFalse("must not blame the receiver", message.contains("Kitchen"))
     }
 
-    /**
-     * The Android 17 local-network permission fails exactly like this, and it
-     * is the first thing to check — see the manifest and AGENTS.md.
-     */
+    /** Android 17 reports EPERM when the local network permission is missing. */
     @Test
     fun `a permission failure points at local network access`() {
         val message = describe(IOException("sendto failed: EPERM (Operation not permitted)"))

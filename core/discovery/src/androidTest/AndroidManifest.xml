@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Android 17 blocks LAN sockets without this; see AGENTS.md. -->
+    <!-- Android 17 blocks LAN sockets without this permission. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
 </manifest>
